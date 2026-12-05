@@ -4,6 +4,8 @@ const ELEMENT_ADVANTAGE={'fire':'nature','nature':'earth','earth':'wind','wind':
 const ELEMENT_ALIASES={'ice':'water','storm':'wind','steel':'earth','lightning':'wind','arcane':'wind','dark':'earth','bite':'nature','heal':'nature','shield':'earth'}
 const FAMILY_ATTACK_BONUS=1
 const REUSE_SECONDS=5.0
+const GLOBAL_PLAY_DELAY=1.0
+const REALTIME_HAND_SIZE=4
 const ENTRY_LOCK_SECONDS=0.0
 const AI_LEVELS=[
  {'name':'Fácil','interval':4.5,'hero_bonus':0,'trap_slots':0},
@@ -39,7 +41,7 @@ func can_equip_support(slot: int,index: int,side=0) -> Dictionary:
  if slot<0 or slot>=supports.size():return failure('Escolha uma casa dourada.')
  var player=players[side]
  if index<0 or index>=player.hand.size():return failure('Carta indisponível.')
- if player.cooldowns.has(index):return failure('Carta recarregando.')
+ if realtime and player.play_delay>0:return failure('Aguarde para jogar outra carta.')
  var card=cards[player.hand[index]]
  if player.mana<int(card.cost):return failure('Energia insuficiente.')
  if card.kind=='trap' and supports[slot].get('trap','')!='':return failure('Já há uma armadilha armada neste apoio.')
@@ -79,28 +81,30 @@ func trigger_traps(side: int,trigger: String,context: Dictionary={}) -> void:
 func exchange_card(side: int,index: int) -> Dictionary:
  var player=players[side]
  if done or not realtime or index<0 or index>=player.hand.size():return failure('Carta indisponível.')
- if player.cooldowns.has(index):return failure('Carta recarregando.')
+ if realtime and player.play_delay>0:return failure('Aguarde para jogar outra carta.')
  if player.deck.is_empty():return failure('O baralho está vazio.')
  if player.mana<1:return failure('Trocar custa 1 de energia.')
- var replacement=player.deck.pop_back()
- player.deck.push_front(player.hand[index])
- player.hand[index]=replacement
+ cycle_slot(player,index)
  player.mana-=1
- return {'ok':true,'id':replacement}
+ return {'ok':true,'id':player.hand[index]}
+
+func cycle_slot(player: Dictionary,index: int) -> void:
+ player.deck.push_front(player.hand[index])
+ player.hand[index]=player.deck.pop_back()
 
 func consume_slot(player: Dictionary,index: int) -> void:
- if realtime:player.cooldowns[index]=REUSE_SECONDS
- else:player.hand.remove_at(index)
+ if realtime:
+  cycle_slot(player,index)
+  player.play_delay=GLOBAL_PLAY_DELAY
+ else:
+  player.hand.remove_at(index)
 
 func advance_cooldowns(delta: float) -> bool:
  var player_ready=false
  for side in range(players.size()):
   var player=players[side]
-  for index in player.cooldowns.keys():
-   player.cooldowns[index]-=delta
-   if player.cooldowns[index]<=0:
-    player.cooldowns.erase(index)
-    if side==0:player_ready=true
+  if side==0 and player.play_delay>0 and player.play_delay<=delta:player_ready=true
+  player.play_delay=maxf(0,player.play_delay-delta)
   if side==0 and player.power_delay>0 and player.power_delay<=delta:player_ready=true
   player.power_delay=maxf(0,player.power_delay-delta)
   player.power_used=player.power_delay>0
@@ -180,7 +184,7 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   for i in range(pile.size()-1,0,-1):
    var j=random.randi_range(0,i)
    var swap=pile[i]; pile[i]=pile[j]; pile[j]=swap
-  players.append({'supports':[{'id':'','trap':'','defense':false},{'id':'','trap':'','defense':true}],'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{}})
+  players.append({'supports':[{'id':'','trap':'','defense':false},{'id':'','trap':'','defense':true}],'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0})
   for i in range(3): draw(side)
   # An opening one-cost creature keeps the first match interactive for both sides.
   var opening: Array=players[side].hand
@@ -225,16 +229,18 @@ func next_card(side: int) -> String:
  return '' if deck.is_empty() else deck.back()
 
 func draw(side: int, count=1) -> void:
+ var hand_limit=REALTIME_HAND_SIZE if realtime else MAX_HAND
  for i in range(count):
   if done:break
   var p=players[side]
+  if realtime and (p.hand.size()>=hand_limit or p.deck.is_empty()):break
   if p.deck.is_empty():
    p.fatigue+=1
    damage({'side':side,'hero':true},int(p.fatigue),'earth',false,'fatigue')
    events.append({'kind':'fatigue','side':side,'amount':p.fatigue})
   else:
    var id=p.deck.pop_back()
-   if p.hand.size()<MAX_HAND:
+   if p.hand.size()<hand_limit:
     p.hand.append(id); events.append({'kind':'draw','side':side,'id':id})
    else: events.append({'kind':'burn','side':side,'id':id})
  check_end()
@@ -291,7 +297,7 @@ func can_play(side: int,index: int,target: Dictionary={}) -> Dictionary:
  if done or (not realtime and side!=active): return failure('Aguarde seu turno.')
  var p=players[side]
  if index<0 or index>=p.hand.size(): return failure('Carta indisponível.')
- if p.cooldowns.has(index):return failure('Carta recarregando.')
+ if realtime and p.play_delay>0:return failure('Aguarde para jogar outra carta.')
  var c=cards[p.hand[index]]
  if int(c.cost)>int(p.mana): return failure('Energia insuficiente.')
  if c.kind=='trap':return failure('Arme a armadilha em uma casa dourada.')
@@ -652,6 +658,7 @@ func ai_target(c: Dictionary) -> Dictionary:
  return {}
 
 func ai_play(locked=Callable(),locked_card=Callable()) -> Dictionary:
+ if realtime and players[1].play_delay>0:return {}
  var best={}; var score=-1000.0
  for i in range(players[1].hand.size()):
   if locked_card.is_valid() and locked_card.call(1,i):continue

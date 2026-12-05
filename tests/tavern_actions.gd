@@ -67,7 +67,7 @@ func run() -> void:
  game.request_play(1,{'side':1,'uid':victim.uid})
  game.advance_battle(0.53)
  check(game.rules.find_unit(1,victim.uid)==null,'Meteor should kill the target')
- check(not player.cooldowns.has(1) and game.toast_text.begins_with('Ação cancelada'),'Missing fizzle feedback or spell consumed')
+ check(player.hand[1]=='bolt' and game.toast_text.begins_with('Ação cancelada'),'Missing fizzle feedback or spell consumed')
  game.advance_battle(1)
  check(game.active_actions.is_empty(),'Fizzle retained a lock')
 
@@ -121,19 +121,20 @@ func check_match_controls(game) -> void:
  var player=game.rules.players[0]
  player.hand=['ember_spark','ember_spark']
  player.mana=1
- player.cooldowns[1]=2.0
  game.view.prepare()
  game.request_play(0)
  game.advance_battle(0.25)
- var before=[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.cooldowns[1],game.emote_time,game.view.clock]
+ var before=[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.play_delay,game.emote_time,game.view.clock]
  game.activate_button('pause')
  game._process(7)
  game.advance_actions(7)
  game.request_play(1)
  check(game.panel=='pause' and game.view.buttons.any(func(b):return b.id=='resume'),'Pause panel did not offer resume')
  check(game.active_actions.size()==1 and player.board.is_empty() and player.mana==1,'A move resolved or was added while paused')
- check(before==[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.cooldowns[1],game.emote_time,game.view.clock],'A timer advanced while paused')
+ check(before==[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.play_delay,game.emote_time,game.view.clock],'A timer advanced while paused')
  game.activate_button('resume')
  game._process(0.30)
  check(game.panel.is_empty() and player.board.size()==1 and player.mana==0,'Resume did not continue the pending move')
- check(game.emote_time<2 and player.cooldowns[1]<before[4],'Resume did not continue the timers')
+ check(game.emote_time<2 and player.play_delay==game.rules.GLOBAL_PLAY_DELAY,'Resume should resolve the card and start the global delay')
+ game.advance_battle(0.1)
+ check(player.play_delay<game.rules.GLOBAL_PLAY_DELAY,'Global delay should decrease while the battle runs')

@@ -157,19 +157,29 @@ func _initialize() -> void:
  for side in range(2):
   rules.players[side].mana=10
   rules.players[side].hand=['ember_spark','ember_spark']
+  rules.players[side].deck=['wolf','dragon']
  check(rules.play(1,0).ok and rules.play(0,0).ok,'Ambos jogam sem alternar turnos')
- check(rules.players[0].hand.size()==2 and rules.can_play(0,1).ok,'A mão permanece e cópias recarregam separadamente')
- check(not rules.equip_support(0,0).ok and rules.equip_support(0,1).ok,'Apoio respeita e inicia recarga')
- rules.advance_cooldowns(4.9)
- check(not rules.can_play(0,0).ok,'Carta indisponível antes de cinco segundos')
- rules.advance_cooldowns(0.11)
- check(rules.can_play(0,0).ok and rules.players[1].board[0].attacks==1,'Carta e criatura prontas após cinco segundos')
  var player=rules.players[0]
+ check(player.hand==['dragon','ember_spark'] and player.deck==['ember_spark','wolf'] and rules.next_card(0)=='wolf','Jogar repõe o espaço e devolve a carta ao fundo')
+ check(not rules.can_play(0,1).ok and not rules.equip_support(0,1).ok,'Atraso global bloqueia outra carta e apoio')
+ rules.advance_cooldowns(0.99)
+ check(not rules.can_play(0,1).ok,'Atraso global ainda ativo antes de um segundo')
+ rules.advance_cooldowns(0.02)
+ check(rules.can_play(0,1).ok and rules.players[1].board[0].attacks==1,'Atraso libera a mão sem afetar ataques')
  player.hand=['wolf','ember_spark'];player.deck=['serpent','dragon'];player.mana=1
- player.cooldowns[1]=3.0
- check(not rules.exchange_card(0,1).ok and player.mana==1,'Recarga bloqueia troca sem cobrar energia')
- check(rules.exchange_card(0,0).ok and player.hand==['dragon','ember_spark'] and player.deck==['wolf','serpent'] and player.cooldowns[1]==3.0,'Troca preserva as posições e coloca a carta no fundo')
+ player.play_delay=0.5
+ check(not rules.exchange_card(0,1).ok and player.mana==1,'Atraso bloqueia troca sem cobrar energia')
+ rules.advance_cooldowns(0.5)
+ check(rules.exchange_card(0,0).ok and player.hand==['dragon','ember_spark'] and player.deck==['wolf','serpent'],'Troca preserva o espaço, devolve ao fundo e compra do topo')
  check(not rules.exchange_card(0,0).ok and player.deck==['wolf','serpent'] and player.mana==0,'Troca sem energia preserva o baralho')
+ rules.start(Rules.DEFAULT_DECK,[],37,true)
+ for side in range(2):
+  check(rules.players[side].hand.size()==4 and rules.players[side].deck.size()==26,'Mão inicial realtime tem quatro cartas para ambos')
+  rules.draw(side,3)
+  check(rules.players[side].hand.size()==4 and rules.players[side].deck.size()==26,'Compra em mão cheia não consome o ciclo')
+ rules.players[0].deck.clear()
+ rules.draw(0)
+ check(rules.players[0].fatigue==0 and rules.players[0].health==30,'Realtime não aplica fadiga')
  fresh()
  var cast_preview={'kind':'card','index':0}
  var enemy_hero={'side':1,'hero':true}
@@ -186,10 +196,10 @@ func _initialize() -> void:
  check(rules.health_preview(0,cast_preview,{'side':0,'hero':true})=='+1','Preview limita a cura à vida faltante')
  check(rules.health_preview(0,cast_preview,enemy_hero)=='','Alvo inválido não mostra cura')
  fresh()
- rules.players[0].cooldowns[0]=0.25
+ rules.players[0].play_delay=0.25
  rules.players[0].power_delay=0.25
  check(not rules.advance_cooldowns(0.1) and rules.advance_cooldowns(0.15) and not rules.advance_cooldowns(1),'Recargas simultâneas produzem um único aviso de prontidão')
- rules.players[1].cooldowns[0]=0.1
+ rules.players[1].play_delay=0.1
  check(not rules.advance_cooldowns(1),'Recarga rival não produz ping do jogador')
  test_attack_readiness()
  test_ai_levels()
@@ -247,11 +257,15 @@ func test_ai_levels() -> void:
   check(rules.ai_attack().target.get('hero',false),'IA reconhece ataque letal no nível %d'%level)
   var rival=rules.players[1]
   rival.hand=['trap_spring','trap_spikes','trap_embers']
+  rival.supports[0].id='stoneguard'
+  rival.supports[1].id='stoneguard'
   rival.mana=10
   rules.choose_rival_support()
   var armed=rival.supports.filter(func(slot):return slot.trap!='')
-  check(armed.size()==level,'IA respeita o limite de armadilhas no nível %d'%level)
+  check(armed.size()==mini(1,level),'IA respeita o limite de armadilhas no nível %d'%level)
   if level>0:check(armed[0].trap=='trap_spikes','IA avalia o gatilho ao escolher qual armadilha armar')
+  rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
+  rival.mana=10
   rules.choose_rival_support()
   check(rival.supports.filter(func(slot):return slot.trap!='').size()==level,'Nova decisão respeita armadilhas já armadas no nível %d'%level)
 
@@ -360,21 +374,26 @@ func test_traps() -> void:
  player.mana=10;player.hand=['trap_spikes','trap_runes','trap_spring','trap_embers','trap_last_stand']
  var rival=rules.players[1]
  rival.mana=10;rival.hand=['ember_spark','fireball','crystal']
- check(rules.equip_support(0,0).ok and player.hand.size()==5 and player.cooldowns.has(0),'Armar em tempo real inicia a recarga')
+ check(rules.equip_support(0,0).ok and player.deck.front()=='trap_spikes' and player.play_delay==Rules.GLOBAL_PLAY_DELAY,'Armar em tempo real inicia a recarga')
  var ally=ready(0,'wolf')
  attacker=ready(1,'ember_spark')
  result=rules.attack(1,attacker.uid,{'side':0,'uid':ally.uid})
  check(result.events[0].id=='trap_spikes' and ally.health==2 and rules.find_unit(1,attacker.uid)==null,'Espinhos também protegem criaturas e cancelam o ataque letal ao agressor')
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
  rules.equip_support(0,1)
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
  rules.equip_support(1,2)
  player.health=20
  check(not rules.play(1,1,{'side':1,'hero':true}).ok and player.supports[0].trap=='trap_runes','Feitiço inválido não revela armadilha')
  rules.play(1,0)
  check(player.supports[1].trap=='trap_spring','Invocar criatura não dispara armadilha de feitiço')
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
  result=rules.play(1,1,hero)
  var reveals=result.events.filter(func(e):return e.kind=='trap_reveal')
  check(reveals.map(func(e):return e.id)==['trap_runes','trap_spring'] and player.health==19 and player.armor==0,'Armadilhas de feitiço resolvem em ordem antes dos efeitos do feitiço')
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
  rules.equip_support(0,3)
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
  rules.equip_support(1,4)
  player.health=11
  rules.damage(hero,1)
@@ -383,6 +402,8 @@ func test_traps() -> void:
  check(player.health==9 and player.armor==5 and player.supports.all(func(s):return s.trap==''),'Cruzar ambos os limites no mesmo golpe resolve cura e armadura')
  rules.advance_cooldowns(5)
  player.mana=10
+ rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
+ player.hand[3]='trap_embers'
  rules.equip_support(0,3)
  player.health=5
  rules.damage(hero,6)
