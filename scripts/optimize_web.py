@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -80,9 +81,59 @@ html = html.replace('statusProgress.max = total;', '''statusProgress.max = total
           const detail = document.getElementById('loading-detail');
           if (detail) detail.textContent = percent >= 100
             ? 'Preparando o tabuleiro…' : 'Carregando o jogo… ' + percent + '%';''')
-manifest = {"name": "Duelos da Taverna", "short_name": "Dungeon", "start_url": "./", "scope": "./", "display": "fullscreen", "background_color": "#17121b", "theme_color": "#17121b", "icons": [{"src": old + ".apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}]}
+pwa_source = Path(__file__).resolve().parents[1] / "web" / "pwa"
+icons = [
+    {"src": "pwa/icon-192.png", "sizes": "192x192", "purpose": "any"},
+    {"src": "pwa/icon-512.png", "sizes": "512x512", "purpose": "any"},
+    {"src": "pwa/icon-maskable.png", "sizes": "512x512", "purpose": "maskable"},
+]
+for icon in icons:
+    icon["type"] = "image/png"
+(root / "pwa").mkdir(exist_ok=True)
+for source in pwa_source.glob("*.png"):
+    shutil.copyfile(source, root / "pwa" / source.name)
+manifest = {
+    "id": "./", "name": "Duelos da Taverna", "short_name": "Dungeon",
+    "start_url": "./", "scope": "./", "lang": "pt-BR",
+    "display": "standalone", "orientation": "any",
+    "background_color": "#17121b", "theme_color": "#17121b", "icons": icons,
+}
 (root / "manifest.webmanifest").write_text(json.dumps(manifest, ensure_ascii=False))
+html = re.sub(r'<link[^>]+rel="apple-touch-icon"[^>]*>', '', html)
+html = html.replace(old + ".icon.png", "pwa/icon-192.png")
+html = html.replace("</body>", """<script>
+if ('serviceWorker' in navigator) {
+  const canvas = document.getElementById('canvas');
+  const register = async () => {
+    await window.dungeonDownloadsReady;
+    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+  };
+  const observer = new MutationObserver(() => {
+    if (!document.getElementById('status')) {
+      observer.disconnect();
+      register();
+    }
+  });
+  observer.observe(canvas.parentNode, {childList: true});
+  if (!document.getElementById('status')) {
+    observer.disconnect();
+    register();
+  }
+}
+</script></body>""")
+files = ["index.html", "manifest.webmanifest", pack] + [
+    p.name for p in root.glob(runtime + ".*")
+] + ["pwa/" + p.name for p in sorted(pwa_source.glob("*.png"))]
+# Include the export's loading image for offline fallback.
+files += [p.name for p in root.glob(old + ".png")]
+worker = (pwa_source / "service-worker.js").read_text()
+version = hashlib.sha256((worker + html + pack + runtime + old).encode()).hexdigest()[:16]
+(root / "service-worker.js").write_text(
+    worker.replace("__VERSION__", version).replace("__FILES__", json.dumps(files))
+)
 html = html.replace("</head>", """<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
+<meta name="theme-color" content="#17121b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>:root{--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px)}</style>
