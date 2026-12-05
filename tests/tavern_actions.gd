@@ -11,6 +11,16 @@ func _initialize() -> void:
  call_deferred('run')
 
 func run() -> void:
+ var perf=preload('res://scripts/tavern_perf.gd').new()
+ var stamp=1
+ perf.sample(stamp)
+ for i in range(100):
+  stamp += 10_000 if i < 50 else 20_000
+  perf.sample(stamp)
+ var timing: Vector3=perf.metrics()
+ check(absf(timing.x-100.0/1.5)<0.01,'FPS must use total elapsed time')
+ check(is_equal_approx(timing.y,20.0),'p95 must reflect the slower frame intervals')
+ check(is_equal_approx(timing.z,50.0),'Worst second must capture the slow window')
  var game=load('res://scenes/tavern.tscn').instantiate()
  root.add_child(game)
  await process_frame

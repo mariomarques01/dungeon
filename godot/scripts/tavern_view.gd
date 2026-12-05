@@ -1108,6 +1108,7 @@ func style(fill: Color,border: Color,radius=12,width=2) -> StyleBoxFlat:
  return s
 
 func text(value: String,rect: Rect2,size=20,color=PAPER,center=false,title=false) -> void:
+ var started := Time.get_ticks_usec() if game.perf else 0
  var font=game.title_font if title else game.body_font
  var key=[value,size,title]
  if not text_layouts.has(key):
@@ -1125,6 +1126,10 @@ func text(value: String,rect: Rect2,size=20,color=PAPER,center=false,title=false
   if shadow:canvas.draw_string(font,Vector2(x+1,y+size+1),line,HORIZONTAL_ALIGNMENT_LEFT,rect.size.x,size,Color(0,0,0,color.a*0.65))
   canvas.draw_string(font,Vector2(x,y+size),line,HORIZONTAL_ALIGNMENT_LEFT,rect.size.x,size,color)
   y+=size*1.16
+ if game.perf:
+  game.perf.text_usec += Time.get_ticks_usec() - started
+  game.perf.text_calls += 1
+
 
 func wrapped(value: String,rect: Rect2,size: int,color: Color,center=false) -> void:
  var lines=[];var line=''
@@ -1164,6 +1169,7 @@ func hero_hit_rect(hero: Dictionary,age: float) -> Rect2:
  return impact_stretch(dest,progress)
 
 func paint_base(c: CanvasItem) -> void:
+ var started := Time.get_ticks_usec() if game.perf else 0
  canvas=c
  if game.screen=='battle':
   if not game.reduced_motion:
@@ -1194,9 +1200,13 @@ func paint_base(c: CanvasItem) -> void:
    if ready:
     var outline=style(Color.TRANSPARENT,Color(rim,0.45 if game.reduced_motion else 0.45+0.2*sin(clock*3)),int(card_radius(rect)+3),3)
     canvas.draw_style_box(outline,rect.grow(4))
+ if game.perf:
+  game.perf.base_usec += Time.get_ticks_usec() - started
+  game.perf.base_calls += 1
 
 
 func paint_overlay(c: CanvasItem) -> void:
+ var started := Time.get_ticks_usec() if game.perf else 0
  canvas=c
  if game.screen=='collection':paint_collection()
  elif game.screen=='battle':paint_battle()
@@ -1223,6 +1233,10 @@ func paint_overlay(c: CanvasItem) -> void:
   var meter=Rect2(8,layout.h-30,174,28)
   canvas.draw_rect(meter,Color(0.02,0.03,0.04,0.92))
   text(game.qa_frame_label,meter,18,Color.WHITE,true)
+ if game.perf:
+  game.perf.overlay_usec += Time.get_ticks_usec() - started
+  game.perf.overlay_calls += 1
+
 
 func card_radius(rect: Rect2) -> float:
  return maxf(2.0,minf(rect.size.x,rect.size.y)*0.084)

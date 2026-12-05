@@ -55,6 +55,8 @@ const QA_SPELLS=['fireball','meteor','bolt','missiles','thunderstorm','frost','b
 var qa_spell_preview=false
 var qa_spell_index=0
 var qa_spell_delay=0.0
+const PerfMonitor = preload("res://scripts/tavern_perf.gd")
+var perf: PerfMonitor
 var qa_enabled=false
 var qa_seed=-1
 var qa_sample_start=0
@@ -72,6 +74,7 @@ class TopLayer extends Control:
 
 func _exit_tree() -> void:
  if OS.has_feature('web'):
+  if perf:JavaScriptBridge.eval("document.getElementById('dungeon-perf')?.remove()")
   JavaScriptBridge.eval("window.dungeonClassicActive=false; window.dungeonSetTilt?.(false); delete window.dungeonTilt; delete window.dungeonSetTilt;")
 
 func _ready() -> void:
@@ -91,8 +94,12 @@ func _ready() -> void:
  else:tilt_available=OS.has_feature('mobile')
  if OS.has_feature('web'):
   var mode=str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('qa') || ''"))
-  qa_enabled=mode in ['1','fx']
-  qa_spell_preview=mode=='fx'
+  if JavaScriptBridge.eval("new URLSearchParams(location.search).get('perf') === '1'"):
+   perf = PerfMonitor.new()
+   perf.attach()
+  else:
+   qa_enabled=mode in ['1','fx']
+   qa_spell_preview=mode=='fx'
  if qa_enabled:
   var seed_text=str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('seed') || ''"))
   if seed_text.is_valid_int():qa_seed=seed_text.to_int()
@@ -302,6 +309,7 @@ func rival_interval() -> float:
 
 func _process(delta: float) -> void:
  if not view:return
+ if perf:perf.tick()
  var battle_delta=0.0
  if panel!='pause':
   clock+=delta;toast_time=maxf(0,toast_time-delta)
