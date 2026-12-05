@@ -53,6 +53,9 @@ var match_serial=0
 var rewarded=false
 const QA_SPELLS=['fireball','meteor','bolt','missiles','thunderstorm','frost','blizzard','healing','blessing','roots','pack','barrier','vortex','rune_blade','crystal','wisdom']
 var qa_spell_preview=false
+var qa_load_preview=false
+var qa_load_elapsed=INF
+var qa_load_cycles=0
 var qa_spell_index=0
 var qa_spell_delay=0.0
 const PerfMonitor = preload("res://scripts/tavern_perf.gd")
@@ -98,6 +101,7 @@ func _ready() -> void:
    perf = PerfMonitor.new()
    perf.attach()
   else:
+   qa_load_preview=mode=='load'
    qa_enabled=mode in ['1','fx']
    qa_spell_preview=mode=='fx'
  if qa_enabled:
@@ -318,7 +322,8 @@ func _process(delta: float) -> void:
   view.tick(battle_delta)
   audio_engine.update(delta)
  layout_board()
- if qa_spell_preview:advance_spell_preview(battle_delta)
+ if qa_load_preview:advance_load_preview(battle_delta)
+ elif qa_spell_preview:advance_spell_preview(battle_delta)
  else:advance_battle(battle_delta*speed)
  if not press.is_empty() and drag.is_empty() and clock-float(press.time)>0.6 and press.kind in ['card','unit','collection']:
   inspect_id=press.id;press={};selected_card=-1
@@ -346,6 +351,35 @@ func _process(delta: float) -> void:
   var latest={} if active_actions.is_empty() else active_actions.back()
   var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id}
   JavaScriptBridge.eval('window.__dungeonState='+JSON.stringify(snap))
+
+# Isolated benchmark. Uses the normal cast and death pipelines without the QA JSON snapshot.
+func advance_load_preview(delta: float) -> void:
+ qa_load_elapsed += delta
+ if qa_load_elapsed >= 2.4:
+  qa_load_elapsed = 0.0
+  active_actions.clear()
+  screen = 'battle'
+  panel = ''
+  rules.start(Rules.DEFAULT_DECK, rules.rival_deck(), 69, true)
+  view.reset_effects()
+  for side in range(2):
+   for id in ['stoneguard','wolf','dragon','treant','beetle']:
+    var unit = rules.spawn(side,id)
+    unit.health = 1 if id == 'wolf' else 12
+    unit.max_health = maxi(unit.health, unit.max_health)
+   rules.players[side].mana = 10
+  rules.players[0].hand = ['meteor']
+  rules.players[1].hand = ['blizzard']
+  view.prepare()
+  request_play(0)
+  request_play(0,{},-1,Vector2.ZERO,1)
+  return
+ var was_pending = active_actions.size() == 2 and not active_actions[0].resolved
+ advance_actions(delta)
+ if was_pending and view.ghosts.size() >= 2:
+  qa_load_cycles += 1
+  if OS.has_feature('web'):
+   JavaScriptBridge.get_interface('window').dungeonLoadCycles = qa_load_cycles
 
 func advance_spell_preview(delta: float) -> void:
  if not active_actions.is_empty():
@@ -472,6 +506,7 @@ func place_support(slot: int,index: int) -> void:
  else:notify('Apoio equipado. Toque nele para alternar ataque e defesa.')
 
 func pointer_down() -> void:
+ if qa_load_preview:return
  parallax_contact=true
  if not inspect_id.is_empty():inspect_id='';press={};return
  for i in range(view.buttons.size()-1,-1,-1):

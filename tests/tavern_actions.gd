@@ -84,6 +84,12 @@ func run() -> void:
  game.start_match()
  check(not game.rules.done and game.panel.is_empty() and game.active_actions.is_empty(),'Rematch inherited a pending action')
  game.view.prepare()
+ game.reduced_motion=false
+ game.advance_load_preview(0)
+ check(game.rules.players[0].board.size()==5 and game.rules.players[1].board.size()==5,'Load must start with five creatures per side')
+ check(game.active_actions.size()==2,'Load spells must overlap')
+ game.advance_load_preview(0.53)
+ check(game.view.ghosts.size()==2 and game.qa_load_cycles==1,'Load must render both deaths')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)
