@@ -209,6 +209,18 @@ func check_hit_feedback(game) -> void:
  var unit=game.rules.spawn(1,'dragon')
  var target={'side':1,'uid':unit.uid}
  game.view.prepare()
+ var idle_portrait: TextureRect=game.view.nodes['unit'+str(attacker.uid)]
+ if idle_portrait.material.get_shader_parameter('breath_phase')<0:
+  push_error('Idle units must breathe');failures+=1
+ var hero=game.view.hero_views[0]
+ var recoil_age=game.view.HIT_RECOIL_SECONDS*0.35
+ if game.view.hero_hit_rect(hero,recoil_age).get_center().y<=hero.rect.get_center().y:
+  push_error('Player hero must recoil away from the board center');failures+=1
+ game.reduced_motion=true
+ game.view.prepare()
+ if idle_portrait.material.get_shader_parameter('breath_phase')>=0 or game.view.hero_hit_rect(hero,recoil_age)!=hero.rect:
+  push_error('Reduced motion must disable breathing and recoil');failures+=1
+ game.reduced_motion=false
  var attacker_width: float=game.view.unit_views[attacker.uid].draw_rect.size.x
  var target_height: float=game.view.unit_views[unit.uid].draw_rect.size.y
  game.request_attack(attacker.uid,target)

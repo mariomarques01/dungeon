@@ -507,8 +507,17 @@ func _init(owner) -> void:
  uniform vec2 card_size;
  uniform float radius;
  uniform int effect;
+ uniform float breath_phase = -1.0;
  varying vec2 card_pixel;
- void vertex() { card_pixel=VERTEX; }
+ void vertex() {
+  card_pixel = VERTEX;
+  if (breath_phase >= 0.0) {
+   float height = clamp(1.0 - VERTEX.y / max(card_size.y, 1.0), 0.0, 1.0);
+   float cycle = TIME * 2.4 + breath_phase;
+   VERTEX.y -= height * sin(cycle) * card_size.y * 0.022;
+   VERTEX.x += height * sin(cycle + height * 2.0) * card_size.x * 0.018;
+  }
+ }
  void fragment() {
   vec2 q=abs(card_pixel-card_size*0.5)-card_size*0.5+vec2(radius);
   float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-radius;
@@ -541,7 +550,7 @@ func slice(texture: Texture2D,index: int,columns: int,rows: int) -> AtlasTexture
   cache[key]=at
  return cache[key]
 
-func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: ShaderMaterial=null,card_effect=-1) -> void:
+func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: ShaderMaterial=null,card_effect=-1,breath_phase=-1.0) -> void:
  used[key]=true
  if not nodes.has(key):
   var fresh: TextureRect
@@ -567,6 +576,7 @@ func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: Sh
  node.material.set_shader_parameter('card_size',rect.size)
  node.material.set_shader_parameter('radius',card_radius(rect))
  node.material.set_shader_parameter('effect',card_effect)
+ node.material.set_shader_parameter('breath_phase',breath_phase)
 
 func tick(delta: float) -> void:
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
@@ -716,14 +726,14 @@ func prepare() -> void:
     attacking=true
     var attack_time=action.age
     var direction: Vector2=(action.destination-action.origin).normalized()
-    var windup=sin(PI*clampf(attack_time/0.12,0,1))
-    var advance=smoothstep(0.12,0.38,attack_time)*(1.0-smoothstep(0.38,0.80,attack_time))
+    var windup=smoothstep(0.0,0.10,attack_time)*(1.0-smoothstep(0.14,0.24,attack_time))
+    var advance=smoothstep(0.16,0.38,attack_time)*(1.0-smoothstep(0.38,0.80,attack_time))
     if game.reduced_motion:continue
-    rect=stretch(rect,advance*0.20-windup*0.17)
+    rect=stretch(rect,advance*0.20-windup*0.24)
     if fx.ranged(str(info.unit.id)):
-     rect.position-=direction*(windup*6+advance*10)
+     rect.position-=direction*(windup*14+advance*10)
     else:
-     rect.position-=direction*windup*16
+     rect.position-=direction*windup*25
      rect.position=rect.position.lerp(action.destination-rect.size/2,advance*0.9)
    var spawn={}
    var hit={}
@@ -741,8 +751,6 @@ func prepare() -> void:
     rect=Rect2(rect.get_center()-rect.size*factor/2,rect.size*factor)
     rect.position.y-=45*pow(1-arrival,2)
     rect=stretch(rect,-sin(arrival*TAU)*0.13*(1-arrival))
-   elif not attacking and not game.reduced_motion:
-    rect=stretch(rect,0.013*sin(clock*2.1+uid*1.7))
    var showing_hit=not hit.is_empty() and not game.reduced_motion
    if showing_hit:
     var recovery=clampf(hit.age/HIT_RECOIL_SECONDS,0,1)
@@ -757,7 +765,8 @@ func prepare() -> void:
    var tint=Color(1,0.6,0.5,opacity) if showing_hit else Color(1,1,1,opacity)
    var effect=UNIT_FROZEN if fx.frozen(info.unit) else UNIT_NORMAL
    if showing_hit and hit.age<HIT_FLASH_SECONDS:effect=UNIT_FLASH
-   art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,1,null,effect)
+   var breathing=-1.0 if game.reduced_motion or attacking or effect!=UNIT_NORMAL else fmod(uid*1.7,TAU)
+   art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,1,null,effect,breathing)
   if not game.reduced_motion:
    for hero in hero_views:
     var age=hero_hit_age(hero.side)
@@ -1162,10 +1171,11 @@ func hero_source(rect: Rect2) -> Rect2:
 
 func hero_hit_rect(hero: Dictionary,age: float) -> Rect2:
  var rect: Rect2=hero.rect
+ if game.reduced_motion:return rect
  var idle=1+0.008*(1+sin(clock*2+hero.side))
  var dest=Rect2(rect.get_center()-rect.size*idle/2,rect.size*idle)
  var progress=age/HIT_RECOIL_SECONDS
- dest.position.x+=(1-progress)*sin(clock*90)*5
+ dest.position.y+=(1 if hero.side==0 else -1)*rect.size.y*0.14*sin(PI*progress)*(1-progress)
  return impact_stretch(dest,progress)
 
 func paint_base(c: CanvasItem) -> void:
