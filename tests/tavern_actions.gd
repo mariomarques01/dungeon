@@ -185,6 +185,7 @@ func run() -> void:
  game.activate_button('rewards')
  game.activate_button('open_0')
  check(game.profile.coins==45 and game.chest_cards.all(func(reward):return reward.coins==15),'Duplicate rewards must convert to coins')
+ check_daily_missions(game)
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)
@@ -233,3 +234,28 @@ func check_match_controls(game) -> void:
  check(game.emote_time<2 and player.play_delay==game.rules.GLOBAL_PLAY_DELAY,'Resume should resolve the card and start the global delay')
  game.advance_battle(0.1)
  check(player.play_delay<game.rules.GLOBAL_PLAY_DELAY,'Global delay should decrease while the battle runs')
+
+
+func check_daily_missions(game) -> void:
+ var today: String=game.local_mission_day()
+ game.refresh_daily('2000-01-01')
+ game.daily_progress(0,3)
+ check(game.refresh_daily(today) and game.profile.daily.progress==[0,0,0],'Local date rollover must reset daily progress')
+ game.start_match()
+ game.play_events([{'kind':'damage','target':{'side':0,'hero':true},'amount':8}],'fire')
+ game.play_events([{'kind':'damage','target':{'side':1,'hero':true},'amount':15}],'fire')
+ check(game.profile.daily.progress[2]==15,'Only damage to the enemy counts toward the mission')
+ game.profile.daily.element=0
+ game.record_duel_element('fireball')
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ game.check_result()
+ check(game.profile.daily.progress==[1,1,15],'Only one completed duel and matching win should count')
+ var coins:int=game.profile.coins
+ var rare:int=game.profile.chests[1]
+ game.claim_daily(1)
+ game.claim_daily(1)
+ game.claim_daily(0)
+ check(game.profile.coins==coins+60 and game.profile.chests[1]==rare+1,'Only a completed and unclaimed mission grants its coins and chest')
+ check(not game.refresh_daily(today) and game.profile.daily.claimed[1],'Same-day refresh must preserve claims')

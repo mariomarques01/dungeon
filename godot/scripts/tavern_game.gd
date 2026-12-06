@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close'],'shop':['close','buy_0','buy_1','buy_2']}
+const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -256,6 +256,46 @@ func open_chest(tier: int) -> void:
  chest_time=0.0
  panel='chest_reveal'
 
+const DAILY_ELEMENTS=['fire','nature','earth','wind','water']
+const DAILY_ELEMENT_NAMES=['Fogo','Natureza','Terra','Vento','Água']
+const DAILY_GOALS=[3,1,45]
+const DAILY_COINS=[35,60,45]
+const DAILY_CHESTS=[0,1,0]
+var duel_elements=0
+
+func local_mission_day() -> String:
+ return Time.get_date_string_from_system()
+
+func refresh_daily(day: String) -> bool:
+ var daily: Variant=profile.get('daily')
+ if daily is Dictionary and daily.get('day')==day and daily.get('progress') is Array and daily.progress.size()==3 and daily.get('claimed') is Array and daily.claimed.size()==3:
+  return false
+ profile.daily={'day':day,'element':posmod(day.hash(),DAILY_ELEMENTS.size()),'progress':[0,0,0],'claimed':[false,false,false]}
+ return true
+
+func claim_daily(index: int) -> void:
+ var changed=refresh_daily(local_mission_day())
+ var daily: Dictionary=profile.daily
+ if index<0 or index>=DAILY_GOALS.size() or daily.claimed[index] or daily.progress[index]<DAILY_GOALS[index]:
+  if changed:save_profile()
+  return
+ daily.claimed[index]=true
+ profile.coins+=DAILY_COINS[index]
+ profile.chests[DAILY_CHESTS[index]]+=1
+ save_profile()
+ notify('Recompensa resgatada. Baú em Recompensas.')
+
+func daily_progress(index: int,amount: int) -> bool:
+ var progress: Array=profile.daily.progress
+ var next=mini(DAILY_GOALS[index],int(progress[index])+amount)
+ if next==progress[index]:return false
+ progress[index]=next
+ return true
+
+func record_duel_element(id: String) -> void:
+ var index=DAILY_ELEMENTS.find(rules.canonical_element(cards[id].element))
+ if index>=0:duel_elements|=1<<index
+
 func load_profile() -> void:
  var raw=''
  if OS.has_feature('web'):
@@ -293,7 +333,9 @@ func load_profile() -> void:
    if count is int or count is float:profile.chests[tier]=maxi(0,int(count))
  var stored: Variant=data.get('unlocked_cards') if data is Dictionary else null
  profile.unlocked_cards=rules.migrate_collection(profile,stored)
- if stored!=profile.unlocked_cards:save_profile()
+ profile.daily=data.get('daily') if data is Dictionary else null
+ var daily_changed=refresh_daily(local_mission_day())
+ if stored!=profile.unlocked_cards or daily_changed:save_profile()
 
 func card_unlocked(id: String) -> bool:
  return profile.unlocked_cards.has(id)
@@ -579,8 +621,10 @@ func place_support(slot: int,index: int) -> void:
  if panel=='pause':return
  pending_support=-1;selected_card=-1;selected_attacker=-1
  if card_locked(0,index):notify('Carta em ação.');return
+ var id: String=rules.players[0].hand[index] if index>=0 and index<rules.players[0].hand.size() else ''
  var result=rules.equip_support(slot,index)
  if not result.ok:notify(result.reason);return
+ record_duel_element(id)
  audio_engine.play('card_soft',-15.0)
  tutorial_visible=false
  if result.get('trap',false):
@@ -725,6 +769,9 @@ func activate_button(id: String) -> void:
    emote_time=2.0
    emotes_open=false
   return
+ if panel=='missions' and id.begins_with('claim_'):
+  claim_daily(int(id.get_slice('_',1)))
+  return
  if panel=='shop' and id.begins_with('buy_'):
   buy_chest(int(id.get_slice('_',1)))
   return
@@ -756,7 +803,9 @@ func activate_button(id: String) -> void:
   'home':screen='home';panel='';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
   'settings':panel='settings'
   'rewards','missions','shop':
-   if screen=='home':panel=id
+   if screen=='home':
+    if id=='missions' and refresh_daily(local_mission_day()):save_profile()
+    panel=id
   'close':panel='result' if panel=='rewards' and screen=='battle' and rules.done else ''
   'close_chest':panel=chest_return
   'chests':panel='rewards'
@@ -803,6 +852,7 @@ func start_match() -> void:
   notify('Monte um baralho de 30 cartas liberadas antes de duelar.')
   return
  chest_reward=-1
+ duel_elements=0
  auto_attack_elapsed.clear()
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
  pending_support=-1
@@ -932,6 +982,14 @@ func vibrate(pattern: Variant) -> void:
  JavaScriptBridge.eval("if (typeof navigator.vibrate === 'function') navigator.vibrate("+JSON.stringify(pattern)+");")
 
 func play_events(events: Array,element: String,before: Array=[],action: Dictionary={}) -> void:
+ if not qa_load_preview and not qa_spell_preview:
+  var dealt=0
+  for event in events:
+   if event.kind=='card' and event.side==0:record_duel_element(event.id)
+   if event.kind=='damage' and event.target.side==1:dealt+=int(event.amount)
+  if dealt>0:
+   var changed=refresh_daily(local_mission_day())
+   if daily_progress(2,dealt) or changed:save_profile()
  var damage_peak=0
  var summoned=false
  var played={}
@@ -992,6 +1050,10 @@ func check_result() -> void:
  if not rules.done:return
  if not rewarded:
   rewarded=true
+  refresh_daily(local_mission_day())
+  daily_progress(0,1)
+  if rules.outcome=='win' and (duel_elements & (1<<int(profile.daily.element)))!=0:
+   daily_progress(1,1)
   profile.coins+=50 if rules.outcome=='win' else 10 if rules.outcome=='draw' else 5
   profile.xp+=35 if rules.outcome=='win' else 12 if rules.outcome=='draw' else 8
   if rules.outcome=='win':

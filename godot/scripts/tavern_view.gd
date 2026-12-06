@@ -827,6 +827,12 @@ func prepare() -> void:
     var label='COMPRAR %s · %d MOEDAS'%[game.CHEST_NAMES[tier],game.CHEST_PRICES[tier]] if buying else 'ABRIR %s · %d'%[game.CHEST_NAMES[tier],game.profile.chests[tier]]
     var enabled=game.profile.coins>=game.CHEST_PRICES[tier] if buying else game.profile.chests[tier]>0
     button(('buy_' if buying else 'open_')+str(tier),Rect2(rect.position+Vector2(45,176+tier*63),Vector2(rect.size.x-90,55)),label,enabled,true)
+  if game.panel=='missions':
+   for index in range(3):
+    var daily: Dictionary=game.profile.daily
+    var complete=int(daily.progress[index])>=game.DAILY_GOALS[index]
+    var label='RESGATADO' if daily.claimed[index] else 'RESGATAR' if complete else 'PENDENTE'
+    button('claim_'+str(index),Rect2(rect.position+Vector2(361,119+index*103),Vector2(165,48)),label,complete and not daily.claimed[index],true)
  if game.panel=='chest_reveal':
   var rect=panel_rect()
   button('close_chest',Rect2(rect.position+Vector2(55,355),Vector2(rect.size.x-110,55)),'CONTINUAR',game.reduced_motion or game.chest_time>=0.65,true)
@@ -1002,7 +1008,7 @@ func panel_rect() -> Rect2:
  var height=520.0
  if game.panel=='settings':height=632.0 if game.screen=='home' else 568.0
  if game.panel in HOME_PANELS:height=320.0
- if game.panel in ['shop','rewards','chest_reveal']:height=440.0
+ if game.panel in ['shop','rewards','chest_reveal','missions']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
 func inspect_rect() -> Rect2:
  var width=minf(380.0,layout.h*0.42) if game.portrait else 250.0
@@ -1926,7 +1932,20 @@ func paint_panel() -> void:
   var area=Rect2(rect.position+Vector2(45,104),Vector2(rect.size.x-90,104))
   if game.panel in ['rewards','shop']:
    text('%d moedas · %d XP'%[game.profile.coins,game.profile.xp],area,24,GOLD,true,true)
-  else:wrapped('Ainda não há missões disponíveis.',area,23,PAPER,true)
+  else:
+   var daily: Dictionary=game.profile.daily
+   for index in range(3):
+    var title: String
+    match index:
+     0:title='Conclua 3 duelos'
+     1:title='Vença usando '+game.DAILY_ELEMENT_NAMES[daily.element]
+     _:title='Cause 45 de dano'
+    var row=Rect2(rect.position+Vector2(35,110+index*103),Vector2(320,30))
+    text(title,row,22,PAPER,false,true)
+    row.position.y+=32
+    text('%d / %d  ·  +%d moedas'%[daily.progress[index],game.DAILY_GOALS[index],game.DAILY_COINS[index]],row,19,GOLD)
+    row.position.y+=26
+    text('Baú '+game.CHEST_NAMES[game.DAILY_CHESTS[index]],row,17,PAPER)
  elif game.panel=='chest_reveal':
   text('Conteúdo do baú',Rect2(rect.position+Vector2(25,32),Vector2(rect.size.x-50,40)),30,GOLD,true,true)
   for i in range(game.chest_cards.size()):
