@@ -611,23 +611,6 @@ func can_attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  if not target_exists(target) or int(target.side)==side: return failure('Arraste até um inimigo.')
  return {'ok':true}
 
-func auto_target(side: int,uid: int) -> Dictionary:
- var attacker=find_unit(side,uid)
- if not attacker or done:return {}
- var enemy=1-side
- var hero={'side':enemy,'hero':true}
- var lethal={}
- var attack_value=effective_attack(side,attacker)
- var element=cards[attacker.id].element
- for unit in players[enemy].board:
-  var target={'side':enemy,'uid':unit.uid}
-  if not can_attack(side,uid,target).ok:continue
-  var damage_amount=maxi(0,attack_value+elemental_modifier(target,element))
-  if lethal.is_empty() and not unit.shield and damage_amount>0 and (damage_amount>=unit.health or 'poison' in attacker.keywords):
-   lethal=target
- if not lethal.is_empty():return lethal
- return hero if can_attack(side,uid,hero).ok else {}
-
 func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var valid=can_attack(side,uid,target)
  if not valid.ok: return valid

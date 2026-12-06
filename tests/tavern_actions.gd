@@ -25,7 +25,6 @@ func run() -> void:
  root.add_child(game)
  await process_frame
  game.audio_engine.set_enabled(false)
- game.profile.auto_attack=false
  game.difficulty=game.rules.DEFAULT_AI_LEVEL
  game.start_match()
  var player=game.rules.players[0]
@@ -124,23 +123,18 @@ func run() -> void:
  game.advance_load_preview(0.53)
  check(game.view.ghosts.size()==2 and game.qa_load_cycles==1,'Load must render both deaths')
  game.start_match()
- game.profile.auto_attack=true
- var automatic=game.rules.spawn(0,'wolf')
+ var manual=game.rules.spawn(0,'wolf')
  game.view.prepare()
- game.advance_auto_attacks(0.59)
- check(game.active_actions.is_empty(),'Automatic attack must wait 0.6 s')
- game.press={'kind':'unit','uid':automatic.uid}
- game.advance_auto_attacks(1.0)
- check(game.active_actions.is_empty(),'Automatic attack must wait for manual targeting')
- game.press={}
- game.advance_auto_attacks(0.02)
- check(game.active_actions.size()==1 and game.active_actions[0].uid==automatic.uid,'Ready creature must attack automatically')
- game.start_match()
- game.profile.auto_attack=false
- game.rules.spawn(0,'wolf')
+ game.advance_battle(1.0)
+ check(not game.active_actions.any(func(a):return a.side==0 and a.kind=='attack'),'Ready creature must wait for a manual command')
+ check(manual.attacks>0,'Waiting must preserve the ready attack')
+ game.request_attack(manual.uid,{'side':1,'hero':true})
+ check(game.active_actions.any(func(a):return a.uid==manual.uid),'Manual attack must still schedule')
+ game.panel='settings'
  game.view.prepare()
- game.advance_auto_attacks(1.0)
- check(game.active_actions.is_empty(),'Manual setting must disable automatic attacks')
+ check(not game.view.buttons.any(func(button):return button.id=='auto_attack'),'Settings must not offer automatic attacks')
+ game.panel=''
+
  game.screen='home'
  game.profile.unlocked_cards=game.rules.starter_collection()
  game.profile.deck=game.rules.DEFAULT_DECK.duplicate()

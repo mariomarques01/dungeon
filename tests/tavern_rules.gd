@@ -203,7 +203,6 @@ func _initialize() -> void:
  rules.players[1].play_delay=0.1
  check(not rules.advance_cooldowns(1),'Recarga rival não produz ping do jogador')
  test_realtime_cycle_matches()
- test_auto_target()
  var newcomer={'wins':0,'coins':0,'deck':Rules.DEFAULT_DECK}
  var starter=rules.migrate_collection(newcomer,null)
  check(starter.size()==20 and rules.valid_deck(newcomer.deck,starter),'Novato tem 20 cartas liberadas e baralho inicial válido')
@@ -281,22 +280,6 @@ func take_realtime_ai_step(side: int) -> void:
  if side==0:
   rules.players.reverse()
   rules.check_end()
-
-func test_auto_target() -> void:
- rules.start(Rules.DEFAULT_DECK,[],42,true)
- var attacker=rules.spawn(0,'drake')
- var guard=rules.spawn(1,'stoneguard')
- var prey=rules.spawn(1,'wolf')
- prey.health=1
- guard.health=20
- guard.shield=true
- guard.health=1
- prey.health=attacker.attack+1
- # Fire has advantage against nature, which includes bite.
- check(rules.auto_target(0,attacker.uid).get('uid')==prey.uid,'Vantagem elemental permite abate e escudo impede o outro')
- prey.shield=true
- rules.players[1].health=1
- check(rules.auto_target(0,attacker.uid)=={'side':1,'hero':true},'Sem abate de criatura, escolhe o herói letal')
 
 func test_attack_readiness() -> void:
  rules.start(Rules.DEFAULT_DECK,[],42,true)

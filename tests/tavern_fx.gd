@@ -2,9 +2,6 @@ extends SceneTree
 
 class HapticTavern extends "res://scripts/tavern_game.gd":
  var patterns=[]
- func load_profile() -> void:
-  super.load_profile()
-  profile.auto_attack=false
  func vibrate(pattern: Variant) -> void:
   patterns.append(pattern)
 
@@ -13,7 +10,6 @@ func _initialize() -> void:call_deferred('run')
 func run() -> void:
  var game=load('res://scenes/tavern.tscn').instantiate();root.add_child(game)
  await process_frame
- game.profile.auto_attack=false
  game.speed=2.0
  game.sound_on=false;game.audio_engine.set_enabled(false)
  game.start_match()
