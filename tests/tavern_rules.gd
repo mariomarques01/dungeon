@@ -201,6 +201,7 @@ func _initialize() -> void:
  check(not rules.advance_cooldowns(0.1) and rules.advance_cooldowns(0.15) and not rules.advance_cooldowns(1),'Recargas simultâneas produzem um único aviso de prontidão')
  rules.players[1].play_delay=0.1
  check(not rules.advance_cooldowns(1),'Recarga rival não produz ping do jogador')
+ test_realtime_cycle_matches()
  test_attack_readiness()
  test_ai_levels()
  test_next_card_and_costs()
@@ -208,6 +209,56 @@ func _initialize() -> void:
  test_traps()
  test_families()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
+
+func test_realtime_cycle_matches() -> void:
+ var expected=Rules.DEFAULT_DECK.duplicate()
+ expected.sort()
+ for seed in [30,53,76]:
+  rules.start(Rules.DEFAULT_DECK,Rules.DEFAULT_DECK,seed,true)
+  # Give both AIs enough time to exercise the cycle before a lethal hit.
+  for player in rules.players:player.health=600
+  var seen=[{},{}]
+  var conserved=true
+  for second in range(1,1801):
+   for side in range(2):
+    var player=rules.players[side]
+    for id in player.hand:seen[side][id]=true
+    var inventory=player.hand+player.deck
+    inventory.sort()
+    conserved=conserved and inventory==expected and player.hand.size()==4 and player.fatigue==0
+   if rules.done:break
+   rules.advance_cooldowns(1.0)
+   for side in range(2):
+    if rules.done:break
+    if second%3==0:
+     var player=rules.players[side]
+     player.mana=mini(10,player.mana+1)
+    if second%12==0:
+     rules.resolve_supports(side)
+     rules.check_end()
+    if not rules.done and second%3==0:take_realtime_ai_step(side)
+  check(rules.done,'Partida realtime IA vs IA chega a um resultado (seed %d)'%seed)
+  check(conserved,'Mão + baralho preservam todas as cópias (seed %d)'%seed)
+  for side in range(2):
+   var count=seen[side].size()
+   check(count>=15,'Seed %d, lado %d viu %d cartas distintas (mínimo 15)'%[seed,side,count])
+
+func take_realtime_ai_step(side: int) -> void:
+ # The production AI acts on index 1. Mirror the player array for the other side.
+ if side==0:rules.players.reverse()
+ # Prefer a legal cast so this fixture exercises the deck under sustained load.
+ var play=rules.ai_play()
+ if not play.is_empty():
+  rules.play(1,play.index,play.target)
+ else:
+  rules.choose_rival_support()
+  if rules.players[1].play_delay==0:
+   var attack=rules.ai_attack()
+   if not attack.is_empty():rules.attack(1,attack.uid,attack.target)
+   else:rules.exchange_card(1,0)
+ if side==0:
+  rules.players.reverse()
+  rules.check_end()
 
 func test_attack_readiness() -> void:
  rules.start(Rules.DEFAULT_DECK,[],42,true)
