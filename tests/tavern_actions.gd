@@ -151,6 +151,40 @@ func run() -> void:
  var deck_before=game.profile.deck.duplicate()
  game.cycle_card('archmage')
  check(game.profile.deck==deck_before,'Locked card must not be added from collection')
+ game.profile.deck=game.rules.DEFAULT_DECK.duplicate()
+ game.start_match()
+ game.rules.players[0].health=25
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.profile.chests=[0,0,0]
+ game.check_result()
+ game.check_result()
+ check(game.profile.chests==[0,0,1],'Victory must award exactly one chest')
+ game.activate_button('chests')
+ game.activate_button('close')
+ check(game.panel=='result','Rewards opened after victory must return to the result')
+ game.activate_button('chests')
+ game.reduced_motion=true
+ game.activate_button('open_2')
+ check(game.panel=='chest_reveal' and game.profile.chests[2]==0 and game.chest_cards.size()==3,'Opening spends one chest and reveals three cards')
+ check(game.chest_cards.all(func(reward):return game.card_unlocked(reward.id)),'Chest cards must be unlocked on reveal')
+ game.view.prepare()
+ check(game.view.buttons.any(func(button):return button.id=='close_chest' and button.enabled),'Reduced motion must reveal rewards immediately')
+ game.activate_button('close_chest')
+ game.activate_button('close')
+ game.activate_button('home')
+ game.activate_button('shop')
+ game.profile.coins=99
+ game.activate_button('buy_0')
+ check(game.profile.coins==99 and game.profile.chests[0]==0,'Unaffordable chest must not charge coins')
+ game.profile.coins=100
+ game.activate_button('buy_0')
+ check(game.profile.coins==0 and game.profile.chests[0]==1,'Shop must charge the listed price and store one chest')
+ game.profile.unlocked_cards=game.cards.keys().filter(func(id):return not game.cards[id].get('token',false))
+ game.activate_button('close')
+ game.activate_button('rewards')
+ game.activate_button('open_0')
+ check(game.profile.coins==45 and game.chest_cards.all(func(reward):return reward.coins==15),'Duplicate rewards must convert to coins')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

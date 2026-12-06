@@ -821,15 +821,24 @@ func prepare() -> void:
  if game.panel in HOME_PANELS:
   var rect=panel_rect()
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
-  if game.panel=='shop':
-   button('collection',Rect2(rect.position+Vector2(45,215),Vector2(rect.size.x-90,55)),'VER COLEÇÃO',true,true)
+  if game.panel in ['shop','rewards']:
+   for tier in range(3):
+    var buying=game.panel=='shop'
+    var label='COMPRAR %s · %d MOEDAS'%[game.CHEST_NAMES[tier],game.CHEST_PRICES[tier]] if buying else 'ABRIR %s · %d'%[game.CHEST_NAMES[tier],game.profile.chests[tier]]
+    var enabled=game.profile.coins>=game.CHEST_PRICES[tier] if buying else game.profile.chests[tier]>0
+    button(('buy_' if buying else 'open_')+str(tier),Rect2(rect.position+Vector2(45,176+tier*63),Vector2(rect.size.x-90,55)),label,enabled,true)
+ if game.panel=='chest_reveal':
+  var rect=panel_rect()
+  button('close_chest',Rect2(rect.position+Vector2(55,355),Vector2(rect.size.x-110,55)),'CONTINUAR',game.reduced_motion or game.chest_time>=0.65,true)
  if game.panel=='credits': button('close',Rect2(panel_rect().position+Vector2(panel_rect().size.x-58,14),Vector2(42,42)),'×')
  if game.panel=='pause':
   var r=panel_rect()
   button('resume',Rect2(r.position+Vector2(55,105),Vector2(r.size.x-110,60)),'CONTINUAR',true,true)
  if game.panel=='result':
   var r=panel_rect()
-  button('home',Rect2(r.position+Vector2(55,r.size.y-105),Vector2(r.size.x-110,60)),'VOLTAR À TAVERNA',true,true)
+  if game.chest_reward>=0:
+   button('chests',Rect2(r.position+Vector2(55,383),Vector2(r.size.x-110,48)),'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS')
+  button('home',Rect2(r.position+Vector2(55,r.size.y-69 if game.chest_reward>=0 else r.size.y-105),Vector2(r.size.x-110,60)),'VOLTAR À TAVERNA',true,true)
  prepare_auras()
  for key in nodes.keys():
   if used.has(key):continue
@@ -993,6 +1002,7 @@ func panel_rect() -> Rect2:
  var height=520.0
  if game.panel=='settings':height=632.0 if game.screen=='home' else 568.0
  if game.panel in HOME_PANELS:height=320.0
+ if game.panel in ['shop','rewards','chest_reveal']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
 func inspect_rect() -> Rect2:
  var width=minf(380.0,layout.h*0.42) if game.portrait else 250.0
@@ -1914,12 +1924,19 @@ func paint_panel() -> void:
   canvas.draw_texture_rect_region(HOME_ASSETS,heading,Rect2(835,739,330,52))
   text(HOME_PANELS[game.panel],heading,30,GOLD,true,true)
   var area=Rect2(rect.position+Vector2(45,104),Vector2(rect.size.x-90,104))
-  match game.panel:
-   'rewards':
-    text('%d moedas   ·   %d XP' % [game.profile.coins,game.profile.xp],area,27,GOLD,true,true)
-    text('%d vitórias   ·   %d derrotas' % [game.profile.wins,game.profile.losses],Rect2(area.position+Vector2(0,48),area.size),21,PAPER,true)
-   'missions':wrapped('Ainda não há missões disponíveis.',area,23,PAPER,true)
-   'shop':wrapped('Todas as cartas do jogo estão disponíveis na Coleção.',area,23,PAPER,true)
+  if game.panel in ['rewards','shop']:
+   text('%d moedas · %d XP'%[game.profile.coins,game.profile.xp],area,24,GOLD,true,true)
+  else:wrapped('Ainda não há missões disponíveis.',area,23,PAPER,true)
+ elif game.panel=='chest_reveal':
+  text('Conteúdo do baú',Rect2(rect.position+Vector2(25,32),Vector2(rect.size.x-50,40)),30,GOLD,true,true)
+  for i in range(game.chest_cards.size()):
+   var reward=game.chest_cards[i]
+   var progress=1.0 if game.reduced_motion else smoothstep(0.0,0.3,game.chest_time-i*0.16)
+   var card_rect=Rect2(rect.position+Vector2(48+i*161,105+(1-progress)*18),Vector2(142,195))
+   if progress>0:
+    paint_card(reward.id,card_rect,0,Color(1,1,1,progress),true,{},0,false)
+   var label='+%d moedas'%reward.coins if reward.coins>0 else 'NOVA CARTA'
+   if progress>=0.99:text(label,Rect2(rect.position+Vector2(44+i*161,313),Vector2(150,32)),18,GOLD,true,true)
  elif game.panel=='credits':
   text('Créditos de áudio',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),28,PAPER,true,true)
   wrapped('Dark Descent — Matthew Pablo, matthewpablo.com. CC BY 3.0. Música convertida e normalizada.\n\nEfeitos elementais — leohpaz, CC BY 4.0. Impactos e criaturas — rubberduck e artisticdude, CC0.\n\nFontes, links e alterações estão descritos no projeto.'.replace('\n',' '),Rect2(rect.position+Vector2(45,110),Vector2(rect.size.x-90,340)),21,PAPER)

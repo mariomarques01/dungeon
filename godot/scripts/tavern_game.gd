@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home'],'rewards':['close'],'missions':['close'],'shop':['collection','close']}
+const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close'],'shop':['close','buy_0','buy_1','buy_2']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -206,6 +206,56 @@ func environment_lean() -> Vector2:
   touch=(pointer/logical_size*2.0-Vector2.ONE).limit_length()
  return (touch*0.74+(tilt_value if tilt_enabled else Vector2.ZERO)).limit_length()
 
+const CHEST_NAMES=['Comum','Raro','Épico']
+const CHEST_PRICES=[100,200,350]
+const DUPLICATE_COINS=[15,25,40]
+var chest_reward=-1
+var chest_cards: Array=[]
+var chest_return='rewards'
+var chest_time=0.0
+
+func victory_chest(health: int) -> int:
+ return 2 if health>=25 else 1 if health>=15 else 0
+
+func buy_chest(tier: int) -> void:
+ if tier<0 or tier>=CHEST_PRICES.size() or profile.coins<CHEST_PRICES[tier]:return
+ profile.coins-=CHEST_PRICES[tier]
+ profile.chests[tier]+=1
+ save_profile()
+ notify('Baú '+CHEST_NAMES[tier]+' enviado para Recompensas.')
+
+func open_chest(tier: int) -> void:
+ if tier<0 or tier>=CHEST_NAMES.size() or profile.chests[tier]<=0:return
+ var normal=[]
+ var legendary=[]
+ for id in cards:
+  if cards[id].get('token',false):continue
+  if cards[id].get('legendary',false):legendary.append(id)
+  else:normal.append(id)
+ normal.shuffle()
+ legendary.shuffle()
+ chest_cards.clear()
+ profile.chests[tier]-=1
+ for slot in range(3):
+  var pool=legendary if slot==0 and tier==2 else normal
+  var choice=pool.size()-1
+  if tier>0:
+   for index in range(pool.size()):
+    if not card_unlocked(pool[index]):
+     choice=index
+     break
+  var id=pool.pop_at(choice)
+  var duplicate=card_unlocked(id)
+  var coins=DUPLICATE_COINS[tier] if duplicate else 0
+  if duplicate:profile.coins+=coins
+  else:profile.unlocked_cards.append(id)
+  chest_cards.append({'id':id,'coins':coins})
+ profile.unlocked_cards.sort()
+ save_profile()
+ chest_return=panel
+ chest_time=0.0
+ panel='chest_reveal'
+
 func load_profile() -> void:
  var raw=''
  if OS.has_feature('web'):
@@ -235,6 +285,12 @@ func load_profile() -> void:
  profile.difficulty=difficulty
  profile.arena_theme=ArenaRoom.THEMES[arena_theme].id
 
+ var saved_chests: Variant=data.get('chests') if data is Dictionary else null
+ profile.chests=[0,0,0]
+ if saved_chests is Array and saved_chests.size()==3:
+  for tier in range(3):
+   var count=saved_chests[tier]
+   if count is int or count is float:profile.chests[tier]=maxi(0,int(count))
  var stored: Variant=data.get('unlocked_cards') if data is Dictionary else null
  profile.unlocked_cards=rules.migrate_collection(profile,stored)
  if stored!=profile.unlocked_cards:save_profile()
@@ -341,6 +397,7 @@ func rival_interval() -> float:
 func _process(delta: float) -> void:
  if not view:return
  if perf:perf.tick()
+ if panel=='chest_reveal':chest_time+=delta*speed
  var rules_delta=0.0
  if panel!='pause':
   clock+=delta;toast_time=maxf(0,toast_time-delta)
@@ -504,6 +561,8 @@ func _input(event: InputEvent) -> void:
   pointer=board_transform.affine_inverse()*event.position;pointer_move()
  elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
   if panel=='result':activate_button('home')
+  elif panel=='chest_reveal':activate_button('close_chest')
+  elif panel=='rewards':activate_button('close')
   elif panel=='pause':set_match_paused(false)
   elif screen=='battle' and panel.is_empty() and inspect_id.is_empty():set_match_paused(true)
   else:drag={};press={};selected_card=-1;selected_attacker=-1;inspect_id='';panel=''
@@ -666,6 +725,12 @@ func activate_button(id: String) -> void:
    emote_time=2.0
    emotes_open=false
   return
+ if panel=='shop' and id.begins_with('buy_'):
+  buy_chest(int(id.get_slice('_',1)))
+  return
+ if panel=='rewards' and id.begins_with('open_'):
+  open_chest(int(id.get_slice('_',1)))
+  return
  match id:
   'pause':set_match_paused(true)
   'resume':set_match_paused(false)
@@ -692,7 +757,9 @@ func activate_button(id: String) -> void:
   'settings':panel='settings'
   'rewards','missions','shop':
    if screen=='home':panel=id
-  'close':panel=''
+  'close':panel='result' if panel=='rewards' and screen=='battle' and rules.done else ''
+  'close_chest':panel=chest_return
+  'chests':panel='rewards'
   'theme':
    arena_theme=(arena_theme+1)%ArenaRoom.THEMES.size()
    view.room.configure(logical_size,arena_theme,portrait,screen=='battle')
@@ -735,6 +802,7 @@ func start_match() -> void:
  if not rules.valid_deck(profile.deck,profile.unlocked_cards):
   notify('Monte um baralho de 30 cartas liberadas antes de duelar.')
   return
+ chest_reward=-1
  auto_attack_elapsed.clear()
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
  pending_support=-1
@@ -928,6 +996,8 @@ func check_result() -> void:
   profile.xp+=35 if rules.outcome=='win' else 12 if rules.outcome=='draw' else 8
   if rules.outcome=='win':
    profile.wins+=1
+   chest_reward=victory_chest(int(rules.players[0].health))
+   profile.chests[chest_reward]+=1
    vibrate([45,45,85])
   if rules.outcome=='lose':profile.losses+=1
   save_profile()
