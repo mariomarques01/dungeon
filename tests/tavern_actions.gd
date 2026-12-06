@@ -204,6 +204,17 @@ func run() -> void:
  game.rules.check_end()
  game.check_result()
  check(game.profile.trophies==0,'Defeat must remove trophies without going below zero')
+ game.profile.unlocked_cards.sort()
+ var original: Dictionary=game.profile.duplicate(true)
+ var backup: String=game.export_profile()
+ check(not game.import_profile('{bad json') and game.profile==original,'Malformed backup leaves profile untouched')
+ var corrupt: Dictionary=JSON.parse_string(backup)
+ corrupt.profile.deck[0]='token_wolf'
+ check(not game.import_profile(JSON.stringify(corrupt)) and game.profile==original,'Invalid deck leaves profile untouched')
+ game.profile.coins=0
+ game.profile.trophies=999
+ game.profile.chests=[0,0,0]
+ check(game.import_profile(backup) and game.profile==original,'Backup must restore complete profile and progression')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

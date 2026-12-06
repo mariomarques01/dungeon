@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
+const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -80,7 +80,7 @@ class TopLayer extends Control:
 func _exit_tree() -> void:
  if OS.has_feature('web'):
   if perf:JavaScriptBridge.eval("document.getElementById('dungeon-perf')?.remove()")
-  JavaScriptBridge.eval("window.dungeonClassicActive=false; window.dungeonSetTilt?.(false); delete window.dungeonTilt; delete window.dungeonSetTilt;")
+  JavaScriptBridge.eval("window.dungeonClassicActive=false; window.dungeonSetTilt?.(false); delete window.dungeonTilt; delete window.dungeonSetTilt; delete window.dungeonImportProfile; delete window.dungeonBackupRestored; document.getElementById('dungeon-backup')?.remove();")
 
 func _ready() -> void:
  if OS.has_feature('web'):JavaScriptBridge.eval('window.dungeonClassicActive=true;')
@@ -298,6 +298,94 @@ func record_duel_element(id: String) -> void:
  var index=DAILY_ELEMENTS.find(rules.canonical_element(cards[id].element))
  if index>=0:duel_elements|=1<<index
 
+var backup_callback
+
+func export_profile() -> String:
+ return JSON.stringify({'format':'dungeon-tavern','version':1,'profile':profile})
+
+func valid_backup_count(value: Variant) -> bool:
+ return (value is int or value is float) and value>=0 and value<=2147483647 and value==floor(value)
+
+func import_profile(raw: String) -> bool:
+ if raw.length()>65536:return false
+ var parser=JSON.new()
+ if parser.parse(raw)!=OK:return false
+ var backup=parser.data
+ if not backup is Dictionary or backup.get('format')!='dungeon-tavern' or backup.get('version')!=1:return false
+ var data: Variant=backup.get('profile')
+ if not data is Dictionary:return false
+ for key in ['coins','xp','wins','losses','trophies']:
+  if not valid_backup_count(data.get(key)):return false
+ var unlocked: Variant=data.get('unlocked_cards')
+ if not unlocked is Array or unlocked.size()>cards.size():return false
+ for id in unlocked:
+  if not id is String or not cards.has(id) or cards[id].get('token',false):return false
+ var deck: Variant=data.get('deck')
+ if not deck is Array or deck.size()>Rules.DECK_SIZE:return false
+ var copies={}
+ for id in deck:
+  if not id is String or not unlocked.has(id):return false
+  copies[id]=copies.get(id,0)+1
+  if copies[id]>(1 if cards[id].get('legendary',false) else 2):return false
+ var chests: Variant=data.get('chests')
+ if not chests is Array or chests.size()!=3:return false
+ for count in chests:
+  if not valid_backup_count(count):return false
+ var daily: Variant=data.get('daily')
+ if not daily is Dictionary or not daily.get('day') is String:return false
+ if not valid_backup_count(daily.get('element')) or daily.element>=DAILY_ELEMENTS.size():return false
+ if not daily.get('progress') is Array or daily.progress.size()!=3 or not daily.get('claimed') is Array or daily.claimed.size()!=3:return false
+ for i in range(3):
+  if not valid_backup_count(daily.progress[i]) or daily.progress[i]>DAILY_GOALS[i] or not daily.claimed[i] is bool:return false
+ data.daily.element=int(data.daily.element)
+ for i in range(3):data.daily.progress[i]=int(data.daily.progress[i])
+ apply_profile(data)
+ save_profile()
+ queue_redraw()
+ return true
+
+func receive_backup(args: Array) -> void:
+ var restored=screen=='home' and panel=='settings' and args.size()==1 and import_profile(str(args[0]))
+ JavaScriptBridge.get_interface('window').dungeonBackupRestored=restored
+
+func show_backup() -> void:
+ backup_callback=JavaScriptBridge.create_callback(receive_backup)
+ JavaScriptBridge.get_interface('window').dungeonImportProfile=backup_callback
+ JavaScriptBridge.eval("""
+ (() => {
+   if (document.getElementById('dungeon-backup')) return;
+   const dialog=document.createElement('dialog');
+   dialog.id='dungeon-backup';
+   dialog.style.cssText='width:min(90vw,480px);box-sizing:border-box;max-height:85vh;overflow:auto;background:#17202b;color:#fff4db;border:1px solid #bb9453;border-radius:12px;padding:16px;font:16px system-ui;touch-action:auto;user-select:text;-webkit-user-select:text';
+   dialog.innerHTML='<h2>Cópia do perfil</h2><p>Copie o texto e guarde-o fora do jogo. Para restaurar, cole uma cópia salva e toque em Restaurar.</p><textarea aria-label="Texto da cópia do perfil" rows="6" style="box-sizing:border-box;width:100%;font-size:16px;touch-action:auto"></textarea><p role="status"></p>';
+   const area=dialog.querySelector('textarea');
+   const status=dialog.querySelector('[role=status]');
+   area.value=BACKUP_TEXT;
+   function button(label, action) {
+     const btn=document.createElement('button');
+     btn.textContent=label;
+     btn.style.cssText='min-height:44px;margin:4px;font-size:16px';
+     btn.onclick=action;
+     dialog.append(btn);
+   }
+   button('Copiar',async()=>{
+     try { await navigator.clipboard.writeText(area.value);status.textContent='Texto copiado.'; }
+     catch (_) { area.focus();area.select();area.setSelectionRange(0,area.value.length);status.textContent='Use Copiar no menu de seleção.'; }
+   });
+   button('Restaurar',()=>{
+     if (!confirm('Substituir o perfil atual pela cópia colada?')) return;
+     window.dungeonBackupRestored=false;
+     window.dungeonImportProfile(area.value);
+     status.textContent=window.dungeonBackupRestored
+       ? 'Perfil restaurado.' : 'Cópia inválida. O perfil atual foi preservado.';
+   });
+   button('Fechar',()=>dialog.close());
+   dialog.addEventListener('close',()=>dialog.remove());
+   document.body.append(dialog);
+   dialog.showModal();
+ })();
+ """.replace('BACKUP_TEXT',JSON.stringify(export_profile())))
+
 func load_profile() -> void:
  var raw=''
  if OS.has_feature('web'):
@@ -307,6 +395,11 @@ func load_profile() -> void:
   if saved in [1.0,1.5,2.0]:speed=saved
  elif FileAccess.file_exists('user://tavern-profile.json'):raw=FileAccess.get_file_as_string('user://tavern-profile.json')
  var data=JSON.parse_string(raw) if not raw.is_empty() else null
+ if not data is Dictionary and OS.has_feature('web'):
+  data=JSON.parse_string(str(JavaScriptBridge.eval("localStorage.getItem('dungeon_cards_v15') || '{}'")))
+ apply_profile(data)
+
+func apply_profile(data: Variant) -> void:
  if data is Dictionary:
   var saved_level=data.get('difficulty',Rules.DEFAULT_AI_LEVEL)
   if saved_level is float or saved_level is int:difficulty=clampi(int(saved_level),0,Rules.AI_LEVELS.size()-1)
@@ -320,10 +413,6 @@ func load_profile() -> void:
   profile.support_hint_seen=data.get('support_hint_seen',false)==true
   if data.get('deck',null) is Array:profile.deck=rules.migrate_deck(data.deck)
   for key in ['coins','xp','wins','losses']:profile[key]=maxi(0,int(data.get(key,0)))
- elif OS.has_feature('web'):
-  var old=JSON.parse_string(str(JavaScriptBridge.eval("localStorage.getItem('dungeon_cards_v15') || '{}'")))
-  if old is Dictionary:
-   for key in ['coins','xp','wins','losses']:profile[key]=maxi(0,int(old.get(key,0)))
  profile.difficulty=difficulty
  profile.arena_theme=ArenaRoom.THEMES[arena_theme].id
 
@@ -805,6 +894,8 @@ func activate_button(id: String) -> void:
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
   'home':screen='home';panel='';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
   'opponent_tip':notify(rules.OPPONENTS[opponent_id].tip)
+  'backup':
+   if screen=='home' and OS.has_feature('web'):show_backup()
   'settings':panel='settings'
   'rewards','missions','shop':
    if screen=='home':

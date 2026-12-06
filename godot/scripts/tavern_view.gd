@@ -818,6 +818,8 @@ func prepare() -> void:
    var tilt_y=489 if game.screen=='home' else 425
    button('tilt',Rect2(rect.position+Vector2(45,tilt_y),Vector2(rect.size.x-90,55)),label,not game.reduced_motion)
   var auto_y=553 if game.screen=='home' else 489
+  if game.screen=='home' and OS.has_feature('web'):
+   button('backup',Rect2(rect.position+Vector2(45,617),Vector2(rect.size.x-90,55)),'COPIAR OU RESTAURAR PERFIL')
   button('auto_attack',Rect2(rect.position+Vector2(45,auto_y),Vector2(rect.size.x-90,55)),'ATAQUE AUTOMÁTICO · '+('LIGADO' if game.profile.auto_attack else 'DESLIGADO'))
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
  if game.panel in HOME_PANELS:
@@ -1008,7 +1010,7 @@ func paint_collection_background(layer: CanvasItem) -> void:
 func panel_rect() -> Rect2:
  if game.panel=='pause':return Rect2(Vector2(layout.w/2-240,layout.h/2-110),Vector2(480,220))
  var height=520.0
- if game.panel=='settings':height=632.0 if game.screen=='home' else 568.0
+ if game.panel=='settings':height=(696.0 if OS.has_feature('web') else 632.0) if game.screen=='home' else 568.0
  if game.panel in HOME_PANELS:height=320.0
  if game.panel in ['shop','rewards','chest_reveal','missions']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
