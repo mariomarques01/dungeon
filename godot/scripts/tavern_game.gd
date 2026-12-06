@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home'],'rewards':['close'],'missions':['close'],'shop':['collection','close']}
+const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','auto_attack','credits','theme','tilt','difficulty','close'],'credits':['close'],'result':['home'],'rewards':['close'],'missions':['close'],'shop':['collection','close']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -20,7 +20,7 @@ var difficulty=Rules.DEFAULT_AI_LEVEL
 var emotes_open=false
 var emote_text=''
 var emote_time=0.0
-var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'support_hint_seen':false,'reduced_motion':false}
+var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'support_hint_seen':false,'reduced_motion':false,'auto_attack':true}
 var reduced_motion=false
 var arena_theme=0
 var parallax_contact=false
@@ -42,6 +42,8 @@ var press={}
 var drag={}
 var selected_card=-1
 var selected_attacker=-1
+const AUTO_ATTACK_DELAY=0.6
+var auto_attack_elapsed={}
 var hover_card=-1
 var inspect_id=''
 var collection_page=0
@@ -221,6 +223,7 @@ func load_profile() -> void:
    if saved_theme==ArenaRoom.THEMES[i].id:arena_theme=i
   reduced_motion=data.get('reduced_motion',false)==true
   profile.reduced_motion=reduced_motion
+  profile.auto_attack=data.get('auto_attack',true)==true
   profile.intro_seen=data.get('intro_seen',data.get('support_hint_seen',false))==true
   profile.support_hint_seen=data.get('support_hint_seen',false)==true
   if data.get('deck',null) is Array:profile.deck=rules.migrate_deck(data.deck)
@@ -294,6 +297,7 @@ func advance_battle(delta: float) -> void:
  rival_elapsed+=delta
  advance_actions(delta)
  if rules.done:return
+ advance_auto_attacks(delta)
  if support_elapsed>=SUPPORT_SECONDS:
   support_elapsed=0
   var before=rules.players.duplicate(true)
@@ -306,6 +310,23 @@ func advance_battle(delta: float) -> void:
  if rival_elapsed>=rival_interval() and not rules.done:
   rival_elapsed=0
   rival_action()
+
+func advance_auto_attacks(delta: float) -> void:
+ if not profile.auto_attack:return
+ for unit in rules.players[0].board:
+  var uid: int=unit.uid
+  if unit.attacks<=0:
+   auto_attack_elapsed.erase(uid)
+   continue
+  if (press.get('kind','')=='unit' and press.uid==uid) or (drag.get('kind','')=='unit' and drag.uid==uid) or selected_attacker==uid:
+   continue
+  if target_locked({'side':0,'uid':uid}):continue
+  var elapsed=minf(AUTO_ATTACK_DELAY,float(auto_attack_elapsed.get(uid,0.0))+delta)
+  auto_attack_elapsed[uid]=elapsed
+  if elapsed<AUTO_ATTACK_DELAY:continue
+  var target=rules.auto_target(0,uid)
+  if target.is_empty() or target_locked(target):continue
+  request_attack(uid,target)
 
 func rival_interval() -> float:
  return Rules.AI_LEVELS[rules.ai_level].interval
@@ -665,6 +686,10 @@ func activate_button(id: String) -> void:
    save_profile()
   'tilt':toggle_tilt()
   'credits':panel='credits'
+  'auto_attack':
+   profile.auto_attack=not profile.auto_attack
+   auto_attack_elapsed.clear()
+   save_profile()
   'motion':
    reduced_motion=not reduced_motion
    view.stop_motion()
@@ -693,6 +718,7 @@ var tutorial_visible=false
 
 func start_match() -> void:
  if not rules.valid_deck(profile.deck):notify('Monte um baralho de 30 cartas antes de duelar.');return
+ auto_attack_elapsed.clear()
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
  pending_support=-1
  emotes_open=false;emote_text='';emote_time=0.0
@@ -792,7 +818,9 @@ func request_attack(uid: int,target: Dictionary,side=0) -> void:
  var valid=rules.can_attack(side,uid,target)
  if not valid.ok:notify(valid.reason);return
  if target_locked({'side':side,'uid':uid}) or target_locked(target):notify('Criatura ou alvo em ação.');return
- if side==0:selected_attacker=-1
+ if side==0:
+  if selected_attacker==uid:selected_attacker=-1
+  auto_attack_elapsed.erase(uid)
  var attacker=rules.find_unit(side,uid)
  var element=cards[attacker.id].element
  var destination=view.target_center(target)
@@ -825,6 +853,7 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
  var causes={}
  var action_fx: String=action.get('fx',element)
  for event in events:
+  if event.kind=='death' and event.side==0:auto_attack_elapsed.erase(event.uid)
   var kind=str(event.kind);var sound='';var gain=-11.0
   var source=str(action.get('id',''))
   var event_element=str(event.get('fx',event.get('element',action_fx)))

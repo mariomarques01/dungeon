@@ -6,7 +6,7 @@ Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real c
 
 ## Como jogar
 
-Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Provocar** restringe os alvos normalmente. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
+Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. Os ataques automáticos estão ligados por padrão e podem ser desligados nas configurações. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
 
 Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro, sem armar armadilhas. A Normal age a cada 3 s e pode manter uma armadilha armada. A Difícil age a cada 2 s, prioriza o herói quando pode e pode manter duas armadilhas armadas. Esses intervalos usam o relógio de combate.
 
@@ -18,7 +18,7 @@ Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no f
 
 Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
 
-O conjunto tem **44 cartas colecionáveis**: 22 criaturas, 16 feitiços e 6 armadilhas, além de três fichas de invocação. Há Provocar, Escudo Divino, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
+O conjunto tem **44 cartas colecionáveis**: 22 criaturas, 16 feitiços e 6 armadilhas, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
 
 A coleção permite adicionar cartas, remover pelo contador e restaurar o baralho inicial. O limite é de duas cópias por carta e uma cópia por lendária. Todas as cartas estão disponíveis, sem compras.
 

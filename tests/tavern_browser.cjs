@@ -7,7 +7,7 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  const page=await browser.newPage({viewport:{width:960,height:600}});const errors=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
  const url=new URL(process.env.DUNGEON_URL||'http://127.0.0.1:8766/godot/');url.searchParams.set('qa','1');url.searchParams.set('seed','69');
- const initial={deck:['ember_spark','ember_spark','stoneguard','stoneguard','serpent','serpent','panther','panther','meteor','meteor','vortex','vortex','pack','pack','bolt','bolt','fireball','fireball','frost','frost','blessing','blessing','missiles','missiles','gryphon','gryphon','thunderstorm','thunderstorm','wolf','wolf'],coins:50,xp:35,wins:1,losses:0};
+ const initial={auto_attack:false,deck:['ember_spark','ember_spark','stoneguard','stoneguard','serpent','serpent','panther','panther','meteor','meteor','vortex','vortex','pack','pack','bolt','bolt','fireball','fireball','frost','frost','blessing','blessing','missiles','missiles','gryphon','gryphon','thunderstorm','thunderstorm','wolf','wolf'],coins:50,xp:35,wins:1,losses:0};
  await page.addInitScript(profile=>{if(!localStorage.getItem('tavern_test_seed')){localStorage.setItem('dungeon_tavern_v3',JSON.stringify(profile));localStorage.setItem('dungeon_battle_speed','2');localStorage.setItem('dungeon_sound','on');localStorage.setItem('tavern_test_seed','1')}},initial);
  await page.clock.install();
  await page.goto(url.href,{waitUntil:'networkidle',timeout:120000});await page.waitForFunction(()=>window.__dungeonState,null,{timeout:60000});
@@ -46,17 +46,11 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  assert(s.players[0].mana>=0);assert.equal(s.players[0].board.length,1);assert.equal(s.players[0].hand[index],before.nextCard);assert.equal(s.players[0].deck[0],cheap);assert.equal(s.nextCard,before.players[0].deck.at(-2));assert(s.players[0].play_delay>0);assert.equal(s.players[0].board[0].attacks,1);assert.equal(s.players[0].board[0].delay,0);assert.equal(s.players[0].board[0].entry_lock,0);assert(s.audioHistory.some(e=>e.kind==='card_soft'));assert(!s.audioHistory.some(e=>e.kind==='charge'));assert(s.effectHistory.some(e=>e.phase==='cast'&&e.id===cheap));await shot('summoned');
  let own=s.players[0].board[0],view=s.unitViews.find(u=>u.uid===own.uid);before=JSON.parse(JSON.stringify(s));
  await drag(center(view.rect),center(s.heroes[1]));s=await state();
- if(before.players[1].board.some(u=>u.keywords.includes('taunt'))){
-   assert.equal(s.players[1].health,before.players[1].health);
-   assert.equal(s.toast,'Ataque primeiro uma criatura com Provocar.');
-   assert.equal(s.players[0].board.find(u=>u.uid===own.uid).delay,0);
- }else{
-   const rivalLife=p=>p.health+p.armor;
-   assert.equal(rivalLife(s.players[1]),rivalLife(before.players[1])-own.attack,'A new unit can attack the rival hero immediately');
- }
+ const rivalLife=p=>p.health+p.armor;
+ assert.equal(rivalLife(s.players[1]),rivalLife(before.players[1])-own.attack,'A celestial shield does not redirect attacks');
  assert.equal(s.turn,before.turn);
  assert(!s.buttons.some(b=>b.id==='end'));await advanceUntil(s=>s.players[0].board.some(u=>u.uid===own.uid&&u.attacks>0)&&s.players[1].board.length>0);s=await state();assert.equal(s.players[0].max_mana,10);assert(s.players[0].mana>0);assert(s.players[1].board.length>0);own=s.players[0].board.find(u=>u.uid===own.uid);assert.equal(own.attacks,1);
- const enemy=s.players[1].board.find(u=>u.keywords.includes('taunt'))||s.players[1].board[0];view=s.unitViews.find(u=>u.uid===own.uid);before=JSON.parse(JSON.stringify(s));
+ const enemy=s.players[1].board[0];view=s.unitViews.find(u=>u.uid===own.uid);before=JSON.parse(JSON.stringify(s));
  const wheel={fire:'nature',nature:'earth',earth:'wind',wind:'water',water:'fire'};
  const attackElement=cards[own.id].element, defenseElement=cards[enemy.id].element;
  const modifier=wheel[attackElement]===defenseElement?1:wheel[defenseElement]===attackElement?-1:0;
@@ -134,9 +128,7 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
   for(let a=0;a<16;a++){
    s=await state();if(s.done)break;
    const unit=s.players[0].board.find(u=>u.attacks>0&&u.attack>0);if(!unit)break;
-   const guards=s.players[1].board.filter(u=>u.keywords.includes('taunt'));
-   const victim=guards[0];
-   let target=victim?{side:1,uid:victim.uid}:{side:1,hero:true};
+   const target={side:1,hero:true};
    await drag(targetPoint(s,{side:0,uid:unit.uid}),targetPoint(s,target));attacks++;
   }
   s=await state();if(!s.done)await advance(1000);

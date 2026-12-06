@@ -815,6 +815,8 @@ func prepare() -> void:
    var label='INCLINAÇÃO · '+('SIM' if game.tilt_enabled else 'NÃO')
    var tilt_y=489 if game.screen=='home' else 425
    button('tilt',Rect2(rect.position+Vector2(45,tilt_y),Vector2(rect.size.x-90,55)),label,not game.reduced_motion)
+  var auto_y=553 if game.screen=='home' else 489
+  button('auto_attack',Rect2(rect.position+Vector2(45,auto_y),Vector2(rect.size.x-90,55)),'ATAQUE AUTOMÁTICO · '+('LIGADO' if game.profile.auto_attack else 'DESLIGADO'))
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
  if game.panel in HOME_PANELS:
   var rect=panel_rect()
@@ -988,7 +990,8 @@ func paint_collection_background(layer: CanvasItem) -> void:
 
 func panel_rect() -> Rect2:
  if game.panel=='pause':return Rect2(Vector2(layout.w/2-240,layout.h/2-110),Vector2(480,220))
- var height=568.0 if game.panel=='settings' and game.screen=='home' else 520.0
+ var height=520.0
+ if game.panel=='settings':height=632.0 if game.screen=='home' else 568.0
  if game.panel in HOME_PANELS:height=320.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
 func inspect_rect() -> Rect2:
@@ -1710,9 +1713,7 @@ func paint_battle() -> void:
    paint_card_selection(held_rect)
 
   else:
-   var guard=taunt_pull_target(game.drag,game.target_at(game.pointer))
-   if guard.is_empty():arrow(game.drag.origin,game.pointer,Color('ed694a'))
-   else:fx.taunt_pull(game.drag.origin,game.pointer,target_center(guard))
+   arrow(game.drag.origin,game.pointer,Color('ed694a'))
   var preview=drag_preview()
   if not preview.is_empty():paint_drag_result(preview)
  for anim in game.active_actions:
@@ -1784,23 +1785,6 @@ func paint_drop_preview() -> void:
   var creature=card.kind=='minion'
   var picture=slice(creatures if creature else spells,int(card.art),5 if creature else 4,5 if creature else 4)
   draw_card_picture(picture,landing.grow(-4),Color(1,1,1,0.40))
-
-func taunt_pull_target(selection: Dictionary,hovered: Dictionary) -> Dictionary:
- if selection.kind!='unit' or hovered.get('side',-1)!=1:return {}
- var uid=int(selection.uid)
- if game.rules.can_attack(0,uid,hovered).ok:return {}
- var nearest={}
- var shortest=INF
- var at=target_center(hovered)
- for unit in game.rules.players[1].board:
-  if 'taunt' not in unit.keywords:continue
-  var candidate={'side':1,'uid':unit.uid}
-  if game.target_locked(candidate) or not game.rules.can_attack(0,uid,candidate).ok:continue
-  var distance=at.distance_squared_to(target_center(candidate))
-  if distance<shortest:
-   shortest=distance
-   nearest=candidate
- return nearest
 
 func paint_targets(selection: Dictionary) -> void:
  var candidates=[]

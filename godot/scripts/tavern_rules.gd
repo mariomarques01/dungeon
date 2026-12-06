@@ -560,10 +560,24 @@ func can_attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  if attacker.attacks<=0: return failure('Esta criatura já atacou ou está congelada.')
  if effective_attack(side,attacker)<=0: return failure('Esta criatura não tem ataque.')
  if not target_exists(target) or int(target.side)==side: return failure('Arraste até um inimigo.')
- var taunts=players[1-side].board.filter(func(u): return 'taunt' in u.keywords and u.health>0)
- if not taunts.is_empty():
-  if target.get('hero',false) or not taunts.any(func(u): return int(u.uid)==int(target.get('uid',-1))): return failure('Ataque primeiro uma criatura com Provocar.')
  return {'ok':true}
+
+func auto_target(side: int,uid: int) -> Dictionary:
+ var attacker=find_unit(side,uid)
+ if not attacker or done:return {}
+ var enemy=1-side
+ var hero={'side':enemy,'hero':true}
+ var lethal={}
+ var attack_value=effective_attack(side,attacker)
+ var element=cards[attacker.id].element
+ for unit in players[enemy].board:
+  var target={'side':enemy,'uid':unit.uid}
+  if not can_attack(side,uid,target).ok:continue
+  var damage_amount=maxi(0,attack_value+elemental_modifier(target,element))
+  if lethal.is_empty() and not unit.shield and damage_amount>0 and (damage_amount>=unit.health or 'poison' in attacker.keywords):
+   lethal=target
+ if not lethal.is_empty():return lethal
+ return hero if can_attack(side,uid,hero).ok else {}
 
 func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var valid=can_attack(side,uid,target)
@@ -702,6 +716,5 @@ func ai_attack(locked=Callable()) -> Dictionary:
     if incoming>0:incoming=maxi(0,incoming+elemental_modifier({'side':1,'uid':unit.uid},cards[enemy.id].element))
     if not enemy.shield and outgoing>0 and (outgoing>=enemy.health or 'poison' in unit.keywords): score+=int(cards[enemy.id].cost)*3+4
     if not unit.shield and incoming>0 and (incoming>=unit.health or 'poison' in enemy.keywords): score-=int(cards[unit.id].cost)*2
-    if 'taunt' in enemy.keywords: score+=5
    if score>best_score: best_score=score; best={'kind':'attack','uid':unit.uid,'target':target}
  return best

@@ -21,9 +21,9 @@
     "art": 1,
     "element": "earth",
     "keywords": [
-      "taunt"
+      "shield"
     ],
-    "text": "Provocar. Protege seu herói de ataques."
+    "text": "Escudo Celestial. Bloqueia o primeiro dano."
   },
   "wolf": {
     "id": "wolf",
@@ -106,7 +106,7 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Divino. Ignora o primeiro dano recebido."
+    "text": "Escudo Celestial. Ignora o primeiro dano recebido."
   },
   "firelord": {
     "id": "firelord",
@@ -145,9 +145,9 @@
     "art": 12,
     "element": "nature",
     "keywords": [
-      "taunt"
+      "shield"
     ],
-    "text": "Provocar. Raízes antigas guardam a floresta."
+    "text": "Escudo Celestial. Raízes antigas guardam a floresta."
   },
   "knight": {
     "id": "knight",
@@ -160,10 +160,9 @@
     "element": "fire",
     "fx": "steel",
     "keywords": [
-      "shield",
-      "taunt"
+      "shield"
     ],
-    "text": "Provocar. Escudo Divino."
+    "text": "Escudo Celestial. Bloqueia o primeiro dano."
   },
   "necro": {
     "id": "necro",
@@ -203,9 +202,9 @@
     "art": 17,
     "element": "earth",
     "keywords": [
-      "taunt"
+      "shield"
     ],
-    "text": "Provocar. Uma muralha viva de pedra."
+    "text": "Escudo Celestial. Uma muralha viva de pedra."
   },
   "familiar": {
     "id": "familiar",
@@ -474,7 +473,7 @@
     "amount": 2,
     "target": "none",
     "element": "nature",
-    "text": "Invoca dois Lobos Espectrais 2/2 com Provocar.",
+    "text": "Invoca dois Lobos Espectrais 2/2 com Escudo Celestial.",
     "keywords": []
   },
   "thunderstorm": {
@@ -558,9 +557,9 @@
     "art": 2,
     "element": "nature",
     "keywords": [
-      "taunt"
+      "shield"
     ],
-    "text": "Provocar. Família: Lobos.",
+    "text": "Escudo Celestial. Família: Lobos.",
     "token": true,
     "family": "wolves"
   },

@@ -2,7 +2,6 @@ extends RefCounted
 
 const STATUS_COLORS={
  &"shield":Color('ffe49a'),
- &"taunt":Color('ffac76'),
  &"frozen":Color('aeedff'),
  &"poison":Color('b5e86c'),
  &"lifesteal":Color('ffa3c0'),
@@ -428,7 +427,6 @@ func frozen(unit: Dictionary) -> bool:
 func unit_statuses(unit: Dictionary) -> Array[StringName]:
  var icons: Array[StringName]=[]
  if unit.shield:icons.append(&"shield")
- if 'taunt' in unit.keywords:icons.append(&"taunt")
  if frozen(unit):icons.append(&"frozen")
  if 'poison' in unit.keywords:icons.append(&"poison")
  if 'lifesteal' in unit.keywords:icons.append(&"lifesteal")
@@ -441,11 +439,6 @@ func status(unit: Dictionary,rect: Rect2,ice_growth: float) -> void:
  var motion=not v.game.reduced_motion
  if unit.shield:
   divine_bubble(rect.get_center(),rect.size/2+Vector2.ONE*7,1.0)
- if 'taunt' in unit.keywords:
-  var intensity=0.55+0.14*sin(v.clock*4) if motion else 0.55
-  var at=rect.get_center()
-  glow(at,rect.size.x*0.44,STATUS_COLORS[&"taunt"],intensity*0.33)
-  c.draw_rect(rect.grow(5),Color(STATUS_COLORS[&"taunt"],intensity),false,2,true)
  if frozen(unit):grow_ice(rect,ice_growth if motion else 1.0)
  if motion and 'poison' in unit.keywords:poison_drops(rect,int(unit.uid))
  # The icons stay visible in reduced motion and follow the creature's pose.
@@ -463,9 +456,6 @@ func status_icon(at: Vector2,radius: float,icon: StringName) -> void:
  match icon:
   &"shield":
    c.draw_colored_polygon(PackedVector2Array([Vector2(-5,-5),Vector2(5,-5),Vector2(4,2),Vector2(0,6),Vector2(-4,2)]),ink)
-  &"taunt":
-   c.draw_polyline(PackedVector2Array([Vector2(-6,3),Vector2(0,-4),Vector2(6,3)]),ink,2,true)
-   c.draw_line(Vector2(0,-4),Vector2(0,6),ink,2,true)
   &"frozen":
    for i in range(3):
     var ray=Vector2.from_angle(i*PI/3)*6
@@ -542,23 +532,6 @@ func armor_plates(at: Vector2,armor: int) -> void:
   c.draw_colored_polygon(plate.slice(0,5),Color('5c7992'))
   c.draw_polyline(plate,Color('e3edf2'),1.5,true)
   c.draw_circle(center,1.5,Color('d0ac67'))
-
-func taunt_pull(from: Vector2,via: Vector2,to: Vector2) -> void:
- c=v.canvas
- var line=PackedVector2Array()
- for i in range(21):
-  var time=i/20.0
-  line.append(from.lerp(via,time).lerp(via.lerp(to,time),time))
- var ink: Color=STATUS_COLORS[&"taunt"]
- c.draw_polyline(line,Color(ink,0.24),9,true)
- c.draw_polyline(line,ink,3,true)
- var shift=0.0 if v.game.reduced_motion else fposmod(v.clock*22,5.0)
- for index in [5,10,15]:
-  var step=index+int(shift)
-  var direction=(line[step+1]-line[step]).normalized()
-  var at=line[step]
-  var back=at-direction*10
-  c.draw_polyline(PackedVector2Array([back+direction.orthogonal()*5,at,back-direction.orthogonal()*5]),ink,3,true)
 
 func life_thread(origin: Vector2,destination: Vector2,age: float) -> void:
  var progress=clampf(age/0.80,0,1)

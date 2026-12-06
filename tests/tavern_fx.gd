@@ -2,6 +2,9 @@ extends SceneTree
 
 class HapticTavern extends "res://scripts/tavern_game.gd":
  var patterns=[]
+ func load_profile() -> void:
+  super.load_profile()
+  profile.auto_attack=false
  func vibrate(pattern: Variant) -> void:
   patterns.append(pattern)
 
@@ -10,6 +13,7 @@ func _initialize() -> void:call_deferred('run')
 func run() -> void:
  var game=load('res://scenes/tavern.tscn').instantiate();root.add_child(game)
  await process_frame
+ game.profile.auto_attack=false
  game.speed=2.0
  game.sound_on=false;game.audio_engine.set_enabled(false)
  game.start_match()
@@ -60,6 +64,7 @@ func run() -> void:
  for spell in ['fireball','frost','bolt','vortex']:
   game.start_match();game.rules.players[0].mana=10;game.rules.players[0].hand=[spell]
   var victim=game.rules.spawn(1,'stoneguard');victim.health=1
+  victim.shield=false
   game.view.prepare()
   game.request_play(0,{'side':1,'uid':victim.uid})
   game.advance_actions(0.53)
@@ -166,7 +171,6 @@ func check_trap_reveal(game,card: Dictionary) -> void:
   'attacked':
    var attacker=game.rules.spawn(1,'wolf')
    game.view.prepare()
-   # The fixture has a guard with Taunt, so the rival must attack it first.
    game.request_attack(attacker.uid,{'side':0,'uid':player.board[0].uid},1)
   'enemy_spell','low_health':
    rival.mana=10;rival.hand=['fireball']
@@ -312,12 +316,8 @@ func check_status_feedback(game) -> void:
  var guard=game.rules.spawn(1,'knight')
  var poisonous=game.rules.spawn(1,'serpent')
  var target={'side':1,'uid':guard.uid}
- var hero={'side':1,'hero':true}
- var selection={'kind':'unit','uid':attacker.uid}
  game.view.prepare()
- if game.view.taunt_pull_target(selection,hero)!=target or not game.view.taunt_pull_target(selection,target).is_empty():
-  push_error('Taunt preview must point only a blocked attack toward a legal guard');failures+=1
- if game.view.fx.unit_statuses(guard)!=[&"shield",&"taunt"] or game.view.fx.unit_statuses(poisonous)!=[&"poison"]:
+ if game.view.fx.unit_statuses(guard)!=[&"shield"] or game.view.fx.unit_statuses(poisonous)!=[&"poison"]:
   push_error('Unit badges must reflect active battle statuses');failures+=1
  game.rules.players[0].health=20
  var before=game.rules.players.duplicate(true)
@@ -326,7 +326,7 @@ func check_status_feedback(game) -> void:
  if game.rules.players[0].health!=20 or game.rules.events.any(func(e):return e.has('drained_from')):
   push_error('A shielded attack must not create a life drain');failures+=1
  var cracks=game.view.particles.filter(func(p):return p.kind=='shield_break')
- if cracks.size()!=1 or cracks[0].bubble_radius.x<=0 or game.view.fx.unit_statuses(guard)!=[&"taunt"]:
+ if cracks.size()!=1 or cracks[0].bubble_radius.x<=0 or game.view.fx.unit_statuses(guard)!=[]:
   push_error('Shield break must preserve the bubble shape and remove the persistent badge');failures+=1
  game.rules.advance_cooldowns(game.rules.REUSE_SECONDS)
  game.rules.events=[]
@@ -340,7 +340,7 @@ func check_status_feedback(game) -> void:
  if portrait.material.get_shader_parameter('effect')!=game.view.UNIT_FROZEN or initial_growth>=game.view.unit_views[guard.uid].ice_growth:
   push_error('Frozen creature must grow ice and use the desaturated sprite');failures+=1
  game.reduced_motion=true
- if game.view.fx.unit_statuses(guard)!=[&"taunt",&"frozen"] or game.view.fx.unit_statuses(attacker)!=[&"lifesteal"]:
+ if game.view.fx.unit_statuses(guard)!=[&"frozen"] or game.view.fx.unit_statuses(attacker)!=[&"lifesteal"]:
   push_error('Frozen and lifesteal badges must persist with reduced motion');failures+=1
  game.reduced_motion=false
  game.rules.advance_cooldowns(game.rules.REUSE_SECONDS)
@@ -357,6 +357,7 @@ func check_status_feedback(game) -> void:
  game.start_match()
  var rival=game.rules.spawn(1,'phoenix')
  var challenger=game.rules.spawn(0,'golem')
+ challenger.shield=false
  game.rules.players[1].health=20
  game.view.prepare()
  game.rules.attack(0,challenger.uid,{'side':1,'uid':rival.uid})

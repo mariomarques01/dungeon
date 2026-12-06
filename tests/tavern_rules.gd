@@ -39,22 +39,23 @@ func _initialize() -> void:
  fresh();var a=ready(0,'wolf');var b=ready(1,'wolf')
  rules.attack(0,a.uid,{'side':1,'uid':b.uid})
  check(rules.players[0].board.is_empty() and rules.players[1].board.is_empty(),'Combate simultâneo remove as duas criaturas mortas')
- fresh();a=ready(0,'golem');b=ready(1,'beetle');var before=b.health
+ fresh();a=ready(0,'golem');a.shield=false;b=ready(1,'beetle');var before=b.health
  rules.attack(0,a.uid,{'side':1,'uid':b.uid})
- check(not b.shield and b.health==before and a.health==4,'Escudo Divino evita dano e ainda há contra-ataque')
+ check(not b.shield and b.health==before and a.health==4,'Escudo Celestial evita dano e ainda há contra-ataque')
  fresh();a=ready(0,'serpent');b=ready(1,'stoneguard');var other=ready(1,'ember_spark')
- check(not rules.can_attack(0,a.uid,{'side':1,'hero':true}).ok and not rules.can_attack(0,a.uid,{'side':1,'uid':other.uid}).ok,'Provocar protege o herói e as outras criaturas')
- check(rules.can_attack(0,a.uid,{'side':1,'uid':b.uid}).ok,'Provocar permite atacar o protetor')
+ check(b.shield and rules.can_attack(0,a.uid,{'side':1,'hero':true}).ok and rules.can_attack(0,a.uid,{'side':1,'uid':other.uid}).ok,'Escudo Celestial protege apenas sua criatura e deixa os outros alvos livres')
+ rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ check(not b.shield and b.health==b.max_health,'Primeiro dano quebra o Escudo Celestial sem reduzir a vida')
  fresh();a=rules.spawn(0,'panther');b=ready(1,'serpent')
  check(rules.can_attack(0,a.uid,{'side':1,'uid':b.uid}).ok and rules.can_attack(0,a.uid,{'side':1,'hero':true}).ok,'Pantera entra pronta para atacar qualquer inimigo legal')
  fresh();a=rules.spawn(0,'gryphon')
  check(rules.can_attack(0,a.uid,{'side':1,'hero':true}).ok,'Grifo entra pronto para atacar o herói')
  fresh();a=ready(0,'familiar');rules.attack(0,a.uid,{'side':1,'hero':true});rules.attack(0,a.uid,{'side':1,'hero':true})
  check(rules.players[1].health==26 and not rules.can_attack(0,a.uid,{'side':1,'hero':true}).ok,'Fúria dos Ventos concede exatamente dois ataques')
- fresh();a=ready(0,'serpent');b=ready(1,'golem');rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ fresh();a=ready(0,'serpent');b=ready(1,'golem');b.shield=false;rules.attack(0,a.uid,{'side':1,'uid':b.uid})
  check(rules.find_unit(1,b.uid)==null,'Veneno destrói a criatura que sofreu dano')
  fresh();a=ready(0,'serpent');b=ready(1,'beetle');rules.attack(0,a.uid,{'side':1,'uid':b.uid})
- check(rules.find_unit(1,b.uid)!=null and not b.shield,'Escudo Divino impede o Veneno no primeiro golpe')
+ check(rules.find_unit(1,b.uid)!=null and not b.shield,'Escudo Celestial impede o Veneno no primeiro golpe')
  fresh();a=ready(0,'phoenix');rules.players[0].health=20;rules.attack(0,a.uid,{'side':1,'hero':true})
  check(rules.players[0].health==25,'Roubo de Vida cura pelo dano realmente causado')
  fresh();rules.players[0].mana=10;rules.players[0].hand=['fireball'];hp=rules.players[0].health
@@ -202,6 +203,7 @@ func _initialize() -> void:
  rules.players[1].play_delay=0.1
  check(not rules.advance_cooldowns(1),'Recarga rival não produz ping do jogador')
  test_realtime_cycle_matches()
+ test_auto_target()
  test_attack_readiness()
  test_ai_levels()
  test_next_card_and_costs()
@@ -259,6 +261,22 @@ func take_realtime_ai_step(side: int) -> void:
  if side==0:
   rules.players.reverse()
   rules.check_end()
+
+func test_auto_target() -> void:
+ rules.start(Rules.DEFAULT_DECK,[],42,true)
+ var attacker=rules.spawn(0,'drake')
+ var guard=rules.spawn(1,'stoneguard')
+ var prey=rules.spawn(1,'wolf')
+ prey.health=1
+ guard.health=20
+ guard.shield=true
+ guard.health=1
+ prey.health=attacker.attack+1
+ # Fire has advantage against nature, which includes bite.
+ check(rules.auto_target(0,attacker.uid).get('uid')==prey.uid,'Vantagem elemental permite abate e escudo impede o outro')
+ prey.shield=true
+ rules.players[1].health=1
+ check(rules.auto_target(0,attacker.uid)=={'side':1,'hero':true},'Sem abate de criatura, escolhe o herói letal')
 
 func test_attack_readiness() -> void:
  rules.start(Rules.DEFAULT_DECK,[],42,true)
@@ -379,13 +397,14 @@ func test_elements() -> void:
  rules.events=[]
  check(rules.damage(guard_target,1,'wind',true)==0 and guard.shield and guard.health==4 and rules.events[-1].kind=='element_resist','Resistência total preserva escudo e impede veneno')
  check(rules.damage(guard_target,0,'nature')==0 and guard.shield,'Vantagem mantém um golpe de base zero em zero')
- check(rules.health_preview(0,{'kind':'unit','uid':serpent.uid},guard_target)=='ESCUDO ▲','Prévia sinaliza vantagem mesmo com Escudo Divino')
+ check(rules.health_preview(0,{'kind':'unit','uid':serpent.uid},guard_target)=='ESCUDO ▲','Prévia sinaliza vantagem mesmo com Escudo Celestial')
  check(rules.damage(guard_target,1,'nature')==0 and not guard.shield,'Escudo absorve dano com vantagem')
  check(rules.damage({'side':1,'hero':true},2,'wind')==2,'Heróis são neutros')
 
  fresh()
  var attacker=ready(0,'drake')
  var defender=ready(1,'treant')
+ defender.shield=false
  var fight=rules.attack(0,attacker.uid,{'side':1,'uid':defender.uid})
  var hits=fight.events.filter(func(e):return e.kind=='damage')
  check(defender.health==3 and attacker.health==1 and hits.map(func(e):return e.modifier)==[1,-1],'Ataque e contra-ataque aplicam a roda separadamente')
@@ -396,6 +415,8 @@ func test_elements() -> void:
  var water=ready(1,'frostling')
  var nature=ready(1,'treant')
  var earth=ready(1,'golem')
+ nature.shield=false
+ earth.shield=false
  var area=rules.play(0,0)
  var area_hits=area.events.filter(func(e):return e.kind=='damage')
  check(water.health==2 and nature.health==2 and earth.health==3 and area_hits.map(func(e):return e.modifier)==[-1,1,0],'Dano em área aplica a roda individualmente a cada alvo')
@@ -489,6 +510,7 @@ func test_families() -> void:
  check(rules.effective_attack(0,wolf)==3,'Remoção dos aliados restaura o ataque base')
  fresh()
  var scout=ready(0,'stoneguard')
+ scout.shield=false
  var skeleton=ready(1,'token_skeleton')
  var necro=ready(1,'necro')
  rules.attack(0,scout.uid,{'side':1,'uid':skeleton.uid})

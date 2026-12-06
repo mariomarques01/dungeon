@@ -25,6 +25,7 @@ func run() -> void:
  root.add_child(game)
  await process_frame
  game.audio_engine.set_enabled(false)
+ game.profile.auto_attack=false
  game.difficulty=game.rules.DEFAULT_AI_LEVEL
  game.start_match()
  var player=game.rules.players[0]
@@ -122,6 +123,24 @@ func run() -> void:
  check(game.active_actions.size()==2,'Load spells must overlap')
  game.advance_load_preview(0.53)
  check(game.view.ghosts.size()==2 and game.qa_load_cycles==1,'Load must render both deaths')
+ game.start_match()
+ game.profile.auto_attack=true
+ var automatic=game.rules.spawn(0,'wolf')
+ game.view.prepare()
+ game.advance_auto_attacks(0.59)
+ check(game.active_actions.is_empty(),'Automatic attack must wait 0.6 s')
+ game.press={'kind':'unit','uid':automatic.uid}
+ game.advance_auto_attacks(1.0)
+ check(game.active_actions.is_empty(),'Automatic attack must wait for manual targeting')
+ game.press={}
+ game.advance_auto_attacks(0.02)
+ check(game.active_actions.size()==1 and game.active_actions[0].uid==automatic.uid,'Ready creature must attack automatically')
+ game.start_match()
+ game.profile.auto_attack=false
+ game.rules.spawn(0,'wolf')
+ game.view.prepare()
+ game.advance_auto_attacks(1.0)
+ check(game.active_actions.is_empty(),'Manual setting must disable automatic attacks')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)
