@@ -283,7 +283,7 @@ func advance_battle(delta: float) -> void:
   player.mana=mini(player.max_mana,player.mana+earned)
   energy_elapsed=fmod(energy_elapsed,ENERGY_SECONDS)
  if player.mana>=player.max_mana:energy_elapsed=0.0
- var player_ready=rules.advance_cooldowns(delta/speed)
+ var player_ready=rules.advance_cooldowns(delta)
  if player_ready and not reduced_motion:
   audio_engine.play('ui',-20,1.45,{'event':'cooldown_ready'})
  var rival=rules.players[1]
@@ -313,17 +313,17 @@ func rival_interval() -> float:
 func _process(delta: float) -> void:
  if not view:return
  if perf:perf.tick()
- var battle_delta=0.0
+ var rules_delta=0.0
  if panel!='pause':
   clock+=delta;toast_time=maxf(0,toast_time-delta)
   emote_time=maxf(0,emote_time-delta)
-  battle_delta=view.battle_delta(delta)
-  view.tick(battle_delta)
+  rules_delta=delta
+  view.tick(view.battle_delta(delta))
   audio_engine.update(delta)
  layout_board()
- if qa_load_preview:advance_load_preview(battle_delta)
- elif qa_spell_preview:advance_spell_preview(battle_delta)
- else:advance_battle(battle_delta*speed)
+ if qa_load_preview:advance_load_preview(rules_delta)
+ elif qa_spell_preview:advance_spell_preview(rules_delta)
+ else:advance_battle(rules_delta)
  if not press.is_empty() and drag.is_empty() and clock-float(press.time)>0.6 and press.kind in ['card','unit','collection']:
   inspect_id=press.id;press={};selected_card=-1
  view.prepare();overlay.queue_redraw()

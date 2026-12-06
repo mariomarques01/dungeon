@@ -83,6 +83,26 @@ func run() -> void:
  check(player.armor>0,'Support pulse must still resolve')
  check(player.hand==opening_hand and player.deck==opening_deck,'Support pulse must not draw')
 
+ # Equal real time yields equal rule clocks, even during visual hit-stop.
+ var reference=[]
+ for speed in [1.0,1.5,2.0]:
+  game.start_match()
+  game.speed=speed
+  game.rules.players[0].hand=['ember_spark']
+  game.rules.players[0].mana=1
+  game.view.prepare()
+  game.request_play(0)
+  game.view.freeze_left=0.09
+  game._process(0.25)
+  var action=game.active_actions[0]
+  var snapshot=[action.age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed]
+  if reference.is_empty():reference=snapshot
+  check(snapshot==reference and is_equal_approx(action.age,0.25),'Animation speed and hit-stop must not advance or freeze rules')
+  check(is_equal_approx(game.view.visual_action_age(action),0.25*speed),'Visual windup should use animation speed')
+  game._process(0.28)
+  check(game.rules.players[0].board.size()==1,'Impact time must be independent of animation speed')
+ game.speed=1.0
+
  check_match_controls(game)
 
  # Run the normal battle clock from opening hand through the result and rematch.

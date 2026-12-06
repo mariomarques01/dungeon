@@ -165,6 +165,13 @@ func set_match_paused(paused: bool) -> void:
   if paused:reflow.pause()
   else:reflow.play()
 
+# Keep the visual impact synchronized with the fixed rules impact.
+func visual_action_age(action: Dictionary) -> float:
+ var age: float=action.age
+ var impact: float=action.impact
+ if action.resolved:return impact+maxf(0.0,age-impact)*game.speed
+ return minf(age*game.speed,impact-0.001)
+
 func battle_delta(delta: float) -> float:
  if game.reduced_motion:
   freeze_left=0.0
@@ -352,7 +359,7 @@ func prepare_auras() -> void:
   if game.drag.get('kind','')=='card':
    prepare_aura(game.drag.id,held_card_rect(),1.0)
   for action in game.active_actions:
-   var age: float=action.age
+   var age: float=visual_action_age(action)
    if action.kind=='attack':
     var frame=Rect2(action.origin-Vector2(53,65),Vector2(106,130))
     var uid=int(action.get('uid',-1))
@@ -724,7 +731,7 @@ func prepare() -> void:
    for action in game.active_actions:
     if action.kind!='attack' or action.get('uid',-1)!=uid:continue
     attacking=true
-    var attack_time=action.age
+    var attack_time=visual_action_age(action)
     var direction: Vector2=(action.destination-action.origin).normalized()
     var windup=smoothstep(0.0,0.10,attack_time)*(1.0-smoothstep(0.14,0.24,attack_time))
     var advance=smoothstep(0.16,0.38,attack_time)*(1.0-smoothstep(0.38,0.80,attack_time))
@@ -798,7 +805,7 @@ func prepare() -> void:
  if game.panel=='settings':
   var rect=panel_rect()
   button('mute',Rect2(rect.position+Vector2(45,105),Vector2(rect.size.x-90,55)),'SOM LIGADO' if game.sound_on else 'SOM DESLIGADO')
-  button('speed',Rect2(rect.position+Vector2(45,169),Vector2(rect.size.x-90,55)),'ANIMAÇÕES ×'+str(game.speed))
+  button('speed',Rect2(rect.position+Vector2(45,169),Vector2(rect.size.x-90,55)),'VELOCIDADE DAS ANIMAÇÕES\n×'+str(game.speed))
   button('motion',Rect2(rect.position+Vector2(45,297),Vector2(rect.size.x-90,55)),'REDUZIR MOVIMENTO · '+('SIM' if game.reduced_motion else 'NÃO'))
   button('credits',Rect2(rect.position+Vector2(45,233),Vector2(rect.size.x-90,55)),'CRÉDITOS DE ÁUDIO')
   button('theme',Rect2(rect.position+Vector2(45,361),Vector2(rect.size.x-90,55)),'TEMA · '+ArenaRoom.THEMES[game.arena_theme].name.to_upper())
@@ -1709,7 +1716,7 @@ func paint_battle() -> void:
   var preview=drag_preview()
   if not preview.is_empty():paint_drag_result(preview)
  for anim in game.active_actions:
-  var anim_time=anim.age
+  var anim_time=visual_action_age(anim)
   if not game.reduced_motion and anim.kind=='card' and anim.card_kind!='spell' and anim_time<0.62:
    var size=Vector2(170,255)
    var at=anim.origin.lerp(anim.destination,clampf(anim_time/0.6,0,1))

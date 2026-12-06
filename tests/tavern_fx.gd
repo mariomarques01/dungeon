@@ -62,7 +62,7 @@ func run() -> void:
   var victim=game.rules.spawn(1,'stoneguard');victim.health=1
   game.view.prepare()
   game.request_play(0,{'side':1,'uid':victim.uid})
-  await finish_animation(game)
+  game.advance_actions(0.53)
   var remains=game.view.ghosts.filter(func(g):return g.uid==victim.uid)
   var card=game.cards[spell]
   if remains.is_empty() or remains[0].element!=card.element or remains[0].fx!=card.get('fx',card.element):
@@ -74,7 +74,7 @@ func run() -> void:
   for i in range(count):game.rules.spawn(1,'wolf').health=1
   game.view.prepare()
   game.request_play(0,{})
-  await finish_animation(game)
+  game.advance_actions(0.53)
   var banners=game.view.floats.filter(func(f):return f.text.begins_with('QUEDA'))
   var expected='QUEDA DUPLA' if count==2 else 'QUEDA MÚLTIPLA'
   if (count==1 and not banners.is_empty()) or (count>1 and (banners.size()!=1 or banners[0].text!=expected)):
