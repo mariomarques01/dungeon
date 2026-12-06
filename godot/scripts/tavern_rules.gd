@@ -200,11 +200,38 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   draw(1)
  return events.duplicate(true)
 
-func valid_deck(deck: Array) -> bool:
+const STARTER_EXTRAS=['bolt','barrier','meteor','trap_bulwark']
+const COLLECTION_VETERAN_BONUS=200
+
+func starter_collection() -> Array:
+ var unlocked=[]
+ for id in DEFAULT_DECK+STARTER_EXTRAS:
+  if not unlocked.has(id):unlocked.append(id)
+ unlocked.sort()
+ return unlocked
+
+func migrate_collection(profile: Dictionary,stored: Variant) -> Array:
+ var unlocked=starter_collection()
+ if stored is Array:
+  for id in stored:
+   if id is String and cards.has(id) and not cards[id].get('token',false) and not unlocked.has(id):
+    unlocked.append(id)
+ elif profile.wins>0:
+  unlocked=cards.keys().filter(func(id):return not cards[id].get('token',false))
+  profile.coins+=COLLECTION_VETERAN_BONUS
+ else:
+  # Existing decks without wins retain the cards they already use.
+  for id in profile.deck:
+   if cards.has(id) and not unlocked.has(id):unlocked.append(id)
+ unlocked.sort()
+ return unlocked
+
+func valid_deck(deck: Array,unlocked: Variant=null) -> bool:
  if deck.size()!=DECK_SIZE: return false
  var counts={}
  for id in deck:
   if not cards.has(id) or cards[id].get('token',false): return false
+  if unlocked!=null and not unlocked.has(id):return false
   counts[id]=counts.get(id,0)+1
   if counts[id]>(1 if cards[id].get('legendary',false) else 2): return false
  return true

@@ -26,6 +26,10 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
    assert.fail('O duelo não alcançou o estado esperado no tempo simulado.');
  };
  const state=()=>page.evaluate(()=>window.__dungeonState);
+ const migrated=(await state()).profile;
+ assert.equal(migrated.coins,initial.coins+200,'Veteran migration grants the one-time bonus');
+ assert.equal(migrated.unlocked_cards.length,Object.values(cards).filter(c=>!c.token).length);
+
  const point=(s,p)=>({x:s.transform.x+p.x*s.transform.scale,y:s.transform.y+p.y*s.transform.scale});
  const center=r=>({x:r.x+r.w/2,y:r.y+r.h/2});
  const click=async id=>{const s=await state();const b=s.buttons.find(b=>b.id===id&&b.enabled);assert(b,`Button ${id} should be enabled`);const p=point(s,center(b.rect));await page.mouse.click(p.x,p.y);await advance(100)};

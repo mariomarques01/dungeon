@@ -204,6 +204,18 @@ func _initialize() -> void:
  check(not rules.advance_cooldowns(1),'Recarga rival não produz ping do jogador')
  test_realtime_cycle_matches()
  test_auto_target()
+ var newcomer={'wins':0,'coins':0,'deck':Rules.DEFAULT_DECK}
+ var starter=rules.migrate_collection(newcomer,null)
+ check(starter.size()==20 and rules.valid_deck(newcomer.deck,starter),'Novato tem 20 cartas liberadas e baralho inicial válido')
+ var locked_deck=Rules.DEFAULT_DECK.duplicate()
+ locked_deck[0]='phoenix'
+ check(not rules.valid_deck(locked_deck,starter),'Baralho com carta bloqueada é rejeitado')
+ var veteran={'wins':1,'coins':35,'deck':locked_deck}
+ var unlocked=rules.migrate_collection(veteran,null)
+ check(unlocked.size()==rules.cards.keys().filter(func(id):return not rules.cards[id].get('token',false)).size() and rules.valid_deck(locked_deck,unlocked),'Veterano preserva acesso às cartas colecionáveis')
+ check(rules.migrate_collection(veteran,unlocked)==unlocked and veteran.coins==35+Rules.COLLECTION_VETERAN_BONUS,'Migração persistida não repete bônus')
+ newcomer.deck=locked_deck
+ check(rules.valid_deck(locked_deck,rules.migrate_collection(newcomer,null)),'Perfil antigo sem vitórias mantém o baralho personalizado')
  test_attack_readiness()
  test_ai_levels()
  test_next_card_and_costs()

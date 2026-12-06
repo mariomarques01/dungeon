@@ -141,6 +141,16 @@ func run() -> void:
  game.view.prepare()
  game.advance_auto_attacks(1.0)
  check(game.active_actions.is_empty(),'Manual setting must disable automatic attacks')
+ game.screen='home'
+ game.profile.unlocked_cards=game.rules.starter_collection()
+ game.profile.deck=game.rules.DEFAULT_DECK.duplicate()
+ game.profile.deck[0]='phoenix'
+ game.start_match()
+ check(game.screen=='home','Locked card must block match entry')
+ game.profile.deck.pop_back()
+ var deck_before=game.profile.deck.duplicate()
+ game.cycle_card('archmage')
+ check(game.profile.deck==deck_before,'Locked card must not be added from collection')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

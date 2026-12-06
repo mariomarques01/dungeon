@@ -235,6 +235,13 @@ func load_profile() -> void:
  profile.difficulty=difficulty
  profile.arena_theme=ArenaRoom.THEMES[arena_theme].id
 
+ var stored: Variant=data.get('unlocked_cards') if data is Dictionary else null
+ profile.unlocked_cards=rules.migrate_collection(profile,stored)
+ if stored!=profile.unlocked_cards:save_profile()
+
+func card_unlocked(id: String) -> bool:
+ return profile.unlocked_cards.has(id)
+
 func save_profile() -> void:
  profile.reduced_motion=reduced_motion
  profile.difficulty=difficulty
@@ -485,7 +492,9 @@ func _input(event: InputEvent) -> void:
   elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed and panel.is_empty():
    if screen=='collection':
     for item in view.collection_views:
-     if item.rect.has_point(pointer):inspect_id=item.id;return
+     if item.rect.has_point(pointer):
+      if card_unlocked(item.id):inspect_id=item.id
+      return
    var index=hand_at(pointer)
    if index>=0:inspect_id=rules.players[0].hand[index]
    else:
@@ -540,6 +549,11 @@ func pointer_down() -> void:
  if not panel.is_empty():return
  if screen=='collection':
   for item in view.collection_views:
+   if not card_unlocked(item.id):
+    if item.rect.has_point(pointer) or item.action.has_point(pointer):
+     notify('Carta bloqueada.')
+     return
+    continue
    if item.action.has_point(pointer):
     press={'kind':'collection_remove' if item.count>0 else 'collection_add','id':item.id,'time':clock}
     return
@@ -708,6 +722,7 @@ func activate_button(id: String) -> void:
   'reset_deck':profile.deck=Rules.DEFAULT_DECK.duplicate();save_profile();notify('Baralho inicial restaurado.')
 
 func cycle_card(id: String) -> void:
+ if not card_unlocked(id):notify('Carta bloqueada.');return
  var maximum=1 if cards[id].get('legendary',false) else 2
  if profile.deck.count(id)>=maximum:notify('Você já tem o máximo de cópias desta carta.');return
  if profile.deck.size()>=30:notify('Toque em REMOVER abaixo de uma carta para abrir espaço.');return
@@ -717,7 +732,9 @@ func cycle_card(id: String) -> void:
 var tutorial_visible=false
 
 func start_match() -> void:
- if not rules.valid_deck(profile.deck):notify('Monte um baralho de 30 cartas antes de duelar.');return
+ if not rules.valid_deck(profile.deck,profile.unlocked_cards):
+  notify('Monte um baralho de 30 cartas liberadas antes de duelar.')
+  return
  auto_attack_elapsed.clear()
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
  pending_support=-1

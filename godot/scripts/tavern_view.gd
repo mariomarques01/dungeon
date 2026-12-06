@@ -1847,8 +1847,20 @@ func paint_collection() -> void:
  var guidance=Rect2(banner.position+Vector2(0,banner.size.y+4),Vector2(banner.size.x,minf(36.0,h*0.030)))
  collection_sprite('instructions',guidance)
  for item in collection_views:
-  collection_card(item)
-  collection_sprite('remove' if item.count>0 else 'add',item.action)
+  if game.card_unlocked(item.id):
+   collection_card(item)
+   collection_sprite('remove' if item.count>0 else 'add',item.action)
+  else:
+   var rect: Rect2=item.rect
+   var card: Dictionary=game.cards[item.id]
+   var minion=card.kind=='minion'
+   var grid=5 if minion else 4
+   rounded_card_picture(slice(creatures if minion else spells,int(card.art),grid,grid),rect,card_radius(rect),Color(0.15,0.15,0.19))
+   var center=rect.get_center()
+   var lock_size=rect.size.x*0.22
+   canvas.draw_arc(center-Vector2(0,lock_size*0.15),lock_size*0.33,PI,TAU,16,GOLD,2,true)
+   canvas.draw_rect(Rect2(center-Vector2(lock_size*0.5,0),Vector2(lock_size,lock_size*0.68)),GOLD)
+   text('BLOQUEADA',item.action,maxi(9,int(rect.size.x*0.10)),PAPER,true,true)
 
 func paint_collection_button(info: Dictionary) -> void:
  var rect: Rect2=info.rect
