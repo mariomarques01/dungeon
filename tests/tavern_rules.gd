@@ -216,6 +216,14 @@ func _initialize() -> void:
  check(rules.migrate_collection(veteran,unlocked)==unlocked and veteran.coins==35+Rules.COLLECTION_VETERAN_BONUS,'Migração persistida não repete bônus')
  newcomer.deck=locked_deck
  check(rules.valid_deck(locked_deck,rules.migrate_collection(newcomer,null)),'Perfil antigo sem vitórias mantém o baralho personalizado')
+ for level in range(Rules.AI_LEVELS.size()):
+  rules.ai_level=level
+  for index in range(Rules.OPPONENTS.size()):
+   var opponent: Dictionary=Rules.OPPONENTS[index]
+   var deck=rules.rival_deck(index)
+   check(rules.valid_deck(deck) and opponent.cards.all(func(id):return deck.has(id)),'Baralho temático válido: '+opponent.name)
+   check(rules.opponent_index(opponent.min)==index,'Troféus selecionam '+opponent.name)
+ rules.ai_level=Rules.DEFAULT_AI_LEVEL
  test_attack_readiness()
  test_ai_levels()
  test_next_card_and_costs()

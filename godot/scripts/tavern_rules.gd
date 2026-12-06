@@ -151,7 +151,21 @@ func trap_priority(id: String) -> int:
  if card.trigger=='enemy_spell':return 1
  return 0
 
-func rival_deck() -> Array:
+const OPPONENTS=[
+ {'name':'Brasa','portrait':'drake','element':'Fogo','min':0,'cards':['firelord','meteor','demon'],'tip':'Espalhe as invocações para resistir ao dano em área.'},
+ {'name':'Musgár','portrait':'treant','element':'Natureza','min':30,'cards':['pack','roots','blessing'],'tip':'Use feitiços para enfraquecer as criaturas do bosque.'},
+ {'name':'Granito','portrait':'golem','element':'Terra','min':60,'cards':['golem','knight','barrier'],'tip':'Quebre os escudos com golpes baratos antes dos mais fortes.'},
+ {'name':'Zéfira','portrait':'gryphon','element':'Vento','min':90,'cards':['gryphon','bolt','thunderstorm'],'tip':'Pressione cedo, antes que as magias em área cheguem.'},
+ {'name':'Névia','portrait':'wyrm','element':'Água','min':120,'cards':['wyrm','blizzard','frostling'],'tip':'Guarde criaturas na mão para repor o campo após o gelo.'},
+ {'name':'Malgruk','portrait':'necro','element':'Sombras','min':150,'cards':['necro','vortex','phoenix'],'tip':'Considere as fichas invocadas antes de derrotar o necromante.'},
+]
+
+func opponent_index(trophies: int) -> int:
+ for i in range(OPPONENTS.size()-1,-1,-1):
+  if trophies>=OPPONENTS[i].min:return i
+ return 0
+
+func rival_deck(opponent: int=-1) -> Array:
  var deck=DEFAULT_DECK.duplicate()
  if AI_LEVELS[ai_level].trap_slots>=1:
   deck[deck.find('healing')]='trap_spikes'
@@ -159,6 +173,14 @@ func rival_deck() -> Array:
  if AI_LEVELS[ai_level].trap_slots>=2:
   deck[deck.find('dryad')]='trap_runes'
   deck[deck.find('beetle')]='trap_bulwark'
+ if opponent>=0 and opponent<OPPONENTS.size():
+  var themed: Array=OPPONENTS[opponent].cards
+  var slot=4
+  for id in themed:
+   var limit=1 if cards[id].get('legendary',false) else 2
+   for copy in range(limit-deck.count(id)):
+    deck[slot]=id
+    slot+=1
  return deck
 
 func resolve_supports(side: int) -> void:

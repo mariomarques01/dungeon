@@ -186,6 +186,24 @@ func run() -> void:
  game.activate_button('open_0')
  check(game.profile.coins==45 and game.chest_cards.all(func(reward):return reward.coins==15),'Duplicate rewards must convert to coins')
  check_daily_missions(game)
+ game.profile.trophies=135
+ game.start_match()
+ game.view.prepare()
+ check(game.opponent_id==4,'Trophies must choose the water opponent')
+ game.activate_button('opponent_tip')
+ check(game.toast_text==game.rules.OPPONENTS[4].tip,'Opponent plaque must show its strategy tip')
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ game.check_result()
+ check(game.profile.trophies==150,'Victory awards trophies only once')
+ game.start_match()
+ check(game.opponent_id==5,'Crossing the trophy threshold must change the opponent')
+ game.profile.trophies=5
+ game.rules.players[0].health=0
+ game.rules.check_end()
+ game.check_result()
+ check(game.profile.trophies==0,'Defeat must remove trophies without going below zero')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

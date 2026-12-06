@@ -784,6 +784,8 @@ func prepare() -> void:
     var material=hero_hit_materials[hero.side]
     material.set_shader_parameter('uv_rect',Vector4(uv.position.x,uv.position.y,uv.size.x,uv.size.y))
     art('hero_flash%d'%hero.side,atlas,hero_hit_rect(hero,age),Color.WHITE,0,material)
+  var rival_plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
+  button('opponent_tip',rival_plate,'')
   button('settings',layout.settings,'⚙')
   button('help',Rect2(layout.settings.position+Vector2(0,layout.settings.size.y+24),layout.settings.size),'?')
   if not state.done and game.panel.is_empty():
@@ -1627,8 +1629,15 @@ func paint_battle() -> void:
   var guide=Rect2(layout.w*0.09,layout.h*0.414,layout.w*0.82,minf(42,layout.h*0.052))
   canvas.draw_style_box(style(INK,GOLD,6,1),guide)
   text('Arraste cartas ao campo e criaturas até um inimigo.',guide,int(minf(guide.size.x/27,guide.size.y*0.63)),PAPER,true)
- text('Jogador 2',plate,name_size,Color.WHITE,true,true)
- text('Clã das Sombras',Rect2(plate.position+Vector2(0,name_size*1.35),plate.size),int(name_size*0.65),PAPER,true,true)
+ var opponent: Dictionary=state.OPPONENTS[game.opponent_id]
+ var portrait_index=int(game.cards[opponent.portrait].art)
+ var portrait_size=minf(plate.size.y,plate.size.x*0.34)
+ var portrait_rect=Rect2(plate.position,Vector2(portrait_size,portrait_size))
+ rounded_card_picture(slice(creatures,portrait_index,5,5),portrait_rect,6,Color.WHITE)
+ var name_rect=Rect2(plate.position+Vector2(portrait_size+4,0),Vector2(plate.size.x-portrait_size-4,plate.size.y))
+ text(opponent.name,name_rect,name_size,GOLD,true,true)
+ name_rect.position.y+=name_size*1.2
+ text(opponent.element+' · ?',name_rect,maxi(10,int(name_size*0.65)),PAPER,true)
  for side in range(2):
   for slot in range(state.players[side].supports.size()):
    var support=state.players[side].supports[slot]
@@ -1895,6 +1904,7 @@ func paint_button(info: Dictionary) -> void:
  var rect: Rect2=info.rect
  var enabled=info.enabled
  var primary=info.primary
+ if info.id=='opponent_tip':return
  if info.id=='solar':
   var bar=energy_bar()
   canvas.draw_style_box(style(Color('703515'),Color('ffce60').lerp(Color.WHITE,0.25 if game.reduced_motion else 0.25+0.2*sin(clock*4)),8,2),bar)
@@ -1931,7 +1941,7 @@ func paint_panel() -> void:
   text(HOME_PANELS[game.panel],heading,30,GOLD,true,true)
   var area=Rect2(rect.position+Vector2(45,104),Vector2(rect.size.x-90,104))
   if game.panel in ['rewards','shop']:
-   text('%d moedas · %d XP'%[game.profile.coins,game.profile.xp],area,24,GOLD,true,true)
+   text('%d moedas · %d XP · %d troféus'%[game.profile.coins,game.profile.xp,game.profile.trophies],area,22,GOLD,true,true)
   else:
    var daily: Dictionary=game.profile.daily
    for index in range(3):
@@ -1972,7 +1982,7 @@ func paint_panel() -> void:
     canvas.draw_polyline(PackedVector2Array([start,start+Vector2(side*18,10)*reveal,start+Vector2(side*28,4)*reveal,start+Vector2(side*49,22)*reveal]),medal_color,3,true)
   text('★' if result=='win' else '✦',Rect2(center-Vector2(30,36),Vector2(60,65)),49,medal_color,true,true)
   text('VITÓRIA!' if result=='win' else 'EMPATE' if result=='draw' else 'DERROTA',Rect2(rect.position+Vector2(35,160),Vector2(rect.size.x-70,65)),48,medal_color,true,true)
-  text('A taverna celebra seu triunfo.' if result=='win' else 'Uma nova estratégia espera por você.',Rect2(rect.position+Vector2(25,242),Vector2(rect.size.x-50,35)),20,PAPER,true)
+  text('%+d troféus · %d no total'%[game.trophy_change,game.profile.trophies],Rect2(rect.position+Vector2(25,242),Vector2(rect.size.x-50,35)),20,PAPER,true)
   var coins=50 if result=='win' else 10 if result=='draw' else 5
   var xp=35 if result=='win' else 12 if result=='draw' else 8
   for i in range(2):

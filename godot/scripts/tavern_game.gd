@@ -209,6 +209,8 @@ func environment_lean() -> Vector2:
 const CHEST_NAMES=['Comum','Raro','Épico']
 const CHEST_PRICES=[100,200,350]
 const DUPLICATE_COINS=[15,25,40]
+var opponent_id=0
+var trophy_change=0
 var chest_reward=-1
 var chest_cards: Array=[]
 var chest_return='rewards'
@@ -331,6 +333,7 @@ func load_profile() -> void:
   for tier in range(3):
    var count=saved_chests[tier]
    if count is int or count is float:profile.chests[tier]=maxi(0,int(count))
+ profile.trophies=maxi(0,int(data.get('trophies',0))) if data is Dictionary else 0
  var stored: Variant=data.get('unlocked_cards') if data is Dictionary else null
  profile.unlocked_cards=rules.migrate_collection(profile,stored)
  profile.daily=data.get('daily') if data is Dictionary else null
@@ -801,6 +804,7 @@ func activate_button(id: String) -> void:
   'start':start_match()
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
   'home':screen='home';panel='';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
+  'opponent_tip':notify(rules.OPPONENTS[opponent_id].tip)
   'settings':panel='settings'
   'rewards','missions','shop':
    if screen=='home':
@@ -852,6 +856,7 @@ func start_match() -> void:
   notify('Monte um baralho de 30 cartas liberadas antes de duelar.')
   return
  chest_reward=-1
+ trophy_change=0
  duel_elements=0
  auto_attack_elapsed.clear()
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
@@ -861,7 +866,8 @@ func start_match() -> void:
  audio_engine.set_match_paused(false)
  energy_elapsed=0.0; rival_elapsed=0.0;support_elapsed=0.0;rival_energy=0.0
  rules.ai_level=difficulty
- rules.start(profile.deck,rules.rival_deck(),qa_seed,true)
+ opponent_id=rules.opponent_index(int(profile.trophies))
+ rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
  view.reset_effects();view.scenery=[]
  audio_engine.start_music();toast_time=0
  tutorial_visible=not profile.intro_seen
@@ -1056,11 +1062,16 @@ func check_result() -> void:
    daily_progress(1,1)
   profile.coins+=50 if rules.outcome=='win' else 10 if rules.outcome=='draw' else 5
   profile.xp+=35 if rules.outcome=='win' else 12 if rules.outcome=='draw' else 8
+  var trophies_before: int=int(profile.trophies)
   if rules.outcome=='win':
    profile.wins+=1
+   profile.trophies+=15
    chest_reward=victory_chest(int(rules.players[0].health))
    profile.chests[chest_reward]+=1
    vibrate([45,45,85])
-  if rules.outcome=='lose':profile.losses+=1
+  if rules.outcome=='lose':
+   profile.losses+=1
+   profile.trophies=maxi(0,int(profile.trophies)-10)
+  trophy_change=int(profile.trophies)-trophies_before
   save_profile()
  panel='result';active_actions.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
