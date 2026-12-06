@@ -309,7 +309,7 @@ func prepare_hand_faces() -> void:
   hand.full=player.board.size()>=game.rules.MAX_BOARD and (card.kind=='minion' or card.get('effect','')=='summon_wolves')
   var target=card.get('target','none')
   var missing=(target=='enemy_minion' and game.rules.players[1].board.is_empty()) or (target=='friendly_minion' and player.board.is_empty())
-  hand.ready=not missing and not hand.full and not player.cooldowns.has(hand.index) and card.cost<=player.mana
+  hand.ready=not missing and not hand.full and player.play_delay<=0 and card.cost<=player.mana
   if card.kind=='trap':
    hand.ready=game.rules.can_equip_support(0,hand.index).ok or game.rules.can_equip_support(1,hand.index).ok
   hand_faces[hand.index].update(hand,card.cost<=player.mana)
@@ -1553,13 +1553,6 @@ func paint_next_card(player: Dictionary) -> void:
   var name_rect=Rect2(label.position+Vector2(0,19),label.size)
   text(name,name_rect,mini(15,int(name_rect.size.x*1.7/(name.length()+1))),PAPER,true)
  var at=rect.end+Vector2(20,-rect.size.y*0.65)
- canvas.draw_circle(at,15,INK)
- canvas.draw_arc(at,15,0,TAU,32,Color('705d42'),3,true)
- var progress=game.support_elapsed/game.SUPPORT_SECONDS
- if player.hand.size()<game.rules.MAX_HAND and not next_id.is_empty():
-  canvas.draw_arc(at,15,-PI/2,-PI/2+TAU*progress,32,GOLD,3,true)
-  text(str(ceili(game.SUPPORT_SECONDS-game.support_elapsed)),Rect2(at-Vector2(13,9),Vector2(26,18)),14,PAPER,true)
- else:text('Ⅱ',Rect2(at-Vector2(12,9),Vector2(24,18)),14,GOLD,true)
  var pile=Rect2(at+Vector2(-16,24),Vector2(13,17))
  canvas.draw_rect(pile,GOLD,false,2)
  canvas.draw_rect(Rect2(pile.position+Vector2(3,-3),pile.size),INK)
@@ -1657,7 +1650,7 @@ func paint_battle() -> void:
  for hand in hand_views:
   if game.drag.get('kind','')=='card' and game.drag.index==hand.index: continue
   canvas.draw_set_transform_matrix(Transform2D(hand.angle,hand.rect.get_center())*Transform2D(0,-hand.rect.get_center()))
-  var remaining=float(state.players[0].cooldowns.get(hand.index,0))
+  var play_blocked=state.players[0].play_delay>0
   var card=game.cards[hand.id]
   var color=element_color(card.element)
   var phase=float(int(card.art)%7)/7.0
@@ -1675,10 +1668,8 @@ func paint_battle() -> void:
   if not game.reduced_motion and ready and pulse_ends[hand.index]>clock:
    var glow=hand.rect.grow(3)
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(color,0.32),int(card_radius(glow)),3),glow)
-  if remaining>0:
-   var center=hand.rect.position+hand.rect.size*Vector2(0.5,0.38)
-   var radius=hand.rect.size.x*0.16
-   radial_cooldown(center,radius,remaining)
+  if play_blocked:
+   canvas.draw_rect(hand.rect,Color(0.025,0.02,0.035,0.55))
   elif not ready and card.cost<=state.players[0].mana:
    var reason='Campo cheio' if hand.full else 'Sem alvo'
    text(reason,Rect2(hand.rect.position+hand.rect.size*Vector2(0,0.38),hand.rect.size),maxi(9,int(hand.rect.size.x*0.12)),PAPER,true,true)
@@ -1746,7 +1737,7 @@ func paint_drop_preview() -> void:
  var player=game.rules.players[0]
  var index=int(game.drag.index)
  var card=game.cards[game.drag.id]
- if player.cooldowns.has(index) or card.cost>player.mana:return
+ if player.play_delay>0 or card.cost>player.mana:return
  var rim=Color(0.55,1,0.76,0.8)
  var landing=Rect2()
  var support=game.support_at(game.pointer)

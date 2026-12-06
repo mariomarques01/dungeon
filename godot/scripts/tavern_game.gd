@@ -301,7 +301,6 @@ func advance_battle(delta: float) -> void:
   for side in range(2):
    rules.resolve_supports(side)
    if rules.done:break
-   if rules.players[side].hand.size()<rules.MAX_HAND:rules.draw(side)
   rules.check_end()
   view.ingest(rules.events,before);play_events(rules.events,'dark',before);check_result()
  if rival_elapsed>=rival_interval() and not rules.done:
@@ -545,7 +544,7 @@ func pointer_down() -> void:
  pending_support=-1
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
-  if rules.players[0].cooldowns.has(index):notify('Carta recarregando.');return
+  if rules.players[0].play_delay>0:notify('Aguarde para jogar outra carta.');return
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
  if selected_card>=0:

@@ -40,10 +40,10 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  await click('settings');await click('motion');assert((await state()).profile.reduced_motion);await click('motion');await click('close');
  await shot('home');await click('collection');await shot('collection');let library=await state();let entry=library.collection.find(c=>library.profile.deck.includes(c.id));let q=point(library,{x:entry.action.x+entry.action.w/2,y:entry.action.y+entry.action.h/2});await page.mouse.click(q.x,q.y);await advance(100);assert.equal((await state()).profile.deck.length,29);q=point(await state(),{x:entry.rect.x+entry.rect.w/2,y:entry.rect.y+70});await page.mouse.click(q.x,q.y);await advance(100);assert.equal((await state()).profile.deck.length,30);await click('home');await click('start');await mine();await advance(500);await shot('opening');
  let s=await state();let index=s.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost===1);assert(index>=0);
- let before=JSON.parse(JSON.stringify(s));const cheap=s.players[0].hand[index];
- await drag(cardPoint(s,index),{x:20,y:250},'invalid-drag');s=await state();assert.deepEqual(s.players[0].hand.slice(0,before.players[0].hand.length),before.players[0].hand);assert(!s.players[0].cooldowns[index]);assert(s.players[0].mana>=1);assert.equal(s.players[0].board.length,0);
+ let before=JSON.parse(JSON.stringify(s));const cheap=s.players[0].hand[index];assert.equal(s.players[0].hand.length,4);
+ await drag(cardPoint(s,index),{x:20,y:250},'invalid-drag');s=await state();assert.deepEqual(s.players[0].hand.slice(0,before.players[0].hand.length),before.players[0].hand);assert.equal(s.players[0].play_delay,0);assert(s.players[0].mana>=1);assert.equal(s.players[0].board.length,0);
  index=s.players[0].hand.indexOf(cheap);await drag(cardPoint(s,index),center(s.drop),'summoning-drag');s=await state();
- assert(s.players[0].mana>=0);assert.equal(s.players[0].board.length,1);assert.equal(s.players[0].hand[index],cheap);assert(s.players[0].cooldowns[index]>0);assert.equal(s.players[0].board[0].attacks,1);assert.equal(s.players[0].board[0].delay,0);assert.equal(s.players[0].board[0].entry_lock,0);assert(s.audioHistory.some(e=>e.kind==='card_soft'));assert(!s.audioHistory.some(e=>e.kind==='charge'));assert(s.effectHistory.some(e=>e.phase==='cast'&&e.id===cheap));await shot('summoned');
+ assert(s.players[0].mana>=0);assert.equal(s.players[0].board.length,1);assert.equal(s.players[0].hand[index],before.nextCard);assert.equal(s.players[0].deck[0],cheap);assert.equal(s.nextCard,before.players[0].deck.at(-2));assert(s.players[0].play_delay>0);assert.equal(s.players[0].board[0].attacks,1);assert.equal(s.players[0].board[0].delay,0);assert.equal(s.players[0].board[0].entry_lock,0);assert(s.audioHistory.some(e=>e.kind==='card_soft'));assert(!s.audioHistory.some(e=>e.kind==='charge'));assert(s.effectHistory.some(e=>e.phase==='cast'&&e.id===cheap));await shot('summoned');
  let own=s.players[0].board[0],view=s.unitViews.find(u=>u.uid===own.uid);before=JSON.parse(JSON.stringify(s));
  await drag(center(view.rect),center(s.heroes[1]));s=await state();
  if(before.players[1].board.some(u=>u.keywords.includes('taunt'))){
@@ -73,9 +73,9 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  await shot('combat');
  // Equip both supports through the same drop and tap gestures as the player.
  for(const [slot,x] of [0.253,0.747].entries()){
-   await advanceUntil(s=>s.done||s.handViews.some(h=>!s.players[0].cooldowns[h.index]&&cards[h.id].cost<=s.players[0].mana));
+   await advanceUntil(s=>s.done||s.handViews.some(h=>s.players[0].play_delay<=0&&cards[h.id].cost<=s.players[0].mana));
    s=await state();assert(!s.done);
-   const affordable=s.handViews.filter(h=>!s.players[0].cooldowns[h.index]&&cards[h.id].cost<=s.players[0].mana);
+   const affordable=s.handViews.filter(h=>s.players[0].play_delay<=0&&cards[h.id].cost<=s.players[0].mana);
    const card=affordable.sort((a,b)=>cards[b.id].cost-cards[a.id].cost)[0];
    const drop={x:s.logical.x*x,y:s.logical.y*0.675};
    await drag(cardPoint(s,card.index),drop);
@@ -107,12 +107,12 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
   for(let actions=0;actions<16;actions++){
    s=await state();if(s.done)break;
    let choice=-1,target;
-   const playable=s.handViews.filter(h=>!s.players[0].cooldowns[h.index]&&cards[h.id].cost<=s.players[0].mana);
+   const playable=s.handViews.filter(h=>s.players[0].play_delay<=0&&cards[h.id].cost<=s.players[0].mana);
    const needCreature=creaturesPlayed<3&&s.players[0].board.length<5&&playable.some(h=>cards[h.id].kind==='minion');
    const needSpell=!needCreature&&!spellPlayed&&playable.some(h=>cards[h.id].kind==='spell'&&spellTarget(s,cards[h.id])!==undefined);
-   const preferDamage=creaturesPlayed>1&&s.handViews.some(h=>cards[h.id].effect==='damage'&&!s.players[0].cooldowns[h.index]);
+   const preferDamage=creaturesPlayed>1&&s.handViews.some(h=>cards[h.id].effect==='damage'&&s.players[0].play_delay<=0);
    for(let i=0;i<s.players[0].hand.length;i++){
-    const c=cards[s.players[0].hand[i]];if(c.cost>s.players[0].mana||s.players[0].cooldowns[i]>0)continue;
+    const c=cards[s.players[0].hand[i]];if(c.cost>s.players[0].mana||s.players[0].play_delay>0)continue;
     if(needCreature&&c.kind!=='minion')continue;
     if(needSpell&&c.kind!=='spell')continue;
     if(!needCreature&&spellPlayed&&preferDamage&&c.effect!=='damage')continue;
@@ -124,10 +124,10 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
    const c=cards[s.players[0].hand[choice]],mana=s.players[0].mana,count=s.players[0].hand.length;
    const destination=c.kind==='minion'?center(s.drop):target?targetPoint(s,target):{x:s.logical.x/2,y:s.logical.y*0.45};
    await drag(cardPoint(s,choice),destination,c.kind==='spell'&&!spellPlayed?'spell-target':undefined);
-   const after=await state();if(after.done&&!after.players[0].cooldowns[choice])break;
+   const after=await state();const resolved=after.players[0].deck[0]===c.id&&after.players[0].hand[choice]===s.nextCard;if(after.done&&!resolved)break;
    // The rival can lock or remove the selected target between pointer down and impact.
-   if(!after.players[0].cooldowns[choice]&&(after.toast==='Carta ou alvo em ação.'||after.toast.startsWith('Ação cancelada:')))continue;
-   assert(after.busy===false);assert(after.players[0].mana<=10);assert(after.players[0].cooldowns[choice]>0,'A released legal card should resolve: '+JSON.stringify({card:c.id||c.name,choice,mana,count,hand:after.players[0].hand,afterMana:after.players[0].mana,toast:after.toast,turn:after.turn,active:after.active}));
+   if(!resolved&&(after.toast==='Carta ou alvo em ação.'||after.toast.startsWith('Ação cancelada:')))continue;
+   assert(after.busy===false);assert(after.players[0].mana<=10);assert(resolved,'A released legal card should resolve: '+JSON.stringify({card:c.id||c.name,choice,mana,count,hand:after.players[0].hand,afterMana:after.players[0].mana,toast:after.toast,turn:after.turn,active:after.active}));
    if(c.kind==='spell'){spellPlayed=true;if(!fs.existsSync(path.join(out,'spell-impact.png')))await shot('spell-impact')}else creaturesPlayed++;
    if(!fs.existsSync(path.join(out,'populated-board.png'))&&after.players[0].board.length>=3)await shot('populated-board');
   }
@@ -174,10 +174,10 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  await mobile.clock.pauseAt(new Date(await mobile.evaluate(()=>Date.now()+1000)));
  let m=await mobile.evaluate(()=>window.__dungeonState);let b=m.buttons.find(b=>b.id==='start');let p=point(m,center(b.rect));await mobile.touchscreen.tap(p.x,p.y);await advance(100,mobile);await mobile.waitForFunction(()=>window.__dungeonState.screen==='battle');await advance(500,mobile);m=await mobile.evaluate(()=>window.__dungeonState);
  index=m.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost===1);assert(index>=0);
- const mobileCard=m.players[0].hand[index];const start=point(m,cardPoint(m,index)),end=point(m,center(m.drop));const cdp=await mobile.context().newCDPSession(mobile);
+ const mobileCard=m.players[0].hand[index], mobileNext=m.nextCard;const start=point(m,cardPoint(m,index)),end=point(m,center(m.drop));const cdp=await mobile.context().newCDPSession(mobile);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start.x,y:start.y}]});
  for(let step=1;step<=18;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+(end.x-start.x)*step/18,y:start.y+(end.y-start.y)*step/18}]});await advance(20,mobile)}
  await mobile.screenshot({path:path.join(out,'mobile-touch-drag.png')});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await advance(1500,mobile);await mobile.waitForFunction(()=>window.__dungeonState.players[0].board.length===1&&!window.__dungeonState.busy);
- m=await mobile.evaluate(()=>window.__dungeonState);assert.equal(m.players[0].hand[index],mobileCard);assert(m.players[0].cooldowns[index]>0);await mobile.screenshot({path:path.join(out,'mobile-board.png')});
+ m=await mobile.evaluate(()=>window.__dungeonState);assert.equal(m.players[0].hand[index],mobileNext);assert.equal(m.players[0].deck[0],mobileCard);await mobile.screenshot({path:path.join(out,'mobile-board.png')});
  console.log(JSON.stringify({outcome:s.outcome,profile:saved,creaturesPlayed,attacks,spellPlayed,touchDrag:true,errors}));await browser.close();assert.equal(errors.length,0);
 })();

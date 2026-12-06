@@ -71,6 +71,18 @@ func run() -> void:
  game.advance_battle(1)
  check(game.active_actions.is_empty(),'Fizzle retained a lock')
 
+ # The twelve-second pulse resolves support without drawing a card.
+ game.start_match()
+ player=game.rules.players[0]
+ player.supports[0].id='ember_spark'
+ player.supports[0].defense=true
+ var opening_hand=player.hand.duplicate()
+ var opening_deck=player.deck.duplicate()
+ game.support_elapsed=game.SUPPORT_SECONDS-0.05
+ game.advance_battle(0.1)
+ check(player.armor>0,'Support pulse must still resolve')
+ check(player.hand==opening_hand and player.deck==opening_deck,'Support pulse must not draw')
+
  check_match_controls(game)
 
  # Run the normal battle clock from opening hand through the result and rematch.
