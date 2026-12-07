@@ -20,7 +20,7 @@ var difficulty=Rules.DEFAULT_AI_LEVEL
 var emotes_open=false
 var emote_text=''
 var emote_time=0.0
-var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'support_hint_seen':false,'reduced_motion':false}
+var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'reduced_motion':false}
 var reduced_motion=false
 var arena_theme=0
 var parallax_contact=false
@@ -229,7 +229,7 @@ func open_chest(tier: int) -> void:
  var normal=[]
  var legendary=[]
  for id in cards:
-  if cards[id].get('token',false):continue
+  if not rules.collectible(id):continue
   if cards[id].get('legendary',false):legendary.append(id)
   else:normal.append(id)
  normal.shuffle()
@@ -407,7 +407,6 @@ func apply_profile(data: Variant) -> void:
   reduced_motion=data.get('reduced_motion',false)==true
   profile.reduced_motion=reduced_motion
   profile.intro_seen=data.get('intro_seen',data.get('support_hint_seen',false))==true
-  profile.support_hint_seen=data.get('support_hint_seen',false)==true
   if data.get('deck',null) is Array:profile.deck=rules.migrate_deck(data.deck)
   for key in ['coins','xp','wins','losses']:profile[key]=maxi(0,int(data.get(key,0)))
  profile.difficulty=difficulty
@@ -424,7 +423,7 @@ func apply_profile(data: Variant) -> void:
  profile.unlocked_cards=rules.migrate_collection(profile,stored)
  profile.daily=data.get('daily') if data is Dictionary else null
  var daily_changed=refresh_daily(local_mission_day())
- if stored!=profile.unlocked_cards or daily_changed:save_profile()
+ if (data is Dictionary and data.get('deck')!=profile.deck) or stored!=profile.unlocked_cards or daily_changed:save_profile()
 
 func card_unlocked(id: String) -> bool:
  return profile.unlocked_cards.has(id)
@@ -465,10 +464,8 @@ func layout_board() -> void:
  overlay.position=board_transform.origin;overlay.scale=Vector2(factor,factor)
 
 const ENERGY_SECONDS=3.0
-const SUPPORT_SECONDS=12.0
 var energy_elapsed=0.0
 var rival_elapsed=0.0
-var support_elapsed=0.0
 var rival_energy=0.0
 
 func advance_battle(delta: float) -> void:
@@ -487,19 +484,9 @@ func advance_battle(delta: float) -> void:
  rival_energy+=delta
  rival.mana=mini(10,rival.mana+floori(rival_energy/ENERGY_SECONDS))
  rival_energy=fmod(rival_energy,ENERGY_SECONDS)
- support_elapsed+=delta
  rival_elapsed+=delta
  advance_actions(delta)
  if rules.done:return
- if support_elapsed>=SUPPORT_SECONDS:
-  support_elapsed=0
-  var before=rules.players.duplicate(true)
-  rules.events=[]
-  for side in range(2):
-   rules.resolve_supports(side)
-   if rules.done:break
-  rules.check_end()
-  view.ingest(rules.events,before);play_events(rules.events,'dark',before);check_result()
  if rival_elapsed>=rival_interval() and not rules.done:
   rival_elapsed=0
   rival_action()
@@ -621,7 +608,7 @@ func notify(message: String) -> void:
  toast_text=message;toast_time=2.1
 
 func collectible_ids() -> Array:
- var ids=cards.keys().filter(func(id):return not cards[id].get('token',false) and (collection_filter==0 or cards[id].kind==['','minion','spell','trap'][collection_filter]))
+ var ids=cards.keys().filter(func(id):return rules.collectible(id) and (collection_filter==0 or cards[id].kind==['','minion','spell'][collection_filter]))
  ids.sort_custom(func(a,b):return int(cards[a].cost)<int(cards[b].cost) if cards[a].cost!=cards[b].cost else cards[a].name<cards[b].name)
  return ids
 
@@ -681,33 +668,6 @@ func _input(event: InputEvent) -> void:
   else:drag={};press={};selected_card=-1;selected_attacker=-1;inspect_id='';panel=''
   get_viewport().set_input_as_handled()
 
-var pending_support = -1
-
-func support_at(point: Vector2) -> int:
- for i in range(view.layout.supports.size()):
-  if view.layout.supports[i].has_point(point):return i
- return -1
-
-func place_support(slot: int,index: int) -> void:
- if panel=='pause':return
- pending_support=-1;selected_card=-1;selected_attacker=-1
- if card_locked(0,index):notify('Carta em ação.');return
- var id: String=rules.players[0].hand[index] if index>=0 and index<rules.players[0].hand.size() else ''
- var result=rules.equip_support(slot,index)
- if not result.ok:notify(result.reason);return
- record_duel_element(id)
- audio_engine.play('card_soft',-15.0)
- tutorial_visible=false
- if result.get('trap',false):
-  notify('Armadilha armada. Ela será revelada ao disparar.')
-  return
- if not profile.support_hint_seen:
-  notify('A cada 12 s: ataque fere, defesa dá armadura. Toque para alternar.')
-  toast_time=5.0
-  profile.support_hint_seen=true
-  save_profile()
- else:notify('Apoio equipado. Toque nele para alternar ataque e defesa.')
-
 func pointer_down() -> void:
  if qa_load_preview:return
  parallax_contact=true
@@ -734,23 +694,7 @@ func pointer_down() -> void:
    if item.rect.has_point(pointer):press={'kind':'collection','id':item.id,'time':clock};return
   return
  if screen!='battle' or rules.done:return
- var slot=support_at(pointer)
- if slot>=0:
-  if selected_card>=0:place_support(slot,selected_card)
-  elif rules.players[0].supports[slot].id!='':
-   pending_support=-1
-   tutorial_visible=false
-   rules.players[0].supports[slot].defense=not rules.players[0].supports[slot].defense
-   notify('Apoio em defesa.' if rules.players[0].supports[slot].defense else 'Apoio em ataque.')
-  else:
-   pending_support=slot
-   notify('Escolha uma carta da mão para este apoio.')
-  return
  var index=hand_at(pointer)
- if pending_support>=0 and index>=0:
-  place_support(pending_support,index)
-  return
- pending_support=-1
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
   if rules.players[0].play_delay>0:notify('Aguarde para jogar outra carta.');return
@@ -785,13 +729,7 @@ func pointer_up() -> void:
  if not drag.is_empty():
   var released=drag.duplicate(true);drag={}
   if released.kind=='card':
-   var slot=support_at(pointer)
-   if slot>=0:
-    place_support(slot,released.index)
-    return
-   if cards[released.id].kind=='trap':
-    notify('Arme a armadilha em uma casa dourada.')
-   elif cards[released.id].kind=='minion':
+   if cards[released.id].kind=='minion':
     if view.layout.player_drop.has_point(pointer):request_play(int(released.index),{},drop_position(pointer),released.origin)
     else:notify('Solte a criatura no seu lado do tabuleiro.')
    else:
@@ -823,7 +761,7 @@ func set_match_paused(paused: bool) -> void:
  if screen!='battle' or rules.done:return
  if (paused and not panel.is_empty()) or (not paused and panel!='pause'):return
  panel='pause' if paused else ''
- drag={};press={};hover_card=-1;selected_card=-1;selected_attacker=-1;pending_support=-1;inspect_id=''
+ drag={};press={};hover_card=-1;selected_card=-1;selected_attacker=-1;inspect_id=''
  emotes_open=false
  art_layer.process_mode=Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
  view.set_match_paused(paused)
@@ -904,7 +842,7 @@ func activate_button(id: String) -> void:
    if OS.has_feature('web'):JavaScriptBridge.eval("localStorage.setItem('dungeon_battle_speed','"+str(speed)+"')")
   'previous':collection_page=maxi(0,collection_page-1)
   'next':collection_page+=1
-  'filter':collection_filter=(collection_filter+1)%4;collection_page=0
+  'filter':collection_filter=(collection_filter+1)%3;collection_page=0
   'reset_deck':profile.deck=Rules.DEFAULT_DECK.duplicate();save_profile();notify('Baralho inicial restaurado.')
 
 func cycle_card(id: String) -> void:
@@ -925,11 +863,10 @@ func start_match() -> void:
  trophy_change=0
  duel_elements=0
  match_serial+=1;screen='battle';panel='';active_actions.clear();rewarded=false;selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id=''
- pending_support=-1
  emotes_open=false;emote_text='';emote_time=0.0
  art_layer.process_mode=Node.PROCESS_MODE_INHERIT
  audio_engine.set_match_paused(false)
- energy_elapsed=0.0; rival_elapsed=0.0;support_elapsed=0.0;rival_energy=0.0
+ energy_elapsed=0.0; rival_elapsed=0.0;rival_energy=0.0
  rules.ai_level=difficulty
  opponent_id=rules.opponent_index(int(profile.trophies))
  rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
@@ -1004,7 +941,6 @@ func resolve_action(action: Dictionary) -> void:
   if event.kind=='damage':action.impact_points.append(view.target_center(event.target))
  view.ingest(result.events,before,action)
  play_events(result.events,action.element,before,action)
- if action.side==1 and not rules.done:rules.choose_rival_support(card_locked)
 
 func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.ZERO,side=0) -> void:
  if rules.done or panel=='pause':return
@@ -1034,7 +970,7 @@ func request_attack(uid: int,target: Dictionary,side=0) -> void:
 func request_solar() -> void:
  if screen!='battle' or not panel.is_empty() or not inspect_id.is_empty() or not rules.solar_ready():return
  if target_locked({'side':1,'hero':true}):notify('Alvo em ação.');return
- selected_card=-1;selected_attacker=-1;pending_support=-1
+ selected_card=-1;selected_attacker=-1
  var target={'side':1,'hero':true}
  schedule({'kind':'power','side':0,'id':'solar','card_kind':'spell','element':'fire','origin':view.layout.player_hero.get_center(),'destination':view.target_center(target),'target':target},0.52,1.12)
 
@@ -1077,7 +1013,6 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
     for unit in before[int(defender.get('side',1))].board:
      if unit.uid==defender.get('uid',-1):source=unit.id;break
    sound=audio_engine.action_clip(source,event_element)
-  elif kind=='trap_reveal':sound='card_soft';gain=-10
   elif kind=='shield_break':sound='ward_break';gain=-10
   elif kind in ['armor','blocked']:sound='armor';gain=-12
   elif kind=='heal':sound='heal';gain=-13
@@ -1113,7 +1048,6 @@ func rival_action() -> void:
  if not plan.is_empty():
   request_play(plan.index,plan.target,-1,Vector2.ZERO,1)
  elif rules.can_power(1).ok:request_power({},1)
- else:rules.choose_rival_support(card_locked)
 
 func check_result() -> void:
  if not rules.done:return

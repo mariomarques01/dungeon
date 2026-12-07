@@ -8,9 +8,9 @@ const GLOBAL_PLAY_DELAY=1.0
 const REALTIME_HAND_SIZE=4
 const ENTRY_LOCK_SECONDS=0.0
 const AI_LEVELS=[
- {'name':'Fácil','interval':4.5,'hero_bonus':0,'trap_slots':0},
- {'name':'Normal','interval':3.0,'hero_bonus':3,'trap_slots':1},
- {'name':'Difícil','interval':2.0,'hero_bonus':24,'trap_slots':2},
+ {'name':'Fácil','interval':4.5,'hero_bonus':0},
+ {'name':'Normal','interval':3.0,'hero_bonus':3},
+ {'name':'Difícil','interval':2.0,'hero_bonus':24},
 ]
 const DEFAULT_AI_LEVEL=1
 var ai_level=DEFAULT_AI_LEVEL
@@ -35,48 +35,6 @@ func _init(definitions: Dictionary) -> void:
  random.randomize()
 
 
-func can_equip_support(slot: int,index: int,side=0) -> Dictionary:
- if done or (not realtime and active!=side):return failure('Aguarde sua vez.')
- var supports: Array=players[side].supports
- if slot<0 or slot>=supports.size():return failure('Escolha uma casa dourada.')
- var player=players[side]
- if index<0 or index>=player.hand.size():return failure('Carta indisponível.')
- if realtime and player.play_delay>0:return failure('Aguarde para jogar outra carta.')
- var card=cards[player.hand[index]]
- if player.mana<int(card.cost):return failure('Energia insuficiente.')
- if card.kind=='trap' and supports[slot].get('trap','')!='':return failure('Já há uma armadilha armada neste apoio.')
- return {'ok':true}
-
-func equip_support(slot: int,index: int,side=0) -> Dictionary:
- var valid=can_equip_support(slot,index,side)
- if not valid.ok:return valid
- var player=players[side]
- var id=player.hand[index]
- var card=cards[id]
- player.mana-=int(card.cost)
- consume_slot(player,index)
- if card.kind=='trap':player.supports[slot].trap=id
- else:player.supports[slot].id=id
- return {'ok':true,'trap':card.kind=='trap'}
-
-func trigger_traps(side: int,trigger: String,context: Dictionary={}) -> void:
- var hero={'side':side,'hero':true}
- for slot in range(players[side].supports.size()):
-  var support=players[side].supports[slot]
-  var id=support.get('trap','')
-  if id=='':continue
-  var card=cards[id]
-  if card.trigger!=trigger:continue
-  if trigger=='low_health' and not (context.before>=int(card.threshold) and context.after<int(card.threshold)):continue
-  support.trap=''
-  events.append({'kind':'trap_reveal','side':side,'slot':slot,'id':id,'element':card.element})
-  var amount=int(card.amount)
-  match card.effect:
-   'armor':
-    players[side].armor+=amount
-    events.append({'kind':'armor','side':side,'target':hero,'amount':amount})
-   'heal':heal(hero,amount)
-   'damage_attacker':card_damage(context.attacker,amount,card)
 
 func exchange_card(side: int,index: int) -> Dictionary:
  var player=players[side]
@@ -119,37 +77,6 @@ func advance_cooldowns(delta: float) -> bool:
 
  return player_ready
 
-func support_strength(id: String) -> int:
- return clampi(ceili(float(cards[id].cost)/2),1,4)
-
-func choose_rival_support(locked=Callable()) -> void:
- var rival=players[1]
- var difficulty: Dictionary=AI_LEVELS[ai_level]
- var armed_traps=rival.supports.filter(func(slot):return slot.trap!='').size()
- if rival.board.is_empty() and turn<=2:return
- for slot in range(2):
-  var support=rival.supports[slot]
-  support.defense=rival.health<14 or (ai_level!=2 and slot==1 and players[0].health>10)
-  var best=-1
-  var arming_trap=false
-  for i in range(rival.hand.size()):
-   if locked.is_valid() and locked.call(1,i):continue
-   var id=rival.hand[i]
-   if cards[id].kind=='trap':
-    if armed_traps<difficulty.trap_slots and can_equip_support(slot,i,1).ok:
-     if not arming_trap or trap_priority(id)>trap_priority(rival.hand[best]):
-      best=i
-      arming_trap=true
-   elif not arming_trap and support.id=='' and can_equip_support(slot,i,1).ok:
-    if best<0 or support_strength(id)>support_strength(rival.hand[best]):best=i
-  if best>=0 and equip_support(slot,best,1).ok and arming_trap:armed_traps+=1
-
-func trap_priority(id: String) -> int:
- var card=cards[id]
- if card.trigger=='attacked':return 3
- if card.trigger=='low_health' and players[1].health>=card.threshold:return 2
- if card.trigger=='enemy_spell':return 1
- return 0
 
 const OPPONENTS=[
  {'name':'Brasa','portrait':'drake','element':'Fogo','min':0,'cards':['firelord','meteor','demon'],'tip':'Espalhe as invocações para resistir ao dano em área.'},
@@ -167,12 +94,6 @@ func opponent_index(trophies: int) -> int:
 
 func rival_deck(opponent: int=-1) -> Array:
  var deck=DEFAULT_DECK.duplicate()
- if AI_LEVELS[ai_level].trap_slots>=1:
-  deck[deck.find('healing')]='trap_spikes'
-  deck[deck.find('wisdom')]='trap_embers'
- if AI_LEVELS[ai_level].trap_slots>=2:
-  deck[deck.find('dryad')]='trap_runes'
-  deck[deck.find('beetle')]='trap_bulwark'
  if opponent>=0 and opponent<OPPONENTS.size():
   var themed: Array=OPPONENTS[opponent].cards
   var slot=4
@@ -182,19 +103,6 @@ func rival_deck(opponent: int=-1) -> Array:
     deck[slot]=id
     slot+=1
  return deck
-
-func resolve_supports(side: int) -> void:
- for slot in range(2):
-  var support=players[side].supports[slot]
-  if support.id=='':continue
-  var amount=support_strength(support.id)
-  var target={'side':side if support.defense else 1-side,'hero':true}
-  events.append({'kind':'support','slot':slot,'side':side,'id':support.id,'target':target,'defense':support.defense,'element':cards[support.id].element})
-  if support.defense:
-   players[side].armor+=amount
-   events.append({'kind':'armor','side':side,'target':target,'amount':amount})
-  else:
-   card_damage(target,amount,cards[support.id])
 
 func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> Array:
  realtime=live
@@ -206,7 +114,7 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   for i in range(pile.size()-1,0,-1):
    var j=random.randi_range(0,i)
    var swap=pile[i]; pile[i]=pile[j]; pile[j]=swap
-  players.append({'supports':[{'id':'','trap':'','defense':false},{'id':'','trap':'','defense':true}],'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0})
+  players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0})
   for i in range(3): draw(side)
   # An opening one-cost creature keeps the first match interactive for both sides.
   var opening: Array=players[side].hand
@@ -222,8 +130,11 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   draw(1)
  return events.duplicate(true)
 
-const STARTER_EXTRAS=['bolt','barrier','meteor','trap_bulwark']
+const STARTER_EXTRAS=['bolt','barrier','meteor']
 const COLLECTION_VETERAN_BONUS=200
+
+func collectible(id: Variant) -> bool:
+ return id is String and cards.has(id) and cards[id].kind!='trap' and not cards[id].get('token',false)
 
 func starter_collection() -> Array:
  var unlocked=[]
@@ -236,15 +147,15 @@ func migrate_collection(profile: Dictionary,stored: Variant) -> Array:
  var unlocked=starter_collection()
  if stored is Array:
   for id in stored:
-   if id is String and cards.has(id) and not cards[id].get('token',false) and not unlocked.has(id):
+   if collectible(id) and not unlocked.has(id):
     unlocked.append(id)
  elif profile.wins>0:
-  unlocked=cards.keys().filter(func(id):return not cards[id].get('token',false))
+  unlocked=cards.keys().filter(func(id):return collectible(id))
   profile.coins+=COLLECTION_VETERAN_BONUS
  else:
   # Existing decks without wins retain the cards they already use.
   for id in profile.deck:
-   if cards.has(id) and not unlocked.has(id):unlocked.append(id)
+   if collectible(id) and not unlocked.has(id):unlocked.append(id)
  unlocked.sort()
  return unlocked
 
@@ -252,26 +163,34 @@ func valid_deck(deck: Array,unlocked: Variant=null) -> bool:
  if deck.size()!=DECK_SIZE: return false
  var counts={}
  for id in deck:
-  if not cards.has(id) or cards[id].get('token',false): return false
+  if not collectible(id): return false
   if unlocked!=null and not unlocked.has(id):return false
   counts[id]=counts.get(id,0)+1
   if counts[id]>(1 if cards[id].get('legendary',false) else 2): return false
  return true
 
 func migrate_deck(saved: Array) -> Array:
- var deck=saved.filter(func(id):return id is String and cards.has(id) and not cards[id].get('token',false))
+ var deck=saved.filter(func(id):return collectible(id))
  var fallback=DEFAULT_DECK.duplicate()
  for id in deck:fallback.erase(id)
- # Retain valid copies first, then replace retired cards within the same deck size.
+ var migrated=[]
+ var had_trap=false
  for id in saved:
-  if not RETIRED_CARDS.has(id) or deck.size()>=DECK_SIZE:continue
-  var replacement=RETIRED_CARDS[id]
-  if deck.count(replacement)>=2:
-   if fallback.is_empty():break
-   replacement=fallback[0]
-  deck.append(replacement)
+  if collectible(id):
+   migrated.append(id)
+   continue
+  var trap=cards.has(id) and cards[id].kind=='trap'
+  if not trap and not RETIRED_CARDS.has(id):continue
+  had_trap=had_trap or trap
+  if fallback.is_empty():continue
+  var replacement=RETIRED_CARDS.get(id,fallback[0])
+  if not fallback.has(replacement):replacement=fallback[0]
+  migrated.append(replacement)
   fallback.erase(replacement)
- return deck
+ if had_trap:
+  while migrated.size()<DECK_SIZE and not fallback.is_empty():
+   migrated.append(fallback.pop_front())
+ return migrated
 
 func next_card(side: int) -> String:
  var deck: Array=players[side].deck
@@ -315,7 +234,6 @@ func end_turn() -> Dictionary:
  if done: return failure('A partida terminou.')
  events=[]
  for unit in players[active].board:unit.frozen_lock=false
- resolve_supports(active)
  check_end()
  if done:return success()
  turn+=1
@@ -349,7 +267,7 @@ func can_play(side: int,index: int,target: Dictionary={}) -> Dictionary:
  if realtime and p.play_delay>0:return failure('Aguarde para jogar outra carta.')
  var c=cards[p.hand[index]]
  if int(c.cost)>int(p.mana): return failure('Energia insuficiente.')
- if c.kind=='trap':return failure('Arme a armadilha em uma casa dourada.')
+ if c.kind=='trap':return failure('Carta fora do jogo.')
  if c.kind=='minion':
   if p.board.size()>=MAX_BOARD: return failure('Seu campo já tem 5 criaturas.')
   return {'ok':true}
@@ -387,7 +305,6 @@ func play(side: int,index: int,target: Dictionary={},position = -1) -> Dictionar
   spawn(side,id,position)
   battlecry(side,c.get('battlecry',''))
  else:
-  trigger_traps(1-side,'enemy_spell')
   cast(side,c,target)
  resolve_deaths()
  return success()
@@ -478,7 +395,7 @@ func elemental_marker(modifier: int) -> String:
  if modifier<0:return ' ▼'
  return ''
 
-# Project the immediate health change without spending energy, rolling RNG or revealing traps.
+# Project the immediate health change without spending energy, rolling RNG.
 func health_preview(side: int,selection: Dictionary,target: Dictionary) -> String:
  if not target_exists(target):return ''
  var amount=0
@@ -534,10 +451,8 @@ func damage(target: Dictionary,amount: int,element='earth',poison=false,fx='') -
  amount=maxi(0,amount+modifier)
  var side=int(target.side)
  var actual=0
- var previous_health=0
  if target.get('hero',false):
   var p=players[side]
-  previous_health=int(p.health)
   var block=mini(int(p.armor),amount)
   p.armor-=block; amount-=block
   actual=mini(int(p.health),amount); p.health=maxi(0,int(p.health)-amount)
@@ -556,8 +471,6 @@ func damage(target: Dictionary,amount: int,element='earth',poison=false,fx='') -
   events.append(event)
  elif modifier<0 and amount==0:
   events.append({'kind':'element_resist','target':target.duplicate(),'amount':0,'element':canonical_element(element),'modifier':modifier})
- if target.get('hero',false) and actual>0 and players[side].health>0:
-  trigger_traps(side,'low_health',{'before':previous_health,'after':players[side].health})
  return actual
 
 func heal(target: Dictionary,amount: int,drained_from: Dictionary={}) -> int:
@@ -619,10 +532,6 @@ func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  attacker.attacks-=1
  if realtime and attacker.attacks==0:attacker.delay=REUSE_SECONDS
  var attacker_target={'side':side,'uid':uid}
- trigger_traps(int(target.side),'attacked',{'attacker':attacker_target})
- if attacker.health<=0:
-  resolve_deaths()
-  return success()
  var retaliation=0
  var defender=null
  if not target.get('hero',false):

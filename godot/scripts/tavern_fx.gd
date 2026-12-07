@@ -362,13 +362,6 @@ func event(p: Dictionary) -> void:
  var kind=str(p.kind);var element=str(p.get('fx',p.get('element','wind')));var color=v.element_color(element)
  if kind=='summon' and v.unit_views.has(int(p.uid)):at=v.unit_views[int(p.uid)].rect.get_center()
  match kind:
-  'support':
-   var travel=clampf(t/0.52,0,1)
-   if travel<1:
-    ring(p.origin,14+22*travel,color,1-travel,travel*PI)
-    projectile(p.origin,at,travel,element,color)
-   elif p.defense:shield(at,1+0.4*sin(PI*(t-0.52)/0.48),color,fade*2)
-   else:impact(at,element,(t-0.52)/0.48,fade*2,p.id)
   'damage':
    var shock=clampf(p.age/0.32,0,1)
    if shock<1:

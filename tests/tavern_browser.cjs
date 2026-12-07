@@ -28,7 +28,7 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  const state=()=>page.evaluate(()=>window.__dungeonState);
  const migrated=(await state()).profile;
  assert.equal(migrated.coins,initial.coins+200,'Veteran migration grants the one-time bonus');
- assert.equal(migrated.unlocked_cards.length,Object.values(cards).filter(c=>!c.token).length);
+ assert.equal(migrated.unlocked_cards.length,Object.values(cards).filter(c=>!c.token&&c.kind!=='trap').length);
 
  const point=(s,p)=>({x:s.transform.x+p.x*s.transform.scale,y:s.transform.y+p.y*s.transform.scale});
  const center=r=>({x:r.x+r.w/2,y:r.y+r.h/2});
@@ -69,23 +69,6 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  const remaining=s.players[0].board.find(u=>u.uid===own.uid);assert(!remaining||remaining.attacks===0);const damaged=s.players[1].board.find(u=>u.uid===enemy.uid);if(adjustedDamage===0){assert(damaged);assert.equal(damaged.health,enemy.health);assert.equal(damaged.shield,enemy.shield)}
  else assert(enemy.shield?damaged&&!damaged.shield:!damaged||damaged.health===enemy.health-adjustedDamage);
  await shot('combat');
- // Equip both supports through the same drop and tap gestures as the player.
- for(const [slot,x] of [0.253,0.747].entries()){
-   await advanceUntil(s=>s.done||s.handViews.some(h=>s.players[0].play_delay<=0&&cards[h.id].cost<=s.players[0].mana));
-   s=await state();assert(!s.done);
-   const affordable=s.handViews.filter(h=>s.players[0].play_delay<=0&&cards[h.id].cost<=s.players[0].mana);
-   const card=affordable.sort((a,b)=>cards[b.id].cost-cards[a.id].cost)[0];
-   const drop={x:s.logical.x*x,y:s.logical.y*0.675};
-   await drag(cardPoint(s,card.index),drop);
-   s=await state();assert.equal(s.players[0].supports[slot].id,card.id);
-   assert(s.profile.support_hint_seen);
-   if(slot===0)assert(s.toast.includes('12 s'));
-   if(s.players[0].supports[slot].defense){
-     const pos=point(s,drop);
-     await page.mouse.click(pos.x,pos.y);await advance(80);
-     assert.equal((await state()).players[0].supports[slot].defense,false);
-   }
- }
  let spellPlayed=false,creaturesPlayed=1,attacks=1;
  function spellTarget(s,c){
   if(c.effect==='summon_wolves'&&s.players[0].board.length===5)return undefined;
@@ -139,29 +122,6 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  }
  await mine();s=await state();assert(s.done,'Complete match should end');assert(spellPlayed,'A spell should have been dragged and resolved');assert(creaturesPlayed>1&&attacks>1,JSON.stringify({creaturesPlayed,attacks}));assert(s.profile.coins>50&&s.profile.xp>35);await shot('result');
  const saved=s.profile;await click('home');await page.clock.resume();await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>window.__dungeonState);assert.deepEqual((await state()).profile,saved);
- // Arm a collectible trap through a real drop, then wait for the rival's attack.
- const trapProfile={...initial,deck:[...initial.deck]};
- trapProfile.deck[trapProfile.deck.indexOf('thunderstorm')]='trap_bulwark';
- await page.evaluate(profile=>localStorage.setItem('dungeon_tavern_v3',JSON.stringify(profile)),trapProfile);
- await page.reload({waitUntil:'networkidle'});
- await page.waitForFunction(()=>window.__dungeonState?.screen==='home');
- await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
- await click('start');
- await advance(500);
- await advanceUntil(s=>s.players[0].mana>=cards.trap_bulwark.cost);
- let trapState=await state();
- const trap=trapState.handViews.find(h=>h.id==='trap_bulwark');
- assert(trap,'Opening hand should contain the trap');
- const trapSlot={x:trapState.logical.x*0.253,y:trapState.logical.y*0.675};
- await drag(cardPoint(trapState,trap.index),trapSlot);
- trapState=await state();
- assert.equal(trapState.players[0].supports[0].trap,'trap_bulwark');
- assert(!trapState.effectHistory.some(e=>e.phase==='reveal'&&e.id==='trap_bulwark'));
- await shot('trap-armed');
- await advanceUntil(s=>s.effectHistory.some(e=>e.phase==='reveal'&&e.id==='trap_bulwark'));
- assert.equal((await state()).players[0].supports[0].trap,'');
- await advance(240);
- await shot('trap-revealed');
  // Touch-only mobile drag: one finger, no synthetic mouse fallback.
  const mobile=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});mobile.on('pageerror',e=>errors.push(e.message));mobile.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
  await mobile.addInitScript(p=>{localStorage.setItem('dungeon_tavern_v3',JSON.stringify(p));localStorage.setItem('dungeon_sound','off')},initial);
@@ -175,5 +135,19 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  for(let step=1;step<=18;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+(end.x-start.x)*step/18,y:start.y+(end.y-start.y)*step/18}]});await advance(20,mobile)}
  await mobile.screenshot({path:path.join(out,'mobile-touch-drag.png')});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await advance(1500,mobile);await mobile.waitForFunction(()=>window.__dungeonState.players[0].board.length===1&&!window.__dungeonState.busy);
  m=await mobile.evaluate(()=>window.__dungeonState);assert.equal(m.players[0].hand[index],mobileNext);assert.equal(m.players[0].deck[0],mobileCard);await mobile.screenshot({path:path.join(out,'mobile-board.png')});
+ // Rotate the same duel and target the opposing hero with two taps.
+ await mobile.setViewportSize({width:844,height:390});
+ await advance(250,mobile);
+ m=await mobile.evaluate(()=>window.__dungeonState);
+ assert.equal(m.environment.portrait,false);
+ const unit=m.players[0].board[0];
+ const actor=point(m,center(m.unitViews.find(view=>view.uid===unit.uid).rect));
+ const hero=point(m,center(m.heroes[1]));
+ const rivalHealth=m.players[1].health;
+ await mobile.touchscreen.tap(actor.x,actor.y);await advance(100,mobile);
+ await mobile.touchscreen.tap(hero.x,hero.y);await advance(1200,mobile);
+ m=await mobile.evaluate(()=>window.__dungeonState);
+ assert.equal(m.players[1].health,rivalHealth-unit.attack);
+ await mobile.screenshot({path:path.join(out,'mobile-landscape.png')});
  console.log(JSON.stringify({outcome:s.outcome,profile:saved,creaturesPlayed,attacks,spellPlayed,touchDrag:true,errors}));await browser.close();assert.equal(errors.length,0);
 })();

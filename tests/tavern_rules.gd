@@ -14,7 +14,7 @@ func ready(side: int,id: String):
 func _initialize() -> void:
  cards=JSON.parse_string(FileAccess.get_file_as_string('res://tavern_assets/cards.json'))
  fresh()
- check(cards.values().filter(func(c):return not c.get('token',false)).size()==44,'44 cartas colecionáveis')
+ check(cards.values().filter(func(c):return rules.collectible(c.id)).size()==38,'38 cartas colecionáveis')
  check(rules.valid_deck(Rules.DEFAULT_DECK),'Baralho inicial de 30 cartas válido')
  var retired=['scout','shieldbearer','orc','skeleton','token_guard']
  check(retired.all(func(id):return not cards.has(id)),'Cartas e ficha aposentadas saíram do catálogo')
@@ -134,21 +134,6 @@ func _initialize() -> void:
    check(rules.players.all(func(p):return p.mana>=0 and p.mana<=10 and p.board.size()<=5 and p.hand.size()<=5),'Recursos válidos na simulação %d' % match_index) if action_count%30==0 else false
   check(rules.done,'Duelo completo sem travamento %d' % match_index)
  fresh()
- rules.players[0].hand=['ember_spark','fireball']
- check(not rules.equip_support(1,1).ok and rules.players[0].hand.size()==2,'Energia insuficiente preserva a mão')
- check(rules.equip_support(0,0).ok and rules.players[0].mana==0,'Equipar cobra energia uma vez')
- rules.players[0].mana=4
- check(rules.equip_support(1,0).ok and rules.players[0].hand.is_empty(),'Dois apoios independentes aceitam criatura e feitiço')
- rules.end_turn()
- check(rules.players[1].health==29 and rules.players[0].armor==2,'Ataque e defesa dos apoios antes da ação rival')
- rules.players[1].hand=['ember_spark','fireball'];rules.players[1].mana=5
- ready(1,'wolf')
- rules.choose_rival_support()
- check(rules.players[1].supports.all(func(s):return s.id!='') and rules.players[1].mana==0,'A IA equipa os dois apoios com cartas e energia próprias')
- var armor_before=rules.players[0].armor
- rules.end_turn()
- check(rules.players[0].armor==armor_before-2 and rules.players[1].armor==1,'Os apoios rivais atacam e defendem o lado correto')
- fresh()
  rules.players[0].mana=9
  check(not rules.solar_flare().ok and rules.players[0].mana==9,'Especial bloqueado antes da carga completa')
  rules.players[0].mana=10
@@ -162,7 +147,7 @@ func _initialize() -> void:
  check(rules.play(1,0).ok and rules.play(0,0).ok,'Ambos jogam sem alternar turnos')
  var player=rules.players[0]
  check(player.hand==['dragon','ember_spark'] and player.deck==['ember_spark','wolf'] and rules.next_card(0)=='wolf','Jogar repõe o espaço e devolve a carta ao fundo')
- check(not rules.can_play(0,1).ok and not rules.equip_support(0,1).ok,'Atraso global bloqueia outra carta e apoio')
+ check(not rules.can_play(0,1).ok,'Atraso global bloqueia outra carta')
  rules.advance_cooldowns(0.99)
  check(not rules.can_play(0,1).ok,'Atraso global ainda ativo antes de um segundo')
  rules.advance_cooldowns(0.02)
@@ -205,13 +190,13 @@ func _initialize() -> void:
  test_realtime_cycle_matches()
  var newcomer={'wins':0,'coins':0,'deck':Rules.DEFAULT_DECK}
  var starter=rules.migrate_collection(newcomer,null)
- check(starter.size()==20 and rules.valid_deck(newcomer.deck,starter),'Novato tem 20 cartas liberadas e baralho inicial válido')
+ check(starter.size()==19 and rules.valid_deck(newcomer.deck,starter),'Novato tem 19 cartas liberadas e baralho inicial válido')
  var locked_deck=Rules.DEFAULT_DECK.duplicate()
  locked_deck[0]='phoenix'
  check(not rules.valid_deck(locked_deck,starter),'Baralho com carta bloqueada é rejeitado')
  var veteran={'wins':1,'coins':35,'deck':locked_deck}
  var unlocked=rules.migrate_collection(veteran,null)
- check(unlocked.size()==rules.cards.keys().filter(func(id):return not rules.cards[id].get('token',false)).size() and rules.valid_deck(locked_deck,unlocked),'Veterano preserva acesso às cartas colecionáveis')
+ check(unlocked.size()==rules.cards.keys().filter(func(id):return rules.collectible(id)).size() and rules.valid_deck(locked_deck,unlocked),'Veterano preserva acesso às cartas colecionáveis')
  check(rules.migrate_collection(veteran,unlocked)==unlocked and veteran.coins==35+Rules.COLLECTION_VETERAN_BONUS,'Migração persistida não repete bônus')
  newcomer.deck=locked_deck
  check(rules.valid_deck(locked_deck,rules.migrate_collection(newcomer,null)),'Perfil antigo sem vitórias mantém o baralho personalizado')
@@ -227,7 +212,13 @@ func _initialize() -> void:
  test_ai_levels()
  test_next_card_and_costs()
  test_elements()
- test_traps()
+ var legacy=Rules.DEFAULT_DECK.duplicate()
+ legacy[1]='trap_spikes'
+ legacy[3]='trap_spring'
+ var restored=rules.migrate_deck(legacy)
+ check(restored==Rules.DEFAULT_DECK and rules.valid_deck(restored),'Migração troca apenas as armadilhas e preserva as posições válidas')
+ check(rules.valid_deck(rules.migrate_deck(['wolf','trap_spikes'])),'Migração completa baralho antigo com armadilhas')
+ check(not rules.valid_deck(legacy),'Baralho ativo rejeita armadilhas')
  test_families()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
 
@@ -254,9 +245,6 @@ func test_realtime_cycle_matches() -> void:
     if second%3==0:
      var player=rules.players[side]
      player.mana=mini(10,player.mana+1)
-    if second%12==0:
-     rules.resolve_supports(side)
-     rules.check_end()
     if not rules.done and second%3==0:take_realtime_ai_step(side)
   check(rules.done,'Partida realtime IA vs IA chega a um resultado (seed %d)'%seed)
   check(conserved,'Mão + baralho preservam todas as cópias (seed %d)'%seed)
@@ -272,7 +260,6 @@ func take_realtime_ai_step(side: int) -> void:
  if not play.is_empty():
   rules.play(1,play.index,play.target)
  else:
-  rules.choose_rival_support()
   if rules.players[1].play_delay==0:
    var attack=rules.ai_attack()
    if not attack.is_empty():rules.attack(1,attack.uid,attack.target)
@@ -315,7 +302,7 @@ func test_ai_levels() -> void:
   rules.ai_level=level
   var deck: Array=rules.rival_deck()
   var trap_count=deck.filter(func(id):return cards[id].kind=='trap').size()
-  check(rules.valid_deck(deck) and trap_count==level*2,'Baralho válido e quantidade de armadilhas esperada no nível %d'%level)
+  check(rules.valid_deck(deck) and trap_count==0,'Baralho válido e quantidade de armadilhas esperada no nível %d'%level)
   rules.start(Rules.DEFAULT_DECK,deck,42,true)
   var ally=rules.spawn(0,Rules.RIVAL_POWER_CARD)
   ally.health=2
@@ -327,19 +314,6 @@ func test_ai_levels() -> void:
   check(pressure_target.get('hero',false)==(level>0),'Níveis mais agressivos evitam uma troca sem abate')
   rules.players[0].health=1
   check(rules.ai_attack().target.get('hero',false),'IA reconhece ataque letal no nível %d'%level)
-  var rival=rules.players[1]
-  rival.hand=['trap_spring','trap_spikes','trap_embers']
-  rival.supports[0].id='stoneguard'
-  rival.supports[1].id='stoneguard'
-  rival.mana=10
-  rules.choose_rival_support()
-  var armed=rival.supports.filter(func(slot):return slot.trap!='')
-  check(armed.size()==mini(1,level),'IA respeita o limite de armadilhas no nível %d'%level)
-  if level>0:check(armed[0].trap=='trap_spikes','IA avalia o gatilho ao escolher qual armadilha armar')
-  rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
-  rival.mana=10
-  rules.choose_rival_support()
-  check(rival.supports.filter(func(slot):return slot.trap!='').size()==level,'Nova decisão respeita armadilhas já armadas no nível %d'%level)
 
 func test_next_card_and_costs() -> void:
  fresh()
@@ -423,76 +397,6 @@ func test_elements() -> void:
  var area=rules.play(0,0)
  var area_hits=area.events.filter(func(e):return e.kind=='damage')
  check(water.health==2 and nature.health==2 and earth.health==3 and area_hits.map(func(e):return e.modifier)==[-1,1,0],'Dano em área aplica a roda individualmente a cada alvo')
-
-func test_traps() -> void:
- fresh()
- var deck=Rules.DEFAULT_DECK.duplicate()
- deck[0]='trap_bulwark'
- check(rules.valid_deck(deck) and cards.values().filter(func(c):return c.kind=='trap').size()==6,'As seis armadilhas são colecionáveis e aceitas em baralhos')
- var player=rules.players[0]
- player.hand=['ember_spark','trap_bulwark','trap_spikes'];player.mana=10
- check(not rules.play(0,1).ok and player.mana==10,'Armadilha exige uma casa de apoio')
- check(rules.equip_support(0,0).ok and rules.equip_support(0,0).ok and player.supports[0].id=='ember_spark' and player.supports[0].trap=='trap_bulwark','Apoio regular e armadilha ocupam a mesma casa')
- check(not rules.equip_support(0,0).ok and player.mana==7 and player.hand==['trap_spikes'],'Armadilha ocupada bloqueia a segunda sem custo')
- rules.end_turn()
- check(player.supports[0].trap=='trap_bulwark' and rules.players[1].health==29,'Pulso do apoio não dispara nem remove sua armadilha')
- var attacker=ready(1,'wolf')
- var hero={'side':0,'hero':true}
- var result=rules.attack(1,attacker.uid,hero)
- check(result.events[0].kind=='trap_reveal' and player.health==30 and player.armor==0 and player.supports[0].trap=='','Baluarte revela antes do ataque, protege e é descartado')
- attacker=ready(1,'ember_spark')
- result=rules.attack(1,attacker.uid,hero)
- check(player.health==29 and not result.events.any(func(e):return e.kind=='trap_reveal'),'Armadilha disparada não se repete')
-
- rules.start(Rules.DEFAULT_DECK,[],42,true)
- player=rules.players[0]
- player.mana=10;player.hand=['trap_spikes','trap_runes','trap_spring','trap_embers','trap_last_stand']
- var rival=rules.players[1]
- rival.mana=10;rival.hand=['ember_spark','fireball','crystal']
- check(rules.equip_support(0,0).ok and player.deck.front()=='trap_spikes' and player.play_delay==Rules.GLOBAL_PLAY_DELAY,'Armar em tempo real inicia a recarga')
- var ally=ready(0,'wolf')
- attacker=ready(1,'ember_spark')
- result=rules.attack(1,attacker.uid,{'side':0,'uid':ally.uid})
- check(result.events[0].id=='trap_spikes' and ally.health==2 and rules.find_unit(1,attacker.uid)==null,'Espinhos também protegem criaturas e cancelam o ataque letal ao agressor')
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- rules.equip_support(0,1)
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- rules.equip_support(1,2)
- player.health=20
- check(not rules.play(1,1,{'side':1,'hero':true}).ok and player.supports[0].trap=='trap_runes','Feitiço inválido não revela armadilha')
- rules.play(1,0)
- check(player.supports[1].trap=='trap_spring','Invocar criatura não dispara armadilha de feitiço')
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- result=rules.play(1,1,hero)
- var reveals=result.events.filter(func(e):return e.kind=='trap_reveal')
- check(reveals.map(func(e):return e.id)==['trap_runes','trap_spring'] and player.health==19 and player.armor==0,'Armadilhas de feitiço resolvem em ordem antes dos efeitos do feitiço')
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- rules.equip_support(0,3)
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- rules.equip_support(1,4)
- player.health=11
- rules.damage(hero,1)
- check(player.supports[0].trap=='trap_embers','Atingir exatamente o limite não dispara armadilha de vida')
- rules.damage(hero,5)
- check(player.health==9 and player.armor==5 and player.supports.all(func(s):return s.trap==''),'Cruzar ambos os limites no mesmo golpe resolve cura e armadura')
- rules.advance_cooldowns(5)
- player.mana=10
- rules.advance_cooldowns(Rules.GLOBAL_PLAY_DELAY)
- player.hand[3]='trap_embers'
- rules.equip_support(0,3)
- player.health=5
- rules.damage(hero,6)
- check(player.health==4 and player.supports[0].trap=='trap_embers','Armar abaixo do limite aguarda um novo cruzamento')
- player.health=10
- rules.damage(hero,10)
- check(player.health==0 and player.supports[0].trap=='trap_embers','Dano letal não é revertido pela armadilha de vida')
- fresh()
- rules.end_turn()
- rules.players[1].hand=['trap_bulwark','trap_spring']
- rules.players[1].mana=5
- ready(1,'wolf')
- rules.choose_rival_support(func(side,index):return side==1 and index==0)
- check(rules.players[1].supports[0].trap=='trap_spring' and rules.players[1].hand==['trap_bulwark'],'Rival arma cartas disponíveis e respeita ações pendentes')
 
 func test_families() -> void:
  fresh()
