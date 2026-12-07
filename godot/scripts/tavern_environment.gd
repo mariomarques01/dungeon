@@ -35,14 +35,21 @@ func _ready() -> void:
  front=layer("Frente")
  middle.texture=preload("res://tavern_assets/royal/arena.webp")
  middle.material=material("""
+ varying vec4 board_tint;
+ void vertex(){board_tint=COLOR;}
  void fragment() {
   vec2 p=UV;
   // Blend the surrounding felt across the four engraved frames in the old arena art.
   vec2 center=vec2(p.x<0.5 ? 0.253 : 0.747, p.y<0.45 ? 0.202 : 0.670);
   vec2 edge=abs(p-center);
   vec2 blend=1.0-smoothstep(vec2(0.076,0.055),vec2(0.089,0.068),edge);
-  vec2 felt=vec2(0.5+(p.x-center.x),0.215+(p.y-center.y)*0.48);
-  COLOR.rgb=mix(COLOR.rgb,texture(TEXTURE,felt).rgb,blend.x*blend.y);
+  if(blend.x*blend.y>0.0){
+   float across=smoothstep(-0.08,0.08,p.x-center.x);
+   float grain=0.014*sin((p.x-center.x)*72.0);
+   vec3 left=texture(TEXTURE,vec2(center.x-0.101+grain,p.y)).rgb;
+   vec3 right=texture(TEXTURE,vec2(center.x+0.101+grain,p.y)).rgb;
+   COLOR.rgb=mix(COLOR.rgb,mix(left,right,across)*board_tint.rgb,blend.x*blend.y);
+  }
   float sides=1.0-smoothstep(0.035,0.11,min(p.x,1.0-p.x));
   float rim=max(sides,1.0-smoothstep(0.04,0.11,min(p.y,1.0-p.y)));
   float floor_mix=smoothstep(0.11,0.20,p.y)*(1.0-smoothstep(0.69,0.81,p.y));

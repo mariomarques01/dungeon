@@ -18,11 +18,11 @@ Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no f
 
 Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
 
-O conjunto tem **38 cartas colecionáveis**: 22 criaturas, 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
+O conjunto tem **38 cartas colecionáveis**: 22 criaturas e 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
 
 Ao carregar um perfil antigo com armadilhas, o jogo preenche as vagas com cartas iniciais, preserva as cartas válidas e mantém um baralho de 30 cartas.
 
-A coleção permite adicionar cartas, remover pelo contador e restaurar o baralho inicial. O limite é de duas cópias por carta e uma cópia por lendária. Todas as cartas estão disponíveis, sem compras.
+A coleção permite adicionar cartas, remover pelo contador e restaurar o baralho inicial. O limite é de duas cópias por carta e uma cópia por lendária. Baús desbloqueiam cartas para o grimório.
 
 ## Visual e animações
 
@@ -32,7 +32,7 @@ As referências de Hearthstone orientaram a composição e o gênero. As artes, 
 
 ## Progresso e áudio
 
-Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O novo perfil usa `dungeon_tavern_v3`; moedas e estatísticas do perfil anterior são importadas, mas o baralho é reconstruído porque o conjunto de cartas mudou.
+Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O perfil usa `dungeon_tavern_v3`. A migração também se aplica ao restaurar uma cópia de segurança.
 
 Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle de velocidade. Créditos em Configurações → Créditos de áudio e `godot/assets/v2/audio/CREDITS.txt`.
 
