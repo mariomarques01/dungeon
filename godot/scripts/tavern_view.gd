@@ -317,8 +317,6 @@ func prepare_hand_faces() -> void:
   var target=card.get('target','none')
   var missing=(target=='enemy_minion' and game.rules.players[1].board.is_empty()) or (target=='friendly_minion' and player.board.is_empty())
   hand.ready=not missing and not hand.full and player.play_delay<=0 and card.cost<=player.mana
-  if card.kind=='trap':
-   hand.ready=game.rules.can_equip_support(0,hand.index).ok or game.rules.can_equip_support(1,hand.index).ok
   hand_faces[hand.index].update(hand,card.cost<=player.mana)
  for i in range(hand_faces.size()):
   hand_faces[i].visible=i<hand_views.size() and not (game.drag.get('kind','')=='card' and game.drag.index==i)
@@ -476,7 +474,6 @@ func advance_effects(active: Array,elapsed: float,lifetime: float) -> void:
 func reset_effects() -> void:
  stop_motion()
  first_blood=false
- trap_reveals.clear()
  banners.clear()
  known_hand_size=0
  advance_effects(particles,INF,1.15)
@@ -485,7 +482,6 @@ func reset_effects() -> void:
 
 var ghosts=[]
 var particles=[]
-var trap_reveals=[]
 var floats=[]
 
 var canvas
@@ -614,9 +610,6 @@ func tick(delta: float) -> void:
   if pointer_trail.is_empty() or pointer_trail[-1].position.distance_to(game.pointer)>8:
    pointer_trail.append({'position':game.pointer,'id':game.drag.id,'age':0.0})
    if pointer_trail.size()>18:pointer_trail.pop_front()
- if not trap_reveals.is_empty():
-  for reveal in trap_reveals:reveal.age+=delta*game.speed
-  trap_reveals=trap_reveals.filter(func(reveal):return reveal.age<1.15)
  advance_effects(particles,delta*game.speed,1.15)
  advance_numbers(delta*game.speed)
  advance_effects(ghosts,delta*game.speed,1.4)
@@ -639,15 +632,8 @@ func geometry() -> void:
   for x in SLOT_COLUMNS:
    var center=Vector2(x*arena_scale.x,layout.player_row if side==0 else layout.enemy_row)
    layout.slots[side].append(Rect2(center-size/2,size))
- layout.player_drop=Rect2(w*0.045,h*0.468,w*0.91,h*0.205)
+ layout.player_drop=Rect2(w*0.045,h*0.468,w*0.91,h*0.24)
  layout.board_zone=Rect2(w*0.035,h*0.15,w*0.93,h*0.57)
- var gold_width=minf(w*0.15,h*0.118)
- layout.gold_size=Vector2(gold_width,h*0.114)
- layout.enemy_supports=[]
- layout.supports=[]
- for x in [0.253,0.747]:
-  layout.enemy_supports.append(Rect2(Vector2(w*x,h*0.202)-layout.gold_size/2,layout.gold_size))
-  layout.supports.append(Rect2(Vector2(w*x,h*0.675)-layout.gold_size/2,layout.gold_size))
  var power_size=clampf(w*0.055,36,52)
  layout.power=Rect2(w*0.94-power_size/2,h*0.73-power_size/2,power_size,power_size)
  var gear_size=clampf(w*0.066,44,62)
@@ -963,7 +949,7 @@ func prepare_collection() -> void:
  var nav_width=minf(182.0,wide*0.194)
  var nav_height=header_height*0.48
  var nav_y=h*0.024+(header_height-nav_height)/2
- var labels=['TODAS','CRIATURAS','FEITIÇOS','ARMADILHAS']
+ var labels=['TODAS','CRIATURAS','FEITIÇOS']
  button('home',Rect2(offset+wide*0.042,nav_y,nav_width,nav_height),'VOLTAR')
  button('filter',Rect2(offset+wide*0.958-nav_width,nav_y,nav_width,nav_height),labels[game.collection_filter])
  var footer_y=h*0.906
@@ -1101,13 +1087,6 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
      if int(unit.uid)==int(event.target.uid):particles[-1].response_id=unit.id;break
   elif kind=='element_resist':
    accumulate(event,target_center(event.target),Color('96dfff'))
-  elif kind=='trap_reveal':
-   trap_reveals.append({'age':0.0,'side':event.side,'slot':event.slot,'id':event.id})
-   effect_history.append({'phase':'reveal','kind':kind,'id':event.id,'side':event.side,'slot':event.slot})
-   if effect_history.size()>60:effect_history.pop_front()
-  elif kind=='support':
-   var slot_rect: Rect2=layout.supports[event.slot] if event.side==0 else layout.enemy_supports[event.slot]
-   acquire_effect(particles,&"particle",{'kind':kind,'age':0.0,'origin':slot_rect.get_center(),'position':target_center(event.target),'element':event.element,'fx':Rules.effect_style(game.cards[event.id]),'defense':event.defense,'id':event.id})
   elif kind=='summon':
    acquire_effect(particles,&"particle",{'kind':'summon','uid':event.uid,'side':event.side,'position':Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row),'color':Color('b9a0ff'),'age':0.0,'element':game.cards[event.id].element,'fx':Rules.effect_style(game.cards[event.id]),'id':event.id})
   elif kind=='death':
@@ -1492,40 +1471,6 @@ func element_hint(element: String) -> String:
  var wheel=Rules.ELEMENT_ADVANTAGE
  return '%s  ▲ %s  ▼ %s'%[ELEMENT_NAMES[element],ELEMENT_NAMES[wheel[element]],ELEMENT_NAMES[wheel.find_key(element)]]
 
-func armed_trap_rect(slot: Rect2) -> Rect2:
- var size=slot.size*Vector2(0.42,0.56)
- var center=slot.position+slot.size*Vector2(0.69,0.44)
- return Rect2(center-size/2,size)
-
-func paint_trap_back(rect: Rect2) -> void:
- canvas.draw_style_box(style(Color('39274c'),Color('e9bbff'),4,2),rect)
- var center=rect.get_center()
- var radius=minf(rect.size.x,rect.size.y)*0.28
- var corners=PackedVector2Array([center-Vector2(0,radius),center+Vector2(radius,0),center+Vector2(0,radius),center-Vector2(radius,0),center-Vector2(0,radius)])
- canvas.draw_polyline(corners,Color('e9bbff'),2,true)
-
-func paint_trap_reveal(reveal: Dictionary) -> void:
- var slot: Rect2=layout.supports[reveal.slot] if reveal.side==0 else layout.enemy_supports[reveal.slot]
- var progress=clampf(reveal.age/0.42,0,1)
- var center=slot.get_center()
- var size=slot.size*Vector2(0.66,0.86)
- if not game.reduced_motion:
-  var back=armed_trap_rect(slot)
-  center.y+=(-1 if reveal.side==0 else 1)*slot.size.y*0.38
-  center=back.get_center().lerp(center,progress)
-  size=back.size.lerp(size,progress)
-  size.x*=maxf(0.05,absf(cos(progress*PI)))
- var rect=Rect2(center-size/2,size)
- if progress<0.5 and not game.reduced_motion:
-  paint_trap_back(rect)
-  return
- var card=game.cards[reveal.id]
- paint_card(reveal.id,rect)
- if game.reduced_motion or progress>=0.88:
-  var label=Rect2(center+Vector2(-slot.size.x*0.85,size.y*0.48),Vector2(slot.size.x*1.7,24))
-  canvas.draw_style_box(style(Color('39274c'),Color('e9bbff'),4,1),label)
-  text(card.name,label,clampi(int(slot.size.x*0.14),12,17),PAPER,true,true)
-
 func draw_card_picture(picture: AtlasTexture,window: Rect2,tint=Color.WHITE) -> void:
  var region=picture.region
  var scale=maxf(window.size.x/region.size.x,window.size.y/region.size.y)
@@ -1543,7 +1488,7 @@ func drag_preview() -> Dictionary:
  var drag=game.drag
  if drag.is_empty() or game.screen!='battle' or game.done:return {}
  var target=game.target_at(game.pointer)
- if target.is_empty() or game.support_at(game.pointer)>=0:return {}
+ if target.is_empty():return {}
  if drag.kind=='power' and game.power_locked(0,'power'):return {}
  if drag.kind=='unit' and game.target_locked({'side':0,'uid':drag.uid}):return {}
  if drag.kind=='card' and game.card_locked(0,drag.index):return {}
@@ -1628,7 +1573,7 @@ func paint_battle() -> void:
  if game.tutorial_visible and game.selected_card<0 and game.drag.is_empty() and game.panel.is_empty():
   var guide=Rect2(layout.w*0.09,layout.h*0.414,layout.w*0.82,minf(42,layout.h*0.052))
   canvas.draw_style_box(style(INK,GOLD,6,1),guide)
-  text('Arraste cartas ao campo e criaturas até um inimigo.',guide,int(minf(guide.size.x/27,guide.size.y*0.63)),PAPER,true)
+  text('Arraste uma criatura ao campo. Toque nela e depois no alvo.',guide,int(minf(guide.size.x/27,guide.size.y*0.63)),PAPER,true)
  var opponent: Dictionary=state.OPPONENTS[game.opponent_id]
  var portrait_index=int(game.cards[opponent.portrait].art)
  var portrait_size=minf(plate.size.y,plate.size.x*0.34)
@@ -1638,35 +1583,6 @@ func paint_battle() -> void:
  text(opponent.name,name_rect,name_size,GOLD,true,true)
  name_rect.position.y+=name_size*1.2
  text(opponent.element+' · ?',name_rect,maxi(10,int(name_size*0.65)),PAPER,true)
- for side in range(2):
-  for slot in range(state.players[side].supports.size()):
-   var support=state.players[side].supports[slot]
-   var rect: Rect2=layout.supports[slot] if side==0 else layout.enemy_supports[slot]
-   var label='Defesa' if support.defense else 'Ataque'
-   if support.id!='':
-    var card=game.cards[support.id]
-    var picture=slice(creatures if card.kind=='minion' else spells,int(card.art),5 if card.kind=='minion' else 4,5 if card.kind=='minion' else 4)
-    var inset=Rect2(rect.position+rect.size*0.15,rect.size*0.70)
-    draw_card_picture(picture,inset)
-   if side==0 and slot==game.pending_support:
-    canvas.draw_rect(rect,Color('ffdb65'),false,3,true)
-   var icon=rect.position+rect.size*Vector2(0.18,0.19)
-   canvas.draw_circle(icon,12,Color('292332'))
-   if support.defense:
-    canvas.draw_colored_polygon(PackedVector2Array([icon+Vector2(-7,-6),icon+Vector2(7,-6),icon+Vector2(6,3),icon+Vector2(0,9),icon+Vector2(-6,3)]),Color('91d9ff'))
-   else:
-    canvas.draw_line(icon+Vector2(-6,7),icon+Vector2(6,-7),Color('ffd398'),3,true)
-    canvas.draw_line(icon+Vector2(-6,0),icon+Vector2(1,6),Color('ffd398'),3,true)
-   if support.id!='':
-    var timer=Rect2(rect.position+Vector2(rect.size.x*0.46,2),Vector2(rect.size.x*0.51,22))
-    canvas.draw_rect(timer,Color('292332'))
-    text('%d s'%ceili(game.SUPPORT_SECONDS-game.support_elapsed),timer,15,PAPER,true)
-   if support.get('trap','')!='':
-    paint_trap_back(armed_trap_rect(rect))
-    if support.id=='':label='Armadilha'
-   var strip=Rect2(rect.position+rect.size*Vector2(0.06,0.72),rect.size*Vector2(0.88,0.23))
-   canvas.draw_style_box(style(Color('312238'),GOLD,5,1),strip)
-   text(label,strip,int(minf(strip.size.y*0.70,strip.size.x*0.16)),PAPER,true,true)
  for hero in hero_views:
   var p=state.players[int(hero.side)]
   hero_stat(hero.rect.position+hero.rect.size*Vector2(0.84,0.86),p.health,false)
@@ -1748,7 +1664,6 @@ func paint_battle() -> void:
    var at=anim.origin.lerp(anim.destination,clampf(anim_time/0.6,0,1))
    paint_card(anim.id,Rect2(at-size/2,size),0,Color(1,1,1,clampf(1-anim_time/0.85,0,1)))
   if not game.reduced_motion:fx.action(anim,anim_time)
- for reveal in trap_reveals:paint_trap_reveal(reveal)
  var p=state.players[0]
  if p.health<=10 and not game.reduced_motion:
   var strength=0.10+0.05*sin(clock*3.0)
@@ -1783,13 +1698,7 @@ func paint_drop_preview() -> void:
  if player.play_delay>0 or card.cost>player.mana:return
  var rim=Color(0.55,1,0.76,0.8)
  var landing=Rect2()
- var support=game.support_at(game.pointer)
- for slot in range(layout.supports.size()):
-  if game.rules.can_equip_support(slot,index).ok:canvas.draw_rect(layout.supports[slot],rim,false,3,true)
- if support>=0:
-  if not game.rules.can_equip_support(support,index).ok:return
-  landing=layout.supports[support]
- elif card.kind=='minion' and game.rules.can_play(0,index).ok:
+ if card.kind=='minion' and game.rules.can_play(0,index).ok:
   var count=player.board.size()
   var first=floori((game.rules.MAX_BOARD-count-1)/2.0)
   for offset in range(count+1):

@@ -8,17 +8,19 @@ Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real c
 
 Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. Para atacar, arraste a criatura até o alvo ou toque na criatura e depois no alvo. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
 
-Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro, sem armar armadilhas. A Normal age a cada 3 s e pode manter uma armadilha armada. A Difícil age a cada 2 s, prioriza o herói quando pode e pode manter duas armadilhas armadas. Esses intervalos usam o relógio de combate.
+Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza o herói quando pode. Esses intervalos usam o relógio de combate.
 
 O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e a quantidade restante. Durante a partida, use **Emotes** para exibir uma das quatro reações e **Pausa** ou `Esc` para suspender o duelo. Volte pelo botão **Continuar** ou por `Esc`.
 
-Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, até cinco cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10. Ao jogar uma carta ou equipá-la como apoio, ela permanece na mão e recarrega por 5 segundos. A borda azul mostra o progresso e a verde indica uma carta disponível. Cada cópia recarrega separadamente. A IA age durante o duelo e os apoios ativam a cada 12 segundos de jogo.
+Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
 
 Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no fundo do baralho e receber a carta do topo no mesmo espaço. Ao selecionar uma criatura pronta para atacar ou um feitiço com alvo, os alvos válidos ficam destacados. Cada criatura mostra ataque em dourado e vida atual em vermelho.
 
 Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
 
-O conjunto tem **44 cartas colecionáveis**: 22 criaturas, 16 feitiços e 6 armadilhas, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
+O conjunto tem **38 cartas colecionáveis**: 22 criaturas, 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
+
+Ao carregar um perfil antigo com armadilhas, o jogo preenche as vagas com cartas iniciais, preserva as cartas válidas e mantém um baralho de 30 cartas.
 
 A coleção permite adicionar cartas, remover pelo contador e restaurar o baralho inicial. O limite é de duas cópias por carta e uma cópia por lendária. Todas as cartas estão disponíveis, sem compras.
 
@@ -71,9 +73,9 @@ As texturas usam compressão com qualidade 0,78. `scripts/optimize_web.py` separ
 
 As animações em `godot/scripts/tavern_fx.gd` usam desenho vetorial com contornos suavizados, preservando nitidez em telas de alta densidade sem acrescentar atlas pesados. Cada feitiço tem sua sequência: meteoros em área, raios ramificados, nevasca, projéteis de gelo, mísseis, raízes, cura, bênção, lâmina, vórtice, invocação de lobos, compra e cristal de mana. Criaturas possuem entradas por família, avanço/recuo, reação ao dano e morte; escudos, bloqueios, armadura e congelamento têm efeitos próprios. O áudio de manuseio é uma gravação curta e discreta de papel, com eventos separados para invocação e impacto.
 
-`godot --headless --path godot --script "$PWD/tests/tavern_fx.gd"` exercita as 47 sequências de cartas e fichas com alvos legais e confirma que cada ação conclui e libera a interação. O teste do navegador também verifica o som de papel e a ausência do antigo som genérico de carga.
+`godot --headless --path godot --script "$PWD/tests/tavern_fx.gd"` exercita as 41 sequências de cartas e fichas com alvos legais e confirma que cada ação conclui e libera a interação. O teste do navegador também verifica o som de papel e a ausência do antigo som genérico de carga.
 
-Ao escolher uma carta, a elevação é suave e o elemento aparece fora da moldura, incluindo uma manifestação acima dela. Ao arrastar, a carta mantém sua aura e deixa um rastro da mesma cor; criaturas exibem um círculo no ponto de chegada. A aura acompanha quem ataca e reaparece no defensor ao receber dano ou bloquear. Conjuradores permanecem em posição enquanto lançam o ataque; criaturas corpo a corpo avançam até o alvo. O teste das 44 cartas também exercita os ataques das criaturas.
+Ao escolher uma carta, a elevação é suave e o elemento aparece fora da moldura, incluindo uma manifestação acima dela. Ao arrastar, a carta mantém sua aura e deixa um rastro da mesma cor; criaturas exibem um círculo no ponto de chegada. A aura acompanha quem ataca e reaparece no defensor ao receber dano ou bloquear. Conjuradores permanecem em posição enquanto lançam o ataque; criaturas corpo a corpo avançam até o alvo. O teste das 38 cartas também exercita os ataques das criaturas.
 
 O painel de resultado fica numa camada acima de todas as imagens e efeitos, com medalha e recompensas em espaços próprios. A rotação preserva o duelo, recalcula a proporção para preencher o canvas e mantém a mão visível no horizontal. Os controles laterais têm margem extra para telas com recorte.
 

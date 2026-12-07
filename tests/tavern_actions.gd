@@ -39,14 +39,12 @@ func run() -> void:
  game.request_attack(unit.uid,enemy)
  game.request_play(0)
  game.request_play(0)
- game.place_support(0,0)
  game.request_attack(unit.uid,enemy)
  game.request_play(1,enemy)
  game.rival_elapsed=game.rival_interval()
  game.advance_battle(0.01)
  check(game.active_actions.size()==3,'Expected one attack and two independent casts')
  check(rival.health==30 and player.board.size()==1 and rival.board.is_empty(),'Rules changed before impact')
- check(player.supports[0].id=='','Support consumed a casting card')
  game.advance_battle(0.38)
  check(rival.health==30-unit.attack and rival.board.is_empty() and player.board.size()==1,'Only attack should have hit')
  game.advance_battle(0.15)
@@ -71,17 +69,6 @@ func run() -> void:
  game.advance_battle(1)
  check(game.active_actions.is_empty(),'Fizzle retained a lock')
 
- # The twelve-second pulse resolves support without drawing a card.
- game.start_match()
- player=game.rules.players[0]
- player.supports[0].id='ember_spark'
- player.supports[0].defense=true
- var opening_hand=player.hand.duplicate()
- var opening_deck=player.deck.duplicate()
- game.support_elapsed=game.SUPPORT_SECONDS-0.05
- game.advance_battle(0.1)
- check(player.armor>0,'Support pulse must still resolve')
- check(player.hand==opening_hand and player.deck==opening_deck,'Support pulse must not draw')
 
  # Equal real time yields equal rule clocks, even during visual hit-stop.
  var reference=[]
@@ -95,7 +82,7 @@ func run() -> void:
   game.view.freeze_left=0.09
   game._process(0.25)
   var action=game.active_actions[0]
-  var snapshot=[action.age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed]
+  var snapshot=[action.age,game.energy_elapsed,game.rival_elapsed]
   if reference.is_empty():reference=snapshot
   check(snapshot==reference and is_equal_approx(action.age,0.25),'Animation speed and hit-stop must not advance or freeze rules')
   check(is_equal_approx(game.view.visual_action_age(action),0.25*speed),'Visual windup should use animation speed')
@@ -174,7 +161,7 @@ func run() -> void:
  game.profile.coins=100
  game.activate_button('buy_0')
  check(game.profile.coins==0 and game.profile.chests[0]==1,'Shop must charge the listed price and store one chest')
- game.profile.unlocked_cards=game.cards.keys().filter(func(id):return not game.cards[id].get('token',false))
+ game.profile.unlocked_cards=game.cards.keys().filter(func(id):return game.rules.collectible(id))
  game.activate_button('close')
  game.activate_button('rewards')
  game.activate_button('open_0')
@@ -209,6 +196,10 @@ func run() -> void:
  game.profile.trophies=999
  game.profile.chests=[0,0,0]
  check(game.import_profile(backup) and game.profile==original,'Backup must restore complete profile and progression')
+ var legacy: Dictionary=JSON.parse_string(backup)
+ legacy.profile.deck[0]='trap_spring'
+ legacy.profile.unlocked_cards.append('trap_spring')
+ check(game.import_profile(JSON.stringify(legacy)) and game.profile==original,'Importing an old trap preserves the deck, collection and progression')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)
@@ -243,14 +234,14 @@ func check_match_controls(game) -> void:
  game.view.prepare()
  game.request_play(0)
  game.advance_battle(0.25)
- var before=[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.play_delay,game.emote_time,game.view.clock]
+ var before=[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,player.play_delay,game.emote_time,game.view.clock]
  game.activate_button('pause')
  game._process(7)
  game.advance_actions(7)
  game.request_play(1)
  check(game.panel=='pause' and game.view.buttons.any(func(b):return b.id=='resume'),'Pause panel did not offer resume')
  check(game.active_actions.size()==1 and player.board.is_empty() and player.mana==1,'A move resolved or was added while paused')
- check(before==[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,game.support_elapsed,player.play_delay,game.emote_time,game.view.clock],'A timer advanced while paused')
+ check(before==[game.active_actions[0].age,game.energy_elapsed,game.rival_elapsed,player.play_delay,game.emote_time,game.view.clock],'A timer advanced while paused')
  game.activate_button('resume')
  game._process(0.30)
  check(game.panel.is_empty() and player.board.size()==1 and player.mana==0,'Resume did not continue the pending move')
