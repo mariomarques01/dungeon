@@ -90,6 +90,7 @@ func run() -> void:
   check(game.rules.players[0].board.size()==1,'Impact time must be independent of animation speed')
  game.speed=1.0
 
+ check_manual_targets(game)
  check_match_controls(game)
 
  # Run the normal battle clock from opening hand through the result and rematch.
@@ -205,6 +206,58 @@ func run() -> void:
  print('Concurrent actions: %d failures'%failures)
  quit(1 if failures else 0)
 
+
+func check_manual_targets(game) -> void:
+ var trophies: int=game.profile.trophies
+ for encounter in [
+  {'trophies':0,'opponent':0,'defender':'drake'},
+  {'trophies':60,'opponent':2,'defender':'stoneguard'},
+  {'trophies':150,'opponent':5,'defender':'necro'},
+ ]:
+  game.profile.trophies=encounter.trophies
+  game.start_match()
+  game.view.prepare()
+  check(game.opponent_id==encounter.opponent,'Expected encounter from trophies')
+  var attacker=game.rules.spawn(0,'wolf')
+  var defender=game.rules.spawn(1,encounter.defender)
+  game.view.prepare()
+  var hero={'side':1,'hero':true}
+  var enemy={'side':1,'uid':defender.uid}
+  var ally={'side':0,'uid':attacker.uid}
+  game.pointer=game.view.target_center(ally)
+  game.pointer_down()
+  game.pointer_up()
+  check(game.view.manual_attack_targets()==[enemy,hero],'Show only living enemies, including the hero beside a shield')
+  game.request_attack(attacker.uid,ally)
+  check(game.active_actions.is_empty() and game.toast_text=='Escolha um inimigo.','Reject the friendly target with short feedback')
+  game.request_attack(attacker.uid,{'side':1,'uid':-999})
+  check(game.active_actions.is_empty(),'A missing enemy cannot be attacked')
+  check(game.rules.ai_attack().target.get('side',-1)==0,'The encounter AI chooses a target on the opposing side')
+  game.request_attack(defender.uid,ally,1)
+  check(game.view.manual_attack_targets().is_empty(),'A locked attacker has no highlighted targets')
+  game.active_actions.clear()
+  game.request_attack(defender.uid,{'side':0,'hero':true},1)
+  check(game.view.manual_attack_targets()==[hero],'A target in action is blocked while the other enemy stays available')
+  game.pointer=game.view.target_center(enemy)
+  game.pointer_down()
+  check(game.toast_text=='Alvo em ação.' and game.active_actions.size()==1,'Tap on a blocked enemy keeps the selection and explains the lock')
+  game.active_actions.clear()
+  defender.health=0
+  check(game.view.manual_attack_targets()==[hero] and not game.rules.can_attack(0,attacker.uid,enemy).ok,'A dead target disappears before the next layout')
+  game.rules.resolve_deaths()
+  if encounter.opponent==5:
+   check(game.view.manual_attack_targets().size()>1,'Boss death summons new valid targets')
+  game.pointer=Vector2.ZERO+Vector2(10,game.logical_size.y/2)
+  game.pointer_down()
+  check(game.selected_attacker==-1 and game.view.manual_attack_targets().is_empty(),'Tap on empty space cancels the selection')
+  game.view.prepare()
+  game.pointer=game.view.target_center(ally)
+  game.pointer_down()
+  game.pointer_up()
+  game.pointer=game.view.target_center(hero)
+  game.pointer_down()
+  check(game.selected_attacker==-1 and game.active_actions.size()==1,'A valid second tap schedules the attack and clears targets')
+ game.profile.trophies=trophies
 
 func check_match_controls(game) -> void:
  for level in range(3):

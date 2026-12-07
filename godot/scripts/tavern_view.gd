@@ -1490,7 +1490,7 @@ func drag_preview() -> Dictionary:
  var target=game.target_at(game.pointer)
  if target.is_empty():return {}
  if drag.kind=='power' and game.power_locked(0,'power'):return {}
- if drag.kind=='unit' and game.target_locked({'side':0,'uid':drag.uid}):return {}
+ if drag.kind=='unit' and not game.attack_target_check(0,drag.uid,target).ok:return {}
  if drag.kind=='card' and game.card_locked(0,drag.index):return {}
  var area=drag.kind=='card' and game.cards[drag.id].get('effect','') in ['aoe','blizzard']
  if not area and game.target_locked(target):return {}
@@ -1643,10 +1643,11 @@ func paint_battle() -> void:
  if game.drag.is_empty():
   if game.selected_card>=0:
    paint_targets({'kind':'card','index':game.selected_card,'id':state.players[0].hand[game.selected_card]})
-  elif game.selected_attacker>=0:paint_targets({'kind':'unit','uid':game.selected_attacker})
+
+ paint_attack_targets()
  if not game.reduced_motion:fx.trail()
  if not game.drag.is_empty():
-  paint_targets(game.drag)
+  if game.drag.kind!='unit':paint_targets(game.drag)
   if game.drag.kind=='card':paint_drop_preview()
   if game.drag.kind=='card':
    var held_rect=held_card_rect()
@@ -1720,6 +1721,24 @@ func paint_drop_preview() -> void:
   var picture=slice(creatures if creature else spells,int(card.art),5 if creature else 4,5 if creature else 4)
   draw_card_picture(picture,landing.grow(-4),Color(1,1,1,0.40))
 
+func manual_attack_targets() -> Array:
+ if game.screen!='battle' or not game.panel.is_empty() or not game.inspect_id.is_empty():return []
+ var uid=int(game.drag.uid) if game.drag.get('kind','')=='unit' else game.selected_attacker
+ if uid<0 or not game.player_attack_readiness(uid).ok:return []
+ return game.rules.enemy_targets(0).filter(func(target):return game.attack_target_check(0,uid,target).ok)
+
+func paint_attack_targets() -> void:
+ for target in manual_attack_targets():
+  var bounds: Rect2
+  if target.get('hero',false):
+   bounds=layout.enemy_hero
+  elif unit_views.has(target.uid):
+   bounds=unit_views[target.uid].rect
+  else:continue
+  var thickness=clampf(bounds.size.x*0.05,4.0,9.0)
+  canvas.draw_rect(bounds.grow(thickness),Color('291e15'),false,thickness*1.8,true)
+  canvas.draw_rect(bounds.grow(thickness),Color('ffdf74'),false,thickness,true)
+
 func paint_targets(selection: Dictionary) -> void:
  var candidates=[]
  for uid in unit_views:candidates.append({'side':unit_views[uid].side,'uid':uid})
@@ -1728,8 +1747,6 @@ func paint_targets(selection: Dictionary) -> void:
   if game.target_locked(target):continue
   var valid=false
   if selection.kind=='card' and game.cards[selection.id].get('target','none')!='none':valid=game.rules.can_play(0,int(selection.index),target).ok
-  elif selection.kind=='unit':
-   valid=game.rules.can_attack(0,int(selection.uid),target).ok
   elif selection.kind=='power':valid=game.rules.can_power(0,target).ok
   if valid:
    var center=target_center(target)

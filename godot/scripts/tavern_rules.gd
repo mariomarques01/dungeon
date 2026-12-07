@@ -514,14 +514,21 @@ func resolve_deaths() -> void:
     'heal': heal({'side':side,'hero':true},5)
  check_end()
 
-func can_attack(side: int,uid: int,target: Dictionary) -> Dictionary:
+func attack_readiness(side: int,uid: int) -> Dictionary:
  if done or (not realtime and side!=active): return failure('Aguarde seu turno.')
  var attacker=find_unit(side,uid)
- if not attacker: return failure('Criatura indisponível.')
+ if not attacker or attacker.health<=0: return failure('Criatura indisponível.')
  if realtime and attacker.attacks<=0:return failure('Criatura recarregando.')
  if attacker.attacks<=0: return failure('Esta criatura já atacou ou está congelada.')
  if effective_attack(side,attacker)<=0: return failure('Esta criatura não tem ataque.')
- if not target_exists(target) or int(target.side)==side: return failure('Arraste até um inimigo.')
+ return {'ok':true}
+
+func can_attack(side: int,uid: int,target: Dictionary) -> Dictionary:
+ var ready=attack_readiness(side,uid)
+ if not ready.ok:return ready
+ if not target_exists(target) or int(target.side)==side:return failure('Escolha um inimigo.')
+ var enemy=players[int(target.side)] if target.get('hero',false) else find_unit(int(target.side),int(target.uid))
+ if enemy.health<=0:return failure('Alvo indisponível.')
  return {'ok':true}
 
 func attack(side: int,uid: int,target: Dictionary) -> Dictionary:

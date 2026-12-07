@@ -509,8 +509,12 @@ func _process(delta: float) -> void:
  if qa_load_preview:advance_load_preview(rules_delta)
  elif qa_spell_preview:advance_spell_preview(rules_delta)
  else:advance_battle(rules_delta)
+ if selected_attacker>=0 and (not panel.is_empty() or not player_attack_readiness(selected_attacker).ok):
+  selected_attacker=-1
+ if drag.get('kind','')=='unit' and not player_attack_readiness(drag.uid).ok:
+  drag={};press={}
  if not press.is_empty() and drag.is_empty() and clock-float(press.time)>0.6 and press.kind in ['card','unit','collection']:
-  inspect_id=press.id;press={};selected_card=-1
+  inspect_id=press.id;press={};selected_card=-1;selected_attacker=-1
  view.prepare();overlay.queue_redraw()
  if backdrop_screen!=screen:
   backdrop_screen=screen
@@ -533,7 +537,7 @@ func _process(delta: float) -> void:
   var buttons=[]
   for item in view.buttons:buttons.append({'id':item.id,'rect':rect_json(item.rect),'enabled':item.enabled})
   var latest={} if active_actions.is_empty() else active_actions.back()
-  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id}
+  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id}
   JavaScriptBridge.eval('window.__dungeonState='+JSON.stringify(snap))
 
 # Isolated benchmark. Uses the normal cast and death pipelines without the QA JSON snapshot.
@@ -635,7 +639,9 @@ func _input(event: InputEvent) -> void:
  if event is InputEventScreenTouch:
   if event.index!=0:return
   pointer=board_transform.affine_inverse()*event.position
-  if event.pressed:pointer_down()
+  if event.canceled:
+   drag={};press={};selected_attacker=-1;parallax_contact=false
+  elif event.pressed:pointer_down()
   else:pointer_up()
   get_viewport().set_input_as_handled()
  elif event is InputEventScreenDrag:
@@ -705,20 +711,29 @@ func pointer_down() -> void:
   if cards[rules.players[0].hand[selected]].kind=='minion' and view.layout.player_drop.has_point(pointer):request_play(selected,{},drop_position(pointer))
   else:request_play(selected,target)
   return
- if selected_attacker>=0 and not target.is_empty():
-  var uid=selected_attacker;selected_attacker=-1;request_attack(uid,target);return
+ if selected_attacker>=0:
+  if target.is_empty() or (target.side==0 and target.get('uid',-1)==selected_attacker):
+   selected_attacker=-1
+   toast_time=0
+   return
+  if target.side==1 or not target.has('uid'):
+   request_attack(selected_attacker,target)
+   return
  if target.has('uid'):
   var unit=rules.find_unit(target.side,target.uid)
   if int(target.side)==0:
-   if target_locked(target):notify('Criatura em ação.');return
-   press={'kind':'unit','uid':unit.uid,'id':unit.id,'origin':view.target_center(target),'time':clock,'can_attack':unit.attacks>0}
-  else:inspect_id=unit.id
+   if not unit:return
+   press={'kind':'unit','uid':unit.uid,'id':unit.id,'origin':view.target_center(target),'time':clock}
+  elif unit:inspect_id=unit.id
 
 func pointer_move() -> void:
  hover_card=hand_at(pointer) if screen=='battle' and press.is_empty() else -1
  if press.is_empty() or not drag.is_empty():return
  if press.kind in ['card','unit','power'] and pointer.distance_to(press.origin)>10:
-  if press.kind=='unit' and not press.get('can_attack',true):notify('Esta criatura está recarregando.');press={};return
+  if press.kind=='unit':
+   var ready=player_attack_readiness(press.uid)
+   if not ready.ok:notify(ready.reason);press={};return
+   tutorial_visible=false
   drag=press.duplicate(true)
   if drag.kind=='card':audio_engine.play('card_soft',-15.0)
   selected_card=-1;selected_attacker=-1
@@ -747,8 +762,14 @@ func pointer_up() -> void:
    if held.id in profile.deck:profile.deck.erase(held.id);save_profile()
   'card':selected_attacker=-1;selected_card=int(held.index);notify('Arraste para jogar, ou toque no campo/alvo.')
   'unit':
-   if held.get('can_attack',true):selected_attacker=int(held.uid);notify('Arraste esta criatura até um inimigo.')
-   else:inspect_id=held.id
+   var ready=player_attack_readiness(held.uid)
+   tutorial_visible=false
+   if ready.ok:
+    selected_attacker=int(held.uid)
+    notify('Toque em um alvo destacado.')
+   else:
+    selected_attacker=-1
+    notify(ready.reason)
   'power':notify('Arraste o poder até um inimigo. Custa 2 de energia.')
 
 func drop_position(point: Vector2) -> int:
@@ -955,13 +976,24 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
  var destination=view.target_center(target) if not target.is_empty() else Vector2(logical_size.x/2,view.layout.player_row if side==0 else view.layout.enemy_row)
  schedule({'kind':'card','side':side,'id':id,'index':index,'position':position,'origin':from,'destination':destination,'target':target,'element':card.element,'card_kind':card.kind},0.52,1.3 if card.kind=='spell' else 1.15)
 
+func player_attack_readiness(uid: int) -> Dictionary:
+ if target_locked({'side':0,'uid':uid}):return rules.failure('Criatura em ação.')
+ return rules.attack_readiness(0,uid)
+
+func attack_target_check(side: int,uid: int,target: Dictionary) -> Dictionary:
+ var valid=rules.can_attack(side,uid,target)
+ if not valid.ok:return valid
+ if target_locked({'side':side,'uid':uid}):return rules.failure('Criatura em ação.')
+ if target_locked(target):return rules.failure('Alvo em ação.')
+ return valid
+
 func request_attack(uid: int,target: Dictionary,side=0) -> void:
  if rules.done or panel=='pause':return
- var valid=rules.can_attack(side,uid,target)
+ var valid=attack_target_check(side,uid,target)
  if not valid.ok:notify(valid.reason);return
- if target_locked({'side':side,'uid':uid}) or target_locked(target):notify('Criatura ou alvo em ação.');return
  if side==0:
-  if selected_attacker==uid:selected_attacker=-1
+  selected_attacker=-1
+  toast_time=0
  var attacker=rules.find_unit(side,uid)
  var element=cards[attacker.id].element
  var destination=view.target_center(target)
