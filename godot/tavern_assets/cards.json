@@ -23,7 +23,7 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Bloqueia o primeiro dano."
+    "text": "Escudo Celestial. Bloqueia o primeiro dano contra esta criatura. O herói continua vulnerável a ataques diretos."
   },
   "wolf": {
     "id": "wolf",

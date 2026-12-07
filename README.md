@@ -6,7 +6,7 @@ Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real c
 
 ## Como jogar
 
-Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. Para atacar, arraste a criatura até o alvo ou toque na criatura e depois no alvo. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
+Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. O Guardião de Musgo tem esse escudo e o herói continua disponível como alvo. Para atacar, arraste a criatura até o alvo ou toque na criatura e depois em um alvo destacado. Toque novamente no atacante ou em uma área vazia para cancelar. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
 
 Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza o herói quando pode. Esses intervalos usam o relógio de combate.
 

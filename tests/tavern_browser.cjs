@@ -135,6 +135,14 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  for(let step=1;step<=18;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+(end.x-start.x)*step/18,y:start.y+(end.y-start.y)*step/18}]});await advance(20,mobile)}
  await mobile.screenshot({path:path.join(out,'mobile-touch-drag.png')});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await advance(1500,mobile);await mobile.waitForFunction(()=>window.__dungeonState.players[0].board.length===1&&!window.__dungeonState.busy);
  m=await mobile.evaluate(()=>window.__dungeonState);assert.equal(m.players[0].hand[index],mobileNext);assert.equal(m.players[0].deck[0],mobileCard);await mobile.screenshot({path:path.join(out,'mobile-board.png')});
+ const attackerPortrait=point(m,center(m.unitViews.find(view=>view.side===0).rect));
+ await mobile.touchscreen.tap(attackerPortrait.x,attackerPortrait.y);await advance(100,mobile);
+ m=await mobile.evaluate(()=>window.__dungeonState);
+ assert(m.attackTargets.some(t=>t.side===1&&t.hero));
+ assert(m.attackTargets.every(t=>t.side===1));
+ await mobile.screenshot({path:path.join(out,'mobile-portrait-targets.png')});
+ await mobile.touchscreen.tap(attackerPortrait.x,attackerPortrait.y);await advance(100,mobile);
+ assert.deepEqual(await mobile.evaluate(()=>window.__dungeonState.attackTargets),[]);
  // Rotate the same duel and target the opposing hero with two taps.
  await mobile.setViewportSize({width:844,height:390});
  await advance(250,mobile);
@@ -145,9 +153,12 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  const hero=point(m,center(m.heroes[1]));
  const rivalHealth=m.players[1].health;
  await mobile.touchscreen.tap(actor.x,actor.y);await advance(100,mobile);
+ assert((await mobile.evaluate(()=>window.__dungeonState.attackTargets)).some(t=>t.side===1&&t.hero));
+ await mobile.screenshot({path:path.join(out,'mobile-landscape-targets.png')});
  await mobile.touchscreen.tap(hero.x,hero.y);await advance(1200,mobile);
  m=await mobile.evaluate(()=>window.__dungeonState);
  assert.equal(m.players[1].health,rivalHealth-unit.attack);
+ assert.deepEqual(m.attackTargets,[]);
  await mobile.screenshot({path:path.join(out,'mobile-landscape.png')});
  console.log(JSON.stringify({outcome:s.outcome,profile:saved,creaturesPlayed,attacks,spellPlayed,touchDrag:true,errors}));await browser.close();assert.equal(errors.length,0);
 })();

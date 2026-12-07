@@ -313,7 +313,14 @@ func test_ai_levels() -> void:
   var pressure_target: Dictionary=rules.ai_attack().target
   check(pressure_target.get('hero',false)==(level>0),'Níveis mais agressivos evitam uma troca sem abate')
   rules.players[0].health=1
-  check(rules.ai_attack().target.get('hero',false),'IA reconhece ataque letal no nível %d'%level)
+  var guardian=rules.spawn(0,'stoneguard')
+  var plan=rules.ai_attack()
+  check(guardian.shield and plan.target.get('hero',false) and rules.can_attack(1,plan.uid,plan.target).ok,
+   'IA escolhe o ataque letal válido mesmo com um Guardião no nível %d'%level)
+  var hero={'side':0,'hero':true}
+  var hit=rules.attack(1,plan.uid,hero)
+  check(hit.ok and rules.players[0].health==0 and guardian.shield,
+   'O ataque direto da IA reduz a vida do herói sem consumir o escudo do Guardião')
 
 func test_next_card_and_costs() -> void:
  fresh()

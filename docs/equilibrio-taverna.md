@@ -25,3 +25,7 @@ O ajuste de um ponto interfere mais nas trocas entre criaturas pequenas. A neutr
 | Dragões | Draco de Brasa, Dragão Âmbar e Serpe do Inverno |
 
 Com dois ou mais membros vivos da mesma família no mesmo campo, cada membro recebe +1 de ataque e a insígnia de ataque fica verde. Fichas contam. O bônus vale em ataques e contra-ataques, soma-se a outros efeitos de ataque e desaparece assim que sobrar um único membro vivo. Ter um terceiro membro amplia o número de criaturas beneficiadas. O bônus individual continua em +1, o que limita o crescimento da sinergia em campos cheios.
+
+## Guardião de Musgo e alvos
+
+A carta Guardião de Musgo tem a palavra-chave Escudo Celestial. O primeiro dano positivo que atingiria a criatura quebra seu escudo. Seu herói e as outras criaturas seguem disponíveis como alvos. A regra de ataque vale para ambos os lados e a IA consulta a mesma validação ao escolher seu alvo.
