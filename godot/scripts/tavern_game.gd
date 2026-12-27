@@ -13,7 +13,7 @@ var rules
 var view
 var audio_engine
 var art_layer: Control
-var overlay: Control
+var overlay: Node2D
 var screen='home'
 var panel=''
 var difficulty=Rules.DEFAULT_AI_LEVEL
@@ -70,7 +70,7 @@ var backdrop_screen=''
 var web_touch_callback
 var done: bool:
  get: return rules!=null and rules.done
-class TopLayer extends Control:
+class TopLayer extends Node2D:
  var game
  func _draw() -> void:
   game.view.paint_overlay(self)
@@ -88,7 +88,7 @@ func _ready() -> void:
  rules=Rules.new(cards)
  load_profile()
  art_layer=Control.new();art_layer.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(art_layer)
- overlay=TopLayer.new();overlay.z_index=100;overlay.game=self;overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(overlay)
+ overlay=TopLayer.new();overlay.z_index=100;overlay.game=self;add_child(overlay)
  view=View.new(self)
  audio_engine=Audio.new(self);audio_engine.set_enabled(sound_on)
  if OS.has_feature('web'):
@@ -459,7 +459,13 @@ func layout_board() -> void:
  logical_size=Vector2(width,height)
  var factor=minf(usable.x/width,usable.y/height)
  board_transform=Transform2D(0,Vector2(factor,factor),0,safe_origin+(usable-logical_size*factor)/2)
- if screen=='battle' and panel.is_empty():board_transform.origin+=view.camera_offset()*factor
+ # Shake and zoom move the whole canvas, so touches keep mapping to a still board.
+ if is_inside_tree():
+  var camera=Transform2D.IDENTITY
+  if screen=='battle' and panel.is_empty() and view:
+   var zoom: float=view.vfx.zoom()
+   camera=Transform2D(0,Vector2(zoom,zoom),0,size*0.5*(1.0-zoom)+view.camera_offset()*factor)
+  get_viewport().canvas_transform=camera
  art_layer.position=board_transform.origin;art_layer.scale=Vector2(factor,factor)
  overlay.position=board_transform.origin;overlay.scale=Vector2(factor,factor)
 
@@ -471,12 +477,15 @@ var rival_energy=0.0
 func advance_battle(delta: float) -> void:
  if screen!='battle' or rules.done or not panel.is_empty() or not inspect_id.is_empty():return
  var player=rules.players[0]
- if player.mana<player.max_mana:
+ var charging: bool=player.mana<player.max_mana
+ if charging:
   energy_elapsed+=delta
   var earned=floori(energy_elapsed/ENERGY_SECONDS)
   player.mana=mini(player.max_mana,player.mana+earned)
   energy_elapsed=fmod(energy_elapsed,ENERGY_SECONDS)
- if player.mana>=player.max_mana:energy_elapsed=0.0
+ if player.mana>=player.max_mana:
+  energy_elapsed=0.0
+  if charging:audio_engine.play('energy_full',-13.0)
  var player_ready=rules.advance_cooldowns(delta)
  if player_ready and not reduced_motion:
   audio_engine.play('ui',-20,1.45,{'event':'cooldown_ready'})
@@ -487,9 +496,62 @@ func advance_battle(delta: float) -> void:
  rival_elapsed+=delta
  advance_actions(delta)
  if rules.done:return
+ release_queued(delta)
  if rival_elapsed>=rival_interval() and not rules.done:
   rival_elapsed=0
   rival_action()
+
+# A card dropped during the short global delay is kept and played as soon as it is legal.
+const QUEUE_SECONDS=1.4
+var queued={}
+
+func release_queued(delta: float) -> void:
+ if queued.is_empty():return
+ queued.left-=delta
+ var hand: Array=rules.players[0].hand
+ if queued.left<=0 or queued.index>=hand.size() or hand[queued.index]!=queued.id:
+  queued={}
+  return
+ if rules.players[0].play_delay>0 or active_actions.any(func(a):return a.side==0 and a.kind=='card' and not a.resolved):return
+ var next=queued
+ queued={}
+ request_play(next.index,next.target,next.position,next.origin)
+
+# Second tap on a selected card: play it when there is only one sensible place.
+func quick_play(index: int) -> void:
+ var card: Dictionary=cards[rules.players[0].hand[index]]
+ if card.kind=='minion':
+  request_play(index,{},rules.players[0].board.size())
+  return
+ var rule: String=card.get('target','none')
+ if rule=='none':
+  request_play(index)
+  return
+ var options=[]
+ for side in range(2):
+  for unit in rules.players[side].board:options.append({'side':side,'uid':unit.uid})
+  options.append({'side':side,'hero':true})
+ options=options.filter(func(target):return rules.can_play(0,index,target).ok)
+ if options.size()==1:request_play(index,options[0])
+ elif options.is_empty():
+  var check=rules.can_play(0,index,{'side':1,'hero':true})
+  notify(check.reason if not check.ok else 'Nenhum alvo disponível.')
+ else:notify('Toque em um alvo destacado.')
+
+# Forgiving release: the closest legal target within a finger's width counts.
+func assisted_target(point: Vector2,accepts: Callable) -> Dictionary:
+ var exact=target_at(point)
+ if not exact.is_empty():return exact
+ var best={}
+ var distance=95.0
+ var options=[{'side':0,'hero':true},{'side':1,'hero':true}]
+ for uid in view.unit_views:options.append({'side':view.unit_views[uid].side,'uid':uid})
+ for target in options:
+  var gap=point.distance_to(view.target_center(target))
+  if gap<distance and accepts.call(target):
+   best=target
+   distance=gap
+ return best
 
 func rival_interval() -> float:
  return Rules.AI_LEVELS[rules.ai_level].interval
@@ -703,7 +765,6 @@ func pointer_down() -> void:
  var index=hand_at(pointer)
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
-  if rules.players[0].play_delay>0:notify('Aguarde para jogar outra carta.');return
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
  if selected_card>=0:
@@ -748,11 +809,12 @@ func pointer_up() -> void:
     if view.layout.player_drop.has_point(pointer):request_play(int(released.index),{},drop_position(pointer),released.origin)
     else:notify('Solte a criatura no seu lado do tabuleiro.')
    else:
-    var target=target_at(pointer)
+    var targeted: bool=cards[released.id].get('target','none')!='none'
+    var target=assisted_target(pointer,func(t):return rules.can_play(0,int(released.index),t).ok) if targeted and view.layout.board_zone.has_point(pointer) else target_at(pointer)
     if cards[released.id].get('target','none')=='none' and not view.layout.board_zone.has_point(pointer) and target.is_empty():notify('Solte o feitiço sobre o tabuleiro.')
     else:request_play(int(released.index),target,-1,released.origin)
-  elif released.kind=='unit':request_attack(int(released.uid),target_at(pointer))
-  elif released.kind=='power':request_power(target_at(pointer))
+  elif released.kind=='unit':request_attack(int(released.uid),assisted_target(pointer,func(t):return rules.can_attack(0,int(released.uid),t).ok))
+  elif released.kind=='power':request_power(assisted_target(pointer,func(t):return rules.can_power(0,t).ok))
   return
  if held.is_empty():return
  match held.kind:
@@ -760,7 +822,12 @@ func pointer_up() -> void:
   'collection','collection_add':cycle_card(held.id)
   'collection_remove':
    if held.id in profile.deck:profile.deck.erase(held.id);save_profile()
-  'card':selected_attacker=-1;selected_card=int(held.index);notify('Arraste para jogar, ou toque no campo/alvo.')
+  'card':
+   selected_attacker=-1
+   if selected_card==int(held.index):quick_play(selected_card)
+   else:
+    selected_card=int(held.index)
+    notify('Toque de novo para jogar, ou arraste até o alvo.')
   'unit':
    var ready=player_attack_readiness(held.uid)
    tutorial_visible=false
@@ -828,6 +895,7 @@ func activate_button(id: String) -> void:
    audio_engine.play('card_soft',-15.0)
    notify('Nova carta: '+str(cards[result.id].name))
   'solar':request_solar()
+  'combo':notify('Combo: jogue 2 cartas seguidas do mesmo elemento.')
   'start':start_match()
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
   'home':screen='home';panel='';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
@@ -891,7 +959,8 @@ func start_match() -> void:
  rules.ai_level=difficulty
  opponent_id=rules.opponent_index(int(profile.trophies))
  rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
- view.reset_effects();view.scenery=[]
+ view.reset_effects();view.scenery=[];queued={}
+ view.vfx.warm_up()
  audio_engine.start_music();toast_time=0
  tutorial_visible=not profile.intro_seen
  if tutorial_visible:
@@ -922,7 +991,8 @@ func schedule(action: Dictionary,impact: float,duration: float) -> void:
  if cards.has(action.id):action.fx=Rules.effect_style(cards[action.id])
  active_actions.append(action)
  view.begin(action)
- if action.kind!='attack':audio_engine.charge(action.element)
+ if action.kind!='attack' or view.fx.ranged(action.id):audio_engine.charge(action.get('fx',action.element))
+ if action.get('card_kind','')=='minion' and cards[action.id].get('legendary',false):audio_engine.play('legendary',-5.0)
 
 func advance_actions(delta: float) -> void:
  if panel=='pause':return
@@ -966,7 +1036,13 @@ func resolve_action(action: Dictionary) -> void:
 func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.ZERO,side=0) -> void:
  if rules.done or panel=='pause':return
  var valid=rules.can_play(side,index,target)
- if not valid.ok:notify(valid.reason);return
+ if side==0 and index>=0 and index<rules.players[0].hand.size() and rules.players[0].play_delay>0:
+  queued={'index':index,'id':rules.players[0].hand[index],'target':target,'position':position,'origin':origin,'left':QUEUE_SECONDS}
+  selected_card=-1
+  return
+ if not valid.ok:
+  if side==0:notify(valid.reason)
+  return
  if cards[rules.players[side].hand[index]].get('target','none')=='none':target={}
  if card_locked(side,index) or target_locked(target):notify('Carta ou alvo em ação.');return
  if side==0:selected_card=-1;selected_attacker=-1
@@ -974,7 +1050,7 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
  var from=origin
  if from==Vector2.ZERO:from=view.hand_views[index].rect.get_center() if side==0 and index<view.hand_views.size() else view.layout.enemy_hero.get_center()
  var destination=view.target_center(target) if not target.is_empty() else Vector2(logical_size.x/2,view.layout.player_row if side==0 else view.layout.enemy_row)
- schedule({'kind':'card','side':side,'id':id,'index':index,'position':position,'origin':from,'destination':destination,'target':target,'element':card.element,'card_kind':card.kind},0.52,1.3 if card.kind=='spell' else 1.15)
+ schedule({'kind':'card','side':side,'id':id,'index':index,'position':position,'origin':from,'destination':destination,'target':target,'element':card.element,'card_kind':card.kind},1.05 if card.kind=='minion' and card.get('legendary',false) else 0.52,1.3 if card.kind=='spell' else 1.7 if card.get('legendary',false) else 1.15)
 
 func player_attack_readiness(uid: int) -> Dictionary:
  if target_locked({'side':0,'uid':uid}):return rules.failure('Criatura em ação.')
@@ -1031,39 +1107,45 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
  var damage_peak=0
  var summoned=false
  var played={}
- var causes={}
  var action_fx: String=action.get('fx',element)
+ var peaks={}
  for event in events:
-  var kind=str(event.kind);var sound='';var gain=-11.0
+  var kind=str(event.kind)
   var source=str(action.get('id',''))
   var event_element=str(event.get('fx',event.get('element',action_fx)))
+  if kind=='shield_break' and action.get('kind','') in ['attack','card','power'] and not peaks.has(action_fx):peaks[action_fx]={'amount':1,'source':source}
   if kind=='damage':
    damage_peak=maxi(damage_peak,int(event.amount))
-   if event.target.has('uid'):causes[int(event.target.uid)]=event_element
    if action.get('kind','')=='attack' and event.target.side==action.get('side',0) and not before.is_empty():
     var defender=action.get('target',{})
     for unit in before[int(defender.get('side',1))].board:
      if unit.uid==defender.get('uid',-1):source=unit.id;break
-   sound=audio_engine.action_clip(source,event_element)
-  elif kind=='shield_break':sound='ward_break';gain=-10
-  elif kind in ['armor','blocked']:sound='armor';gain=-12
-  elif kind=='heal':sound='heal';gain=-13
-  elif kind=='buff':sound='steel_light' if source=='rune_blade' else 'heal';gain=-13
-  elif kind=='freeze':sound='freeze';gain=-12
-  elif kind=='death':
-   event_element=str(causes.get(int(event.uid),action_fx))
-   source=str(event.id)
-   if event_element=='ice':sound='ward_break'
-   elif event_element in ['fire','dark','arcane','storm','lightning']:sound=audio_engine.clip_for(event_element)
-   elif source in ['golem','stoneguard','treant','beetle']:sound=audio_engine.action_clip(source,Rules.effect_style(cards[source]))
-   else:sound='death_soft'
-   gain=-16
-  elif kind=='summon':
-   summoned=true
-   if not played.has('summon'):audio_engine.summon_card(event.id,Rules.effect_style(cards[event.id]));played.summon=true
-  elif kind in ['mana','draw','debuff','destroy']:sound=audio_engine.clip_for(event_element);gain=-16
+   # One layered hit per element: an area spell does not stack the same sound.
+   if int(event.amount)>int(peaks.get(event_element,{}).get('amount',0)):peaks[event_element]={'amount':int(event.amount),'source':source}
+   continue
+  var sound='';var gain=-10.0
+  match kind:
+   'shield_break':sound='ward_break';gain=-7.0
+   'armor','shield_gain':sound='armor_up'
+   'blocked':sound='armor';gain=-9.0
+   'heal','buff':sound='bless'
+   'freeze':sound='hit_ice'
+   'stun':sound='hit_earth'
+   'debuff':sound='hit_nature'
+   'destroy':audio_engine.hit('dark',3,{'card':source,'event':kind,'element':event_element})
+   'death':sound='death_soft';gain=-12.0
+   'mana','insight':sound='cast_arcane';gain=-13.0
+   'resonance':sound='resonance';gain=-5.0
+   'summon':
+    summoned=true
+    if not played.has('summon'):audio_engine.land(cards[event.id]);played.summon=true
   if not sound.is_empty() and not played.has(sound):
    audio_engine.play(sound,gain,1.0,{'card':source,'event':kind,'element':event_element});played[sound]=true
+ for style in peaks:
+  var peak: Dictionary=peaks[style]
+  var power=4 if action.get('id','')=='solar' else view.vfx.tier(peak.amount)
+  audio_engine.hit(style,power,{'card':peak.source,'event':'damage','element':style})
+  if action.get('kind','')=='attack':audio_engine.play(audio_engine.action_clip(peak.source,style),-12.0)
 
  if rules.done and rules.outcome=='win':return
  if damage_peak>0:
@@ -1103,4 +1185,5 @@ func check_result() -> void:
    profile.trophies=maxi(0,int(profile.trophies)-10)
   trophy_change=int(profile.trophies)-trophies_before
   save_profile()
+  audio_engine.play('victory' if rules.outcome=='win' else 'defeat',-4.0)
  panel='result';active_actions.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
