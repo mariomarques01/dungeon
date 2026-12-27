@@ -20,6 +20,7 @@ const DECK_SIZE=30
 # Two consecutive cards of one element resonate and release a bonus. Realtime only.
 const RESONANCE_NAMES={'fire':'2 de dano ao herói','water':'criatura congelada','earth':'+3 de armadura','wind':'+1 de energia','nature':'+3 de vida'}
 const INSIGHT_CARDS=2
+const OPENING_COST=2
 const INSIGHT_DISCOUNT=2
 const DEFAULT_DECK=['ember_spark','ember_spark','stoneguard','stoneguard','wolf','wolf','apprentice','apprentice','drake','drake','familiar','familiar','dryad','dryad','panther','panther','beetle','beetle','serpent','serpent','fireball','fireball','frost','frost','healing','healing','wisdom','wisdom','treant','dragon']
 const RIVAL_POWER_CARD='token_pebble'
@@ -120,12 +121,13 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
    var swap=pile[i]; pile[i]=pile[j]; pile[j]=swap
   players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0,'chain':'','discount':0})
   for i in range(3): draw(side)
-  # An opening one-cost creature keeps the first match interactive for both sides.
+  # A cheap creature in the opening hand keeps both sides in the match. Accepting
+  # cost two avoids making the only one-cost creature mandatory in every deck.
   var opening: Array=players[side].hand
-  if not opening.any(func(id): return cards[id].kind=='minion' and cards[id].cost==1):
+  if not opening.any(func(id): return cards[id].kind=='minion' and cards[id].cost<=OPENING_COST):
    for i in range(players[side].deck.size()):
     var id=players[side].deck[i]
-    if cards[id].kind=='minion' and cards[id].cost==1:
+    if cards[id].kind=='minion' and cards[id].cost<=OPENING_COST:
      var old=opening[0]; opening[0]=id; players[side].deck[i]=old; break
  start_turn(0)
  if realtime:
@@ -427,6 +429,9 @@ func cast(side: int,c: Dictionary,target: Dictionary) -> void:
   'mana':
    players[side].mana=mini(10,int(players[side].mana)+amount)
    events.append({'kind':'mana','side':side,'amount':amount})
+   if c.has('armor'):
+    players[side].armor+=int(c.armor)
+    events.append({'kind':'armor','side':side,'amount':int(c.armor)})
 
 func family_bonus(side: int,unit: Dictionary) -> int:
  var family=cards[unit.id].get('family','')
@@ -730,6 +735,24 @@ func ai_target(c: Dictionary) -> Dictionary:
  if not enemies.is_empty(): return {'side':0,'uid':enemies[0].uid}
  return {}
 
+# With the board under control, the rival holds its energy for a big card that is close.
+const AI_SAVE_COST=5
+const AI_SAVE_REACH=3
+func ai_saving() -> bool:
+ if not realtime:return false
+ var rival=players[1]
+ var mine=0
+ var theirs=0
+ for unit in rival.board:mine+=int(unit.attack)
+ for unit in players[0].board:theirs+=int(unit.attack)
+ if rival.board.size()<players[0].board.size() or mine<theirs or rival.health<=theirs*2:return false
+ for id in rival.hand:
+  var cost=card_cost(1,id)
+  if cost<AI_SAVE_COST or cost<=rival.mana or cost>rival.mana+AI_SAVE_REACH:continue
+  if cards[id].kind=='minion' and rival.board.size()<MAX_BOARD:return true
+  if cards[id].get('effect','') in ['aoe','blizzard'] and players[0].board.size()>=2:return true
+ return false
+
 func ai_play(locked=Callable(),locked_card=Callable()) -> Dictionary:
  if realtime and players[1].play_delay>0:return {}
  var best={}; var score=-1000.0
@@ -742,7 +765,7 @@ func ai_play(locked=Callable(),locked_card=Callable()) -> Dictionary:
   var value=float(c.cost)*2
   if c.kind=='minion': value+=float(c.attack)+float(c.health)*0.8
   elif c.effect in ['aoe','blizzard']:
-   if players[0].board.is_empty(): continue
+   if players[0].board.is_empty() or (realtime and players[0].board.size()<2): continue
    value+=players[0].board.size()*3
   elif c.effect=='heal':
    if target.is_empty(): continue

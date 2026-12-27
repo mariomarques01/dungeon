@@ -203,6 +203,15 @@ SP = {
 }
 for cid, x in SP.items():
     master('sp_' + cid, x, -9.5)
-master('pick', add(rec('card_soft', .9), norm(ping(.12, 1300, .02)) * .4), -15)
+
+
+# Handling: one unpitched sound per gesture. Paper for cards, felt for creatures.
+def paper(d, lo, hi, peak): return norm(band(white(d), lo, hi) * np.interp(np.linspace(0, 1, int(d * SR)), (0, peak, 1), (0, 1, 0)) ** 1.6 * (0.8 + 0.2 * np.interp(np.arange(int(d * SR)), np.arange(0, int(d * SR), 900), rng.random(len(np.arange(0, int(d * SR), 900))))))
+def soft(name, x, peak): save(name, x, 0.6, peak)
+
+
+soft('lift', seq(.20, (0, 1, rec('card_soft', .85)), (0, .55, paper(.16, 700, 5200, .3))), .55)
+soft('grab', seq(.18, (0, 1, norm(sweep(.16, 150, 85, 14) * env(.16, .004, .03))), (0, .45, paper(.13, 300, 1900, .25))), .60)
+soft('ready', paper(.16, 1500, 6500, .45), .22)
+soft('shimmer', norm(moving(white(.45), 3200, 8800, 1.6) * np.hanning(int(.45 * SR))), .40)
 master('play', seq(.3, (0, 1, rec('card_soft', .7)), (0, .9, swing(.26, 400, 4200))), -12)
-master('ready', chord((1047, 1568), .4, .05, .1), -17)
