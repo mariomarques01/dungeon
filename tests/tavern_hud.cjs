@@ -11,7 +11,9 @@ const path=require('node:path');
   await page.goto(url.href);
   await page.waitForFunction(()=>window.__dungeonState?.screen==='home');
   const manifest=await page.evaluate(async()=> (await fetch(document.querySelector('link[rel=manifest]').href)).json());
-  assert.equal(manifest.display,'fullscreen');
+  assert.equal(manifest.name,'Duelo das Lendas');assert.equal(await page.title(),'Duelo das Lendas');
+  assert.equal(await page.evaluate(async()=>(await fetch('pwa/logo.webp')).ok),true,'The loading emblem must be published');
+  assert.equal(manifest.display,'standalone');
   async function tapButton(id){
    const p=await page.evaluate(id=>{
     const s=window.__dungeonState,r=s.buttons.find(b=>b.id===id).rect;
@@ -26,6 +28,8 @@ const path=require('node:path');
   const gear=buttons.find(b=>b.id==='settings').rect,help=buttons.find(b=>b.id==='help').rect;
   assert(help.y>=gear.y+gear.h);
   assert(await page.evaluate(()=>window.__dungeonState.tutorial));
+  // The creature costs two: wait for its energy.
+  await page.waitForFunction(()=>window.__dungeonState.players[0].mana>=2);
   const points=await page.evaluate(()=>{
    const s=window.__dungeonState;
    const center=r=>({x:s.transform.x+(r.x+r.w/2)*s.transform.scale,y:s.transform.y+(r.y+r.h/2)*s.transform.scale});

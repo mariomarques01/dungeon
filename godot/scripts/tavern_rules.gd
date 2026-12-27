@@ -354,6 +354,9 @@ func play(side: int,index: int,target: Dictionary={},position = -1) -> Dictionar
   if c.has('battlecry'):announce(side,players[side].board.filter(func(u):return u.uid==next_uid-1)[0])
   battlecry(side,c.get('battlecry',''))
  else:
+  if c.effect in ['damage','frost','aoe','blizzard','missiles']:
+   for unit in p.board:
+    if unit.id=='apprentice' and unit.health>0:announce(side,unit)
   cast(side,c,target)
   for unit in players[side].board:
    if cards[unit.id].get('on_spell','')=='mana' and unit.health>0 and p.mana<10:
@@ -420,7 +423,7 @@ func cast(side: int,c: Dictionary,target: Dictionary) -> void:
    if unit:
     unit.attack+=amount
     if c.effect=='buff': unit.max_health+=amount; unit.health+=amount
-    events.append({'kind':'buff','target':target,'amount':amount})
+    events.append({'kind':'buff','target':target,'amount':amount,'vital':c.effect=='buff'})
   'destroy':
    var unit=find_unit(int(target.side),int(target.uid))
    if unit: unit.health=0; events.append({'kind':'destroy','target':target})
@@ -571,7 +574,7 @@ func heal(target: Dictionary,amount: int,drained_from: Dictionary={}) -> int:
 
 func freeze_unit(side: int,uid: int) -> void:
  var unit=find_unit(side,uid)
- if unit:
+ if unit and unit.health>0:
   unit.delay=REUSE_SECONDS
   unit.frozen=1; unit.attacks=0
   events.append({'kind':'freeze','target':{'side':side,'uid':uid}})
@@ -590,7 +593,9 @@ func resolve_deaths() -> void:
    var side=int(entry.side)
    var death=cards[entry.unit.id].get('deathrattle','')
    match death:
-    'skeletons': spawn(side,'token_skeleton'); spawn(side,'token_skeleton')
+    'skeletons':
+     if players[side].board.size()<MAX_BOARD:announce(side,entry.unit)
+     spawn(side,'token_skeleton'); spawn(side,'token_skeleton')
     'spark':
      var targets=enemy_targets(side)
      if not targets.is_empty():
@@ -630,6 +635,7 @@ func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var attacker=find_unit(side,uid)
  attacker.attacks-=1
  if realtime and attacker.attacks==0:attacker.delay=REUSE_SECONDS
+ if 'windfury' in attacker.keywords and attacker.attacks==0:announce(side,attacker)
  var attacker_target={'side':side,'uid':uid}
  var retaliation=0
  var defender=null
@@ -639,9 +645,11 @@ func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var ambush: bool=card.get('ambush',false)
  if ambush and defender:announce(side,attacker)
  var dealt=card_damage(target,effective_attack(side,attacker),cards[attacker.id],'poison' in attacker.keywords)
+ if defender and dealt>0 and 'poison' in attacker.keywords:announce(side,attacker)
  if 'lifesteal' in attacker.keywords: heal({'side':side,'hero':true},dealt,target)
  if defender and not ambush:
   var returned=card_damage(attacker_target,retaliation,cards[defender.id],'poison' in defender.keywords)
+  if returned>0 and 'poison' in defender.keywords:announce(int(target.side),defender)
   if 'lifesteal' in defender.keywords: heal({'side':int(target.side),'hero':true},returned,attacker_target)
  attack_ability(side,attacker,defender,target)
  events.append({'kind':'attack','side':side,'uid':uid,'target':target.duplicate()})
@@ -666,7 +674,7 @@ func attack_ability(side: int,attacker: Dictionary,defender: Variant,target: Dic
   attacker.max_health+=1
   attacker.health+=1
   announce(side,attacker)
-  events.append({'kind':'buff','target':{'side':side,'uid':attacker.uid},'amount':1})
+  events.append({'kind':'buff','target':{'side':side,'uid':attacker.uid},'amount':1,'vital':true})
 
 const SOLAR_COST=10
 
@@ -681,6 +689,12 @@ func solar_flare() -> Dictionary:
  players[0].armor+=4
  events.append({'kind':'armor','side':0,'target':{'side':0,'hero':true},'amount':4})
  return success()
+
+# The player gives up: the normal end check records the defeat.
+func surrender() -> void:
+ if done or players.size()!=2:return
+ players[0].health=0
+ check_end()
 
 func can_power(side: int,target: Dictionary={}) -> Dictionary:
  if done or (not realtime and side!=active): return failure('Aguarde seu turno.')

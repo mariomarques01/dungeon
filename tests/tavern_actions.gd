@@ -49,6 +49,8 @@ func run() -> void:
  check(rival.health==30-unit.attack and rival.board.is_empty() and player.board.size()==1,'Only attack should have hit')
  game.advance_battle(0.15)
  check(player.board.size()==2 and rival.board.size()==1,'Both summons should have landed')
+ check(game.queued.get('id','')=='bolt','A second card dropped in flight must wait instead of being cancelled')
+ game.queued={}
  game.advance_battle(1)
  check(game.active_actions.is_empty(),'Finished actions retained their locks')
 
@@ -65,8 +67,8 @@ func run() -> void:
  game.request_play(1,{'side':1,'uid':victim.uid})
  game.advance_battle(0.53)
  check(game.rules.find_unit(1,victim.uid)==null,'Meteor should kill the target')
- check(player.hand[1]=='bolt' and game.toast_text.begins_with('Ação cancelada'),'Missing fizzle feedback or spell consumed')
- game.advance_battle(1)
+ for i in range(12):game.advance_battle(0.1)
+ check(player.hand[1]=='bolt' and game.toast_text=='O alvo saiu do campo.','Missing fizzle feedback or spell consumed')
  check(game.active_actions.is_empty(),'Fizzle retained a lock')
 
 
@@ -93,6 +95,7 @@ func run() -> void:
  check_manual_targets(game)
  check_match_controls(game)
  check_quick_controls(game)
+ check_fluid_combat(game)
 
  # Run the normal battle clock from opening hand through the result and rematch.
  game.start_match()
@@ -256,8 +259,10 @@ func check_manual_targets(game) -> void:
   check(game.view.manual_attack_targets()==[hero],'A target in action is blocked while the other enemy stays available')
   game.pointer=game.view.target_center(enemy)
   game.pointer_down()
-  check(game.toast_text=='Alvo em ação.' and game.active_actions.size()==1,'Tap on a blocked enemy keeps the selection and explains the lock')
+  check(game.queued_attacks.size()==1 and game.active_actions.size()==1,'Tap on a busy enemy must keep the order for the next instant')
+  game.queued_attacks.clear()
   game.active_actions.clear()
+  game.selected_attacker=attacker.uid
   defender.health=0
   check(game.view.manual_attack_targets()==[hero] and not game.rules.can_attack(0,attacker.uid,enemy).ok,'A dead target disappears before the next layout')
   game.rules.resolve_deaths()
@@ -324,6 +329,8 @@ func check_daily_missions(game) -> void:
  game.refresh_daily('2000-01-01')
  game.daily_progress(0,3)
  check(game.refresh_daily(today) and game.profile.daily.progress==[0,0,0],'Local date rollover must reset daily progress')
+ game.profile.daily.erase('element')
+ check(game.refresh_daily(today) and game.profile.daily.has('element'),'A damaged stored mission must be rebuilt')
  game.start_match()
  game.play_events([{'kind':'damage','target':{'side':0,'hero':true},'amount':8}],'fire')
  game.play_events([{'kind':'damage','target':{'side':1,'hero':true},'amount':15}],'fire')
@@ -343,6 +350,85 @@ func check_daily_missions(game) -> void:
  check(game.profile.coins==coins+60 and game.profile.chests[1]==rare+1,'Only a completed and unclaimed mission grants its coins and chest')
  check(not game.refresh_daily(today) and game.profile.daily.claimed[1],'Same-day refresh must preserve claims')
 
+
+func check_fluid_combat(game) -> void:
+ # Three creatures ordered at once on one target: every order lands, one after the other.
+ game.start_match()
+ var hero={'side':1,'hero':true}
+ var squad=[]
+ for i in range(3):squad.append(game.rules.spawn(0,'wolf'))
+ var expected=30
+ game.view.prepare()
+ for unit in squad:
+  expected-=game.rules.effective_attack(0,unit)
+  game.request_attack(unit.uid,hero)
+ check(game.active_actions.size()==1 and game.queued_attacks.size()==2,'Orders on a busy target must wait')
+ for i in range(13):game.advance_battle(0.1)
+ check(game.rules.players[1].health==expected and game.queued_attacks.is_empty(),'Every queued attack must land within a moment')
+ # Energy of a card in the air cannot be spent twice.
+ game.start_match()
+ var player=game.rules.players[0]
+ player.hand=['wolf','crystal','bolt','barrier'];player.mana=4;game.rival_elapsed=-99.0
+ game.view.prepare()
+ game.request_play(0)
+ player.mana=3
+ game.request_power(hero)
+ player.mana=4
+ check(game.active_actions.size()==1,'The power cannot use energy already promised to a card')
+ game.request_play(2,hero)
+ check(game.queued.get('id','')=='bolt','An affordable second card waits for the first')
+ for i in range(30):game.advance_battle(0.1)
+ check(game.rules.players[1].health==28 and player.board.size()==1,'Both cards must resolve')
+ # The new card of a slot can be used as soon as the old one has left it.
+ game.start_match()
+ player=game.rules.players[0];player.hand[0]='wolf';player.mana=10
+ game.view.prepare();game.request_play(0);game.advance_battle(0.5)
+ check(not game.card_locked(0,0),'A resolved card must free its slot')
+ # Trouble of the rival is not told to the player.
+ game.toast_text=''
+ game.request_attack(-5,hero,1)
+ check(game.toast_text=='','Rival failures must stay silent')
+ # Ability effects start from the creature of this match, not from an old one.
+ game.start_match()
+ game.rules.players[0].hand[0]='drake';game.rules.players[0].mana=10
+ game.view.last_spots[game.rules.next_uid]=Vector2(-999,-999)
+ game.view.prepare();game.request_play(0);game.advance_battle(0.5)
+ var names=game.view.floats.filter(func(n):return n.text=='Cuspe Flamejante')
+ check(names.size()==1 and names[0].position.x>0,'Ability must start at the summoned creature')
+ game.view.reset_effects()
+ check(game.view.last_spots.is_empty(),'Positions must not survive the match')
+ # State changes are named over the creature.
+ game.start_match()
+ player=game.rules.players[0];player.hand[0]='blessing';player.mana=10
+ var ally=game.rules.spawn(0,'wolf')
+ game.view.prepare();game.request_play(0,{'side':0,'uid':ally.uid});game.advance_battle(0.5)
+ check(game.view.floats.any(func(n):return n.text=='+2/+2'),'A blessing must show what it gave')
+ # A whole row frozen at once keeps each word inside its own slot.
+ var row=[]
+ for i in range(3):row.append(game.rules.spawn(1,'treant'))
+ game.view.prepare()
+ for unit in row:game.view.ingest([{'kind':'freeze','target':{'side':1,'uid':unit.uid}}],game.rules.players)
+ var pitch: float=game.view.layout.slots[0][1].position.x-game.view.layout.slots[0][0].position.x
+ var words=game.view.floats.filter(func(n):return n.text=='CONGELADA')
+ check(words.size()==3 and words.all(func(n):return game.title_font.get_string_size(n.text,HORIZONTAL_ALIGNMENT_LEFT,-1,n.sprite.get_theme_font_size('font_size')).x<=pitch),'State words must not overlap their neighbours')
+ # Reading a card stops rules and effects together.
+ player.hand[0]='wolf';player.play_delay=0
+ for i in range(20):game.advance_battle(0.1)
+ game.request_play(0)
+ game.inspect_id='wolf'
+ var still=[game.clock,game.active_actions[0].age,game.view.clock]
+ game._process(0.5)
+ check(still==[game.clock,game.active_actions[0].age,game.view.clock],'Inspection must hold rules and effects in step')
+ game.inspect_id=''
+ game._process(0.1)
+ check(not game.scene_held and game.clock>still[0],'Closing the card must resume the match')
+ # Giving up takes two taps and counts as one defeat.
+ var losses: int=game.profile.losses
+ game.activate_button('pause')
+ game.activate_button('surrender')
+ check(not game.rules.done and game.surrender_armed,'One tap must not give up')
+ game.activate_button('surrender')
+ check(game.rules.done and game.rules.outcome=='lose' and game.panel=='result' and game.profile.losses==losses+1,'Giving up must settle the match')
 
 func check_quick_controls(game) -> void:
  game.start_match()

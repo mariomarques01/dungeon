@@ -208,15 +208,15 @@ func check_hit_feedback(game) -> void:
  var label: Label=game.view.floats[0].sprite
  if portrait.material.get_shader_parameter('effect')!=game.view.UNIT_FLASH or game.view.unit_views[unit.uid].draw_rect.size.y>=target_height:
   push_error('A hit must flash white and compress the target');failures+=1
- if label.get_theme_font_size('font_size')!=42 or label.get_theme_color('font_color')!=Color('ff936a'):
-  push_error('Heavy damage must use the larger orange number');failures+=1
+ if label.get_theme_font_size('font_size')!=62 or label.get_theme_color('font_color')!=Color('ffe27a'):
+  push_error('Heavy damage must use the larger amber number');failures+=1
  if not is_equal_approx(game.view.freeze_left,0.06) or not is_zero_approx(game.view.battle_delta(0.06)):
   push_error('Heavy hits must freeze the battle for 60 ms');failures+=1
  hit.amount=8
  game.view.ingest([hit],before)
  if not is_equal_approx(game.view.freeze_left,0.09) or not is_equal_approx(game.view.battle_delta(0.10),0.01):
   push_error('Critical hits must freeze the battle for at most 90 ms');failures+=1
- if label.get_theme_font_size('font_size')!=51 or label.get_theme_color('font_color')!=Color('ffd369'):
+ if label.get_theme_font_size('font_size')!=74 or label.get_theme_color('font_color')!=Color('ffd23f'):
   push_error('Critical damage must use the larger gold number');failures+=1
  game.view.tick(0.08)
  game.view.prepare()

@@ -222,6 +222,7 @@ func _initialize() -> void:
  test_families()
  test_unique_abilities()
  test_resonance()
+ test_announced_abilities()
  test_ai_saving()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
 
@@ -505,3 +506,31 @@ func test_ai_saving() -> void:
  check(not rules.ai_saving() and rules.ai_play().index==0,'Rival joga a lendária assim que pode pagar')
  rival.mana=5;rules.spawn(0,'dragon');rules.spawn(0,'dragon')
  check(not rules.ai_saving(),'Sob pressão, o rival não espera')
+
+# Abilities with their own animation and sound must be announced when they act.
+func announced(id: String) -> bool:
+ return rules.events.any(func(e):return e.kind=='ability' and e.id==id)
+
+func test_announced_abilities() -> void:
+ fresh();var necro=ready(0,'necro');necro.health=1;var foe=ready(1,'dragon')
+ rules.attack(0,necro.uid,{'side':1,'uid':foe.uid})
+ check(announced('necro') and rules.players[0].board.size()==2,'Legião de Ossos é anunciada ao invocar')
+ fresh();var serpent=ready(0,'serpent');foe=ready(1,'dragon')
+ rules.attack(0,serpent.uid,{'side':1,'uid':foe.uid})
+ check(announced('serpent') and rules.players[1].board.is_empty(),'Toxina Letal é anunciada ao envenenar')
+ fresh();serpent=ready(1,'serpent');foe=ready(0,'dragon')
+ rules.attack(0,foe.uid,{'side':1,'uid':serpent.uid})
+ check(announced('serpent'),'Toxina Letal também é anunciada na defesa')
+ fresh();var familiar=ready(0,'familiar')
+ rules.attack(0,familiar.uid,{'side':1,'hero':true})
+ check(not announced('familiar'),'Primeiro golpe do Familiar é comum')
+ rules.attack(0,familiar.uid,{'side':1,'hero':true})
+ check(announced('familiar'),'Ventos Gêmeos é anunciado no segundo golpe')
+ fresh();ready(0,'apprentice');rules.players[0].mana=9;rules.players[0].hand=['bolt','healing']
+ rules.play(0,0,{'side':1,'hero':true})
+ check(announced('apprentice') and rules.players[1].health==27,'Eco Rúnico é anunciado ao fortalecer o feitiço')
+ rules.play(0,0,{'side':0,'hero':true})
+ check(not announced('apprentice'),'Eco Rúnico não aparece em feitiço sem dano')
+ fresh();foe=ready(1,'wolf');rules.players[0].mana=9;rules.players[0].hand=['blizzard'];foe.health=1
+ rules.play(0,0)
+ check(not rules.events.any(func(e):return e.kind=='freeze'),'Criatura derrotada não é congelada')

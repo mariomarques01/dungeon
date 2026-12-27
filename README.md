@@ -1,8 +1,8 @@
-# Dungeon — Duelos da Taverna
+# Duelo das Lendas
 
 Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real contra a IA.
 
-[Jogar Duelos da Taverna](https://mariomarques01.github.io/dungeon/)
+[Jogar Duelo das Lendas](https://mariomarques01.github.io/dungeon/)
 
 ## Como jogar
 
@@ -10,7 +10,9 @@ Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode ata
 
 Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza o herói quando pode. Esses intervalos usam o relógio de combate.
 
-O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e a quantidade restante. Durante a partida, use **Emotes** para exibir uma das quatro reações e **Pausa** ou `Esc` para suspender o duelo. Volte pelo botão **Continuar** ou por `Esc`.
+O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e a quantidade restante. Durante a partida, use **Emotes** para exibir uma das quatro reações e **Pausa** ou `Esc` para suspender o duelo. Volte pelo botão **Continuar** ou por `Esc`; **Desistir do duelo** pede um segundo toque e conta como derrota.
+
+Uma carta solta enquanto outra ainda está no ar espera a vez com o selo **A seguir**, e um ataque contra um alvo ocupado sai assim que o golpe anterior acerta. A energia de uma carta em voo fica reservada. Segurar uma carta para ler congela regras e efeitos juntos. Cada mudança de estado aparece escrita sobre a criatura (`+2/+2`, `CONGELADA`, `ATORDOADA`, `SEM ESCUDO`).
 
 Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10. Sua mão inicial tem ao menos uma criatura de custo 1 ou 2. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
 
@@ -54,6 +56,8 @@ python3 scripts/art/make_fx_textures.py godot/tavern_assets/premium
 python3 scripts/art/make_sfx.py godot/tavern_assets/premium/sfx
 python3 scripts/art/make_card_sfx.py godot/tavern_assets/premium/cards
 ```
+
+A marca **Duelo das Lendas** sai de `scripts/art/make_brand.py`: ele recorta o emblema da pintura inicial (`web/pwa/logo.webp`, tela de carregamento), monta os ícones e apaga os rótulos pintados nos botões; o jogo escreve os rótulos na resolução da tela. Precisa da pintura original com rótulos (`git show ae55f5c:godot/tavern_assets/menu/home.jpg`).
 
 As telas de vitória e derrota usam as pinturas em `godot/tavern_assets/result`. `scripts/art/make_result_art.py` separa fundo e placas e apaga os números pintados; o jogo escreve troféus, moedas, XP e baú. As placas mantêm a proporção em qualquer tela, e só o fundo estica.
 

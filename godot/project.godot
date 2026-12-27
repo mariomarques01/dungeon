@@ -2,7 +2,7 @@
 config_version=5
 
 [application]
-config/name="Dungeon Cards"
+config/name="Duelo das Lendas"
 run/main_scene="res://scenes/tavern.tscn"
 
 [display]

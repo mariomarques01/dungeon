@@ -79,7 +79,9 @@ cache_script = """
     } catch (_) {}
     const response = await originalFetch(input, options);
     if (cache && response.ok) {
-      const write = cache.put(url, response.clone()).then(async () => {
+      // Read the whole copy first: a streamed write of the engine could stay open forever.
+      const copy = response.clone();
+      const write = copy.arrayBuffer().then(body => cache.put(url, new Response(body, {headers: {'Content-Type': copy.headers.get('Content-Type') || ''}}))).then(async () => {
         // Keep the current pack/runtime; remove stale versions after replacement.
         for (const key of await cache.keys())
           if (!urls.has(key.url)) await cache.delete(key);
@@ -94,13 +96,14 @@ cache_script = """
 """.replace("ASSET_NAMES", json.dumps([runtime + ".wasm", pack]))
 html = html.replace('<script src="', cache_script + '\n<script src="', 1)
 html = html.replace('</style>', '''
-#status { background: radial-gradient(ellipse at center, #38251c, #100c16 75%); }
+#status { background: radial-gradient(ellipse at center, #2b2350, #100c16 75%); }
 #status-splash { display: none; }
-#loading-title { color: #f2cf85; font: bold 28px Georgia, serif; text-align: center; }
+#loading-title { margin: 0 0 12px; color: #f2cf85; font: bold 28px Georgia, serif; text-align: center; }
+#loading-title img { display: block; width: min(78vw, 420px, 70vh); height: auto; }
 #loading-detail { color: #d2c3ac; font: 14px system-ui, sans-serif; text-align: center; max-width: 290px; line-height: 1.6; }
 #status-progress { position: static; width: 65%; max-width: 320px; margin-top: 24px; accent-color: #dba94c; }
 </style>''', 1)
-html = html.replace('<progress id="status-progress">', '<h1 id="loading-title">DUNGEON</h1><p id="loading-detail" role="status">Abrindo a masmorra…<br>A primeira abertura precisa baixar o jogo.</p><progress id="status-progress">')
+html = html.replace('<progress id="status-progress">', '<h1 id="loading-title"><img src="pwa/logo.webp" width="992" height="700" alt="Duelo das Lendas"></h1><p id="loading-detail" role="status">Convocando as lendas…<br>A primeira abertura precisa baixar o jogo.</p><progress id="status-progress">')
 html = html.replace('statusProgress.max = total;', '''statusProgress.max = total;
           const percent = Math.min(100, Math.floor(current / total * 100));
           const detail = document.getElementById('loading-detail');
@@ -115,10 +118,11 @@ icons = [
 for icon in icons:
     icon["type"] = "image/png"
 (root / "pwa").mkdir(exist_ok=True)
-for source in pwa_source.glob("*.png"):
+brand_files = sorted([*pwa_source.glob("*.png"), *pwa_source.glob("*.webp")])
+for source in brand_files:
     shutil.copyfile(source, root / "pwa" / source.name)
 manifest = {
-    "id": "./", "name": "Duelos da Taverna", "short_name": "Dungeon",
+    "id": "./", "name": "Duelo das Lendas", "short_name": "Duelo das Lendas",
     "start_url": "./", "scope": "./", "lang": "pt-BR",
     "display": "standalone", "orientation": "any",
     "background_color": "#17121b", "theme_color": "#17121b", "icons": icons,
@@ -148,7 +152,7 @@ if ('serviceWorker' in navigator) {
 </script></body>""")
 files = ["index.html", "manifest.webmanifest", pack] + [
     p.name for p in root.glob(runtime + ".*")
-] + ["pwa/" + p.name for p in sorted(pwa_source.glob("*.png"))]
+] + ["pwa/" + p.name for p in brand_files]
 # Include the export's loading image for offline fallback.
 files += [p.name for p in root.glob(old + ".png")]
 worker = (pwa_source / "service-worker.js").read_text()
@@ -159,6 +163,8 @@ version = hashlib.sha256((worker + html + pack + runtime + old).encode()).hexdig
 html = html.replace("</head>", """<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="pwa/apple-touch-icon.png">
 <meta name="theme-color" content="#17121b">
+<meta name="description" content="Jogo de cartas tático com duelos em tempo real.">
+<meta name="apple-mobile-web-app-title" content="Duelo das Lendas">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>:root{--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px)}</style>

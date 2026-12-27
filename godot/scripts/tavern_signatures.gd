@@ -538,7 +538,25 @@ func ability(id: String,at: Vector2,side: int) -> void:
    x.quad(Vfx.BLOOM,at,Vector2.ONE*300,0.95,'nature')
    x.emit(Vfx.CROSS,at,tint('heal'),9,{'speed':110,'gravity':Vector2(0,-240),'scale':0.42,'life':1.0,'radius':44.0})
   'knight':x.quad(Vfx.RAYS,at,Vector2.ONE*330,0.65,'gold')
-  'necro':x.emit(Vfx.SKULL,at,tint('dark',0),10,{'speed':210,'gravity':Vector2(0,-260),'scale':0.7,'life':1.2})
+  'necro':
+   # The grave opens and the bones climb out of it.
+   x.quad(Vfx.CIRCLE,at,Vector2.ONE*340,1.0,'dark',{'ground':true})
+   x.quad(Vfx.VORTEX,at,Vector2.ONE*300,0.75,'dark')
+   x.emit(Vfx.BONE,at+Vector2(0,40),Color('f1e7cf'),16,{'speed':430,'direction':Vector2.UP,'spread':50.0,'gravity':Vector2(0,900),'scale':0.45,'delay':0.12})
+   x.emit(Vfx.SKULL,at,tint('dark',0),10,{'speed':210,'gravity':Vector2(0,-260),'scale':0.7,'life':1.2})
+  'serpent':
+   # The venom rises from the fangs as a toxic cloud.
+   spirit(id,at,unit_size().y*1.6,0.80,'venom',{'grow':0.3})
+   x.quad(Vfx.RING,at,Vector2.ONE*300,0.50,'venom')
+   x.emit(Vfx.DROP,at,tint('venom'),14,{'speed':260,'gravity':Vector2(0,-200),'scale':0.42,'life':0.9})
+  'familiar':
+   # The second gust of the twin winds.
+   for i in [-1,1]:x.quad(TORNADO,at+Vector2(i*52,-20),Vector2(130,230),0.70,'arcane',{'delay':0.06*(i+1)})
+   x.emit(Vfx.STAR,at,tint('arcane'),12,{'speed':280,'gravity':Vector2(0,-60),'scale':0.42})
+  'apprentice':
+   # Runes light up around the apprentice and feed the spell.
+   x.quad(Vfx.CIRCLE,at,Vector2.ONE*300,0.85,'arcane')
+   x.emit(Vfx.RUNE,at,tint('arcane'),12,{'speed':220,'gravity':Vector2(0,-170),'scale':0.52,'life':1.0})
   'gryphon':x.quad(Vfx.DUST,foes-Vector2(0,170),Vector2(v.layout.w*0.9,210),0.85,'dark')
   'golem':pass # Stars and shock wave come with the stun.
   'dragon':
