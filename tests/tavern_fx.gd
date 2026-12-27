@@ -26,6 +26,8 @@ func run() -> void:
  game.reduced_motion=false
  check_summon_attack(game)
  check_elemental_drag(game)
+ check_stage(game)
+ await check_finale(game)
  var ids=game.cards.keys().filter(func(id):return game.cards[id].kind!='trap')
  for id in ids:
   print("FX CARD: ",id)
@@ -250,6 +252,84 @@ func check_haptic_routes() -> void:
   push_error('Haptics must distinguish summon, damage and victory without duplicate pulses');failures+=1
  game.queue_free()
 
+
+func expect(good: bool,message: String) -> void:
+ if good:return
+ push_error(message);failures+=1
+
+# The table and the room answer to the cards, and always recover.
+func check_stage(game) -> void:
+ var stage=game.view.stage
+ var signs=game.view.vfx.signs
+ for id in game.cards:
+  if game.cards[id].kind=='spell':expect(stage.SPELLS.has(id),'Spell without a scenery reaction: '+id)
+  if game.cards[id].kind!='trap':expect(stage.TONE_MARK.has(signs.sheet(id).tone),'Card tone leaves no trace: '+id)
+ game.start_match()
+ game.view.prepare()
+ var middle=game.view.room.middle
+ stage.frame_load=0.0
+ var at: Vector2=game.view.layout.board_zone.get_center()
+ for i in range(30):stage.mark(stage.SCORCH,at+Vector2(i*70,0),90,'fire')
+ expect(stage.marks.size()==stage.MAX_MARKS,'Table marks exceeded their budget')
+ game.view.tick(0.01)
+ game.view.stop_motion()
+ expect(stage.marks.is_empty() and stage.free_marks.size()==stage.MAX_MARKS,'Cleared marks must return to the pool')
+ stage.mark(stage.FROST,at,120,'ice')
+ stage.mark(stage.SCORCH,at,120,'fire')
+ expect(stage.marks[0].seconds-stage.marks[0].age<=0.5,'Fire must melt the ice below it')
+ stage.cast({'kind':'card','id':'vortex','destination':at})
+ stage.impact({'kind':'card','id':'meteor','destination':at})
+ game.view.tick(0.3)
+ expect(stage.air.visible and middle.material.get_shader_parameter('whirl').z>0,'The vortex must darken the room and bend the table')
+ expect(middle.material.get_shader_parameter('wave_a').w>0,'The meteor must ripple the table')
+ for i in range(60):game.view.tick(0.2)
+ expect(stage.marks.is_empty() and not stage.air.visible and middle.material.get_shader_parameter('whirl').z==0,'The scenery must recover after the effects')
+ var torch: Vector2=game.view.room.torch_position(0)
+ expect(stage.poke(torch) and stage.torch_doused[0],'A touch must put the torch out')
+ for i in range(5):game.view.tick(0.2)
+ expect(stage.poke(torch) and not stage.torch_doused[0],'A second touch must light the torch again')
+ expect(stage.strained(),'Slow frames must be noticed')
+ for i in range(8):stage.mark(stage.SCORCH,at+Vector2(i*70,0),90,'fire')
+ stage.cast({'kind':'card','id':'vortex','destination':at})
+ expect(stage.marks.size()<=stage.LIGHT_MARKS and not stage.air.visible,'Slow devices must get a lighter scenery')
+ game.view.stop_motion()
+ expect(stage.strained(),'A slow device stays slow after the effects are cleared')
+ for i in range(400):game.view.tick(1.0/60)
+ expect(not stage.strained(),'Recovered frames must be noticed')
+ stage.cast({'kind':'card','id':'vortex','destination':at})
+ stage.mark(stage.SCORCH,at,120,'fire')
+ expect(stage.air.visible,'The full scenery must return')
+ game.reduced_motion=true
+ game.view.tick(0.1)
+ stage.cast({'kind':'card','id':'meteor','destination':at})
+ expect(stage.marks.is_empty() and not stage.air.visible and middle.material.get_shader_parameter('whirl').z==0 and not stage.poke(at),'Reduced motion must keep the scenery still')
+ game.reduced_motion=false
+ # The preview announces a kill only when the target really falls.
+ var rival=game.rules.spawn(1,'wolf')
+ rival.health=3
+ var target={'side':1,'uid':rival.uid}
+ expect(game.view.lethal_preview('−3',target) and game.view.lethal_preview('−3 ▲',target) and not game.view.lethal_preview('−2',target) and not game.view.lethal_preview('ESCUDO',target),'Lethal preview is wrong for creatures')
+ game.rules.players[1].health=2
+ var hero={'side':1,'hero':true}
+ expect(game.view.lethal_preview('−3 ARM · −2 PV',hero) and not game.view.lethal_preview('−3 ARM · −1 PV',hero) and not game.view.lethal_preview('−3 ARM',hero),'Lethal preview is wrong for heroes')
+
+func check_finale(game) -> void:
+ game.start_match()
+ await process_frame
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ expect(game.panel=='result' and game.view.falling(),'The hero must fall before the result')
+ game.view.tick(game.view.FALL_SECONDS+0.1)
+ expect(not game.view.falling(),'The result must follow the fall')
+ game.start_match()
+ game.reduced_motion=true
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ expect(not game.view.falling(),'Reduced motion must show the result at once')
+ game.reduced_motion=false
+ game.start_match()
 
 func check_elemental_drag(game) -> void:
  game.start_match()

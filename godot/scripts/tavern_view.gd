@@ -69,6 +69,9 @@ var previous_mana=0
 var frame_delta=0.016
 var slide_delta=0.0
 var result_time=0.0
+# The last card of the rival stays on show long enough to be read.
+const REVEAL_SECONDS=2.3
+var reveal={}
 var freeze_left=0.0
 var first_blood=false
 var banners: Array[String]=[]
@@ -146,6 +149,8 @@ func stop_motion() -> void:
    node.hide()
  freeze_left=0
  if vfx:vfx.clear()
+ if stage:stage.clear()
+ reveal.clear()
  deal_started.clear()
 
 func set_match_paused(paused: bool) -> void:
@@ -191,6 +196,7 @@ var text_layouts={}
 var room: ArenaRoom
 var arena_layer: Node2D
 var base_layer: Node2D
+var stage
 var arena_size=Vector2.ZERO
 var arena_screen=''
 const SLOT_COLUMNS=[60,126,192,258,324]
@@ -515,6 +521,8 @@ func _init(owner) -> void:
  arena_layer.owner_view=weakref(self)
  arena_layer.terrain=true
  game.art_layer.add_child(arena_layer)
+ stage=load("res://scripts/tavern_stage.gd").new(self)
+ game.art_layer.add_child(stage)
  base_layer=BaseLayer.new()
  base_layer.owner_view=weakref(self)
  game.art_layer.add_child(base_layer)
@@ -603,9 +611,18 @@ func tick(delta: float) -> void:
   var torch=torches[i]
   torch.position=room.torch_position(i)
   torch.color=ArenaRoom.THEMES[game.arena_theme].torch
-  torch.visible=lit
-  torch.emitting=lit
+  var flame: float=stage.torch_power[i]
+  if flame>1.05:torch.color=torch.color.lightened(0.25)
+  torch.color.a=clampf(flame,0,1)
+  torch.scale=Vector2.ONE*clampf(flame,0.4,2.3)
+  torch.visible=lit and flame>0.06
+  torch.emitting=torch.visible
  vfx.tick(delta*game.speed)
+ stage.tick(delta*game.speed)
+ room.torch_power=stage.torch_power
+ if not reveal.is_empty():
+  reveal.age+=delta
+  if reveal.age>=REVEAL_SECONDS:reveal.clear()
  if not banners.is_empty():
   banner_left-=delta
   if banner_left<=0:
@@ -1047,6 +1064,7 @@ func target_center(target: Dictionary) -> Vector2:
 
 func begin(action: Dictionary) -> void:
  vfx.cast(action)
+ stage.cast(action)
  if not game.reduced_motion and action.get('card_kind','')=='spell':
   room.illuminate(action.get('element','wind'))
  effect_history.append({'phase':'cast','id':action.get('id','power'),'kind':action.kind,'element':action.get('element','wind')})
@@ -1056,6 +1074,9 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  if not game.reduced_motion and action.get('kind','')=='card':
   river_until=clock+0.55
   river_x=clampf(action.destination.x/layout.w,0.1,0.9) if action.has('destination') else 0.5
+ stage.impact(action)
+ # From the contact on: until then the flying card itself shows what it is.
+ if action.get('side',0)==1 and action.get('kind','')=='card':reveal={'id':action.id,'age':0.0}
  var action_element: String=action.get('element','wind')
  var action_style: String=action.get('fx',action_element)
  var elemental=events.filter(func(event):return event.kind in ['damage','freeze','armor','heal','destroy'])
@@ -1262,6 +1283,11 @@ func paint_terrain(c: CanvasItem) -> void:
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(1.0,0.82,0.52,0.20),int(card_radius(slot))-4,1),slot.grow(-9))
    card_icon('mana',slot.get_center(),slot.size.x*0.13,Color(rim,0.20))
 
+# The hero falls on the table first; the result painting comes afterwards.
+const FALL_SECONDS=1.7
+func falling() -> bool:
+ return game.panel=='result' and result_time<0 and not game.reduced_motion
+
 func hero_hit_age(side: int) -> float:
  return clampf(clock+HIT_RECOIL_SECONDS-hit_until[side],0,HIT_RECOIL_SECONDS)
 
@@ -1309,6 +1335,7 @@ func paint_base(c: CanvasItem) -> void:
     if hit>0:
      soft_portrait(hero_hit_rect(hero,age),hero_source(hero.rect),room.room_light*Color(1,1-hit*0.55,1-hit*0.55))
      if age<HIT_FLASH_SECONDS:soft_portrait(hero_hit_rect(hero,age),Rect2(),Color(1,0.94,0.86,0.80))
+    if falling() and game.rules.players[hero.side].health<=0:soft_portrait(hero.rect.grow(4),Rect2(),Color(0.05,0.01,0.06,0.90*smoothstep(-FALL_SECONDS+0.15,-FALL_SECONDS+0.75,result_time)))
    if river_until>clock:
     var t=1-(river_until-clock)/0.55
     canvas.draw_set_transform_matrix(Transform2D(0,Vector2(1,0.12),0,Vector2(layout.w*river_x,layout.h*0.452)))
@@ -1352,7 +1379,7 @@ func paint_overlay(c: CanvasItem) -> void:
   var strip=Rect2(layout.w/2-190,layout.h*0.443,380,42)
   canvas.draw_style_box(style(Color('33262b'),GOLD,8,2),strip)
   text(banners[0],strip,23,GOLD,true,true)
- if not game.panel.is_empty(): paint_panel()
+ if not game.panel.is_empty() and not falling(): paint_panel()
  if game.panel!='pause' and game.toast_time>0 and not (game.screen=='battle' and game.tutorial_visible and game.selected_card<0):
   var toast_y=layout.h*0.409 if game.screen=='battle' else layout.h*0.19
   var width=minf(layout.w-70,650)
@@ -1651,7 +1678,27 @@ func drag_preview() -> Dictionary:
  var label=game.rules.health_preview(0,drag,target)
  if label.is_empty():return {}
  var marker=label.right(1) if label.ends_with(' ▲') or label.ends_with(' ▼') else ''
- return {'text':label,'target':target,'marker':marker}
+ return {'text':label,'target':target,'marker':marker,'lethal':lethal_preview(label,target)}
+
+# Whether the announced loss ends the target.
+func lethal_preview(label: String,target: Dictionary) -> bool:
+ if label.begins_with('+') or label.begins_with('ESCUDO') or label.ends_with('ARM'):return false
+ var victim=game.rules.players[target.side] if target.get('hero',false) else game.rules.find_unit(target.side,target.uid)
+ var loss=label.get_slice('−',label.count('−')).to_int()
+ return victim!=null and loss>0 and loss>=int(victim.health)
+
+func paint_skull(at: Vector2,size: float) -> void:
+ var beat=1.0 if game.reduced_motion else 1.0+0.07*sin(clock*9)
+ size*=beat
+ canvas.draw_circle(at,size*0.66,Color(0.10,0.02,0.05,0.90),true,-1,true)
+ canvas.draw_arc(at,size*0.66,0,TAU,40,Color('ff5a3c'),maxf(2,size*0.07),true)
+ var bone=Color('fff3dc')
+ var ink=Color('2a0a10')
+ canvas.draw_circle(at-Vector2(0,size*0.10),size*0.36,bone,true,-1,true)
+ canvas.draw_rect(Rect2(at+Vector2(-size*0.20,size*0.12),Vector2(size*0.40,size*0.27)),bone)
+ for way in [-1,1]:canvas.draw_circle(at+Vector2(way*size*0.15,-size*0.06),size*0.105,ink,true,-1,true)
+ canvas.draw_colored_polygon(PackedVector2Array([at+Vector2(0,size*0.03),at+Vector2(size*0.05,size*0.13),at+Vector2(-size*0.05,size*0.13)]),ink)
+ for i in range(3):canvas.draw_line(at+Vector2((i-1)*size*0.10,size*0.24),at+Vector2((i-1)*size*0.10,size*0.39),ink,maxf(1.5,size*0.035))
 
 func paint_drag_result(preview: Dictionary) -> void:
  var at=target_center(preview.target)
@@ -1668,6 +1715,9 @@ func paint_drag_result(preview: Dictionary) -> void:
   card_text(marker,badge_rect,int(size*0.64),color)
   at=rect.position+rect.size*Vector2(0.5,0.90)
   value=value.left(-2)
+ if preview.get('lethal',false):
+  var skull=clampf(layout.slot_sizes[1].x*0.62,46,84)
+  paint_skull(at-Vector2(0,40+skull*0.70),skull)
  var label_rect=Rect2(at-Vector2(83,40),Vector2(166,35))
  canvas.draw_style_box(style(Color('292332'),GOLD,8,2),label_rect)
  text(value,label_rect,23,Color('a7f4bf') if value.begins_with('+') else Color('ffb69c'),true,true)
@@ -1735,6 +1785,21 @@ func hero_stat(at: Vector2,value: int,armor: bool) -> void:
  text(str(value),Rect2(-22,-16,44,32),23,Color.WHITE,true,true)
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+func reveal_rect() -> Rect2:
+ var height=layout.h*(0.150 if game.portrait else 0.245)
+ return Rect2(Vector2(layout.w*0.014,layout.h*0.095),Vector2(height*CARD_RATIO,height))
+
+func paint_reveal() -> void:
+ if reveal.is_empty() or game.drag.size()>0:return
+ var alpha=1.0
+ var rect=reveal_rect()
+ if not game.reduced_motion:
+  var enter=1.0-pow(1.0-clampf(reveal.age/0.22,0,1),3)
+  rect.position.x-=(1.0-enter)*rect.size.x*1.2
+  rect.position.x-=pow(clampf((reveal.age-REVEAL_SECONDS+0.25)/0.25,0,1),2)*rect.size.x*1.3
+ canvas.draw_style_box(style(Color(0.10,0.03,0.05,0.85),Color('ff7a55'),int(card_radius(rect))+4,3),rect.grow(5))
+ paint_card(reveal.id,rect)
+
 func paint_battle() -> void:
  var state=game.rules
  var plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
@@ -1769,6 +1834,7 @@ func paint_battle() -> void:
    radial_cooldown(rect.position+rect.size*Vector2(0.5,0.47),rect.size.x*0.17,unit.delay)
   fx.status(unit,rect,info.ice_growth)
   if 'windfury' in unit.keywords and unit.attacks==2:outlined('×2',Rect2(rect.position+Vector2(rect.size.x*0.25,rect.size.y*0.02),Vector2(rect.size.x*0.5,24)),21,Color('9ffcf0'))
+ paint_reveal()
  var opening=observed_match!=game.match_serial
  if opening:
   observed_match=game.match_serial

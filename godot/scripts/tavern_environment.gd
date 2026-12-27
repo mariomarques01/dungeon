@@ -27,6 +27,7 @@ var offset=Vector2.ZERO
 var room_light=Color.WHITE
 var spell_light=Color.WHITE
 var spell_left=0.0
+var torch_power=[1.0,1.0]
 
 func _ready() -> void:
  back=layer("Fundo")
@@ -35,8 +36,37 @@ func _ready() -> void:
  front=layer("Frente")
  middle.texture=preload("res://tavern_assets/royal/arena.webp")
  middle.material=material("""
+ // Two shock waves (place, age, strength) and one whirlpool (place, turn) bend the painted table.
+ uniform vec4 wave_a=vec4(0.0);
+ uniform vec4 wave_b=vec4(0.0);
+ uniform vec4 whirl=vec4(0.0);
+ uniform float aspect=1.0;
+ vec3 ripple(vec4 w,vec2 uv) {
+  vec2 q=(uv-w.xy)*vec2(1.0,aspect);
+  float dist=length(q)+0.0001;
+  float front=(dist-w.z*0.95)/0.075;
+  float ring=exp(-front*front)*exp(-w.z*2.6)*w.w;
+  return vec3(-q/dist*ring*0.030/vec2(1.0,aspect),ring);
+ }
  void fragment() {
   vec2 p=UV;
+  vec2 bent=UV;
+  float glow=0.0;
+  float hole=0.0;
+  if (wave_a.w>0.0) { vec3 r=ripple(wave_a,UV);bent+=r.xy;glow+=r.z; }
+  if (wave_b.w>0.0) { vec3 r=ripple(wave_b,UV);bent+=r.xy;glow+=r.z; }
+  if (whirl.z>0.0) {
+   vec2 q=(UV-whirl.xy)*vec2(1.0,aspect);
+   float near=exp(-dot(q,q)*30.0)*whirl.z;
+   float turn=near*3.4;
+   q=mat2(vec2(cos(turn),sin(turn)),vec2(-sin(turn),cos(turn)))*q*(1.0+near*0.85);
+   bent=whirl.xy+q/vec2(1.0,aspect);
+   hole=exp(-dot(q,q)*60.0)*whirl.z;
+  }
+  if (glow!=0.0 || whirl.z>0.0) {
+   COLOR=texture(TEXTURE,clamp(bent,vec2(0.002),vec2(0.998)));
+   COLOR.rgb*=(1.0+glow*0.55)*(1.0-hole*0.88);
+  }
   float sides=1.0-smoothstep(0.035,0.11,min(p.x,1.0-p.x));
   float rim=max(sides,1.0-smoothstep(0.04,0.11,min(p.y,1.0-p.y)));
   float floor_mix=smoothstep(0.11,0.20,p.y)*(1.0-smoothstep(0.69,0.81,p.y));
@@ -151,6 +181,12 @@ func configure(area: Vector2,theme: int,is_portrait: bool,in_battle: bool) -> vo
   lights[i].texture_scale=clampf(area.x*0.29/128,1.8,4.0)
  apply_layers()
 
+func bend(waves: Array,whirl: Vector4) -> void:
+ middle.material.set_shader_parameter('wave_a',waves[0])
+ middle.material.set_shader_parameter('wave_b',waves[1])
+ middle.material.set_shader_parameter('whirl',whirl)
+ middle.material.set_shader_parameter('aspect',board_size.y/maxf(1.0,board_size.x))
+
 func torch_position(index: int) -> Vector2:
  return board_size*Vector2(0.285 if index==0 else 0.715,0.069)
 
@@ -189,7 +225,7 @@ func advance(delta: float,lean: Vector2,reduced: bool,clock: float) -> void:
   var lamp=lights[i]
   lamp.enabled=battle
   var flicker=1.0 if reduced else 1.0+0.13*sin(clock*8.0+i*2.1)+0.07*sin(clock*17.0+i)
-  lamp.energy=0.57*flicker*clampf((room_light.r+room_light.g+room_light.b)/3.0,0.45,1.45)
+  lamp.energy=0.57*flicker*(1.0 if reduced else torch_power[i])*clampf((room_light.r+room_light.g+room_light.b)/3.0,0.45,1.45)
  apply_layers()
 
 func apply_layers() -> void:

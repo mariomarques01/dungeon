@@ -464,7 +464,7 @@ func layout_board() -> void:
  # Shake and zoom move the whole canvas, so touches keep mapping to a still board.
  if is_inside_tree():
   var camera=Transform2D.IDENTITY
-  if screen=='battle' and panel.is_empty() and view:
+  if screen=='battle' and (panel.is_empty() or view and view.falling()) and view:
    var zoom: float=view.vfx.zoom()
    camera=Transform2D(0,Vector2(zoom,zoom),0,size*0.5*(1.0-zoom)+view.camera_offset()*factor)
   get_viewport().canvas_transform=camera
@@ -632,7 +632,7 @@ func _process(delta: float) -> void:
   var buttons=[]
   for item in view.buttons:buttons.append({'id':item.id,'rect':rect_json(item.rect),'enabled':item.enabled})
   var latest={} if active_actions.is_empty() else active_actions.back()
-  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id}
+  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id,'stage':{'marks':view.stage.marks.map(func(m):return m.kind),'air':view.stage.air.visible,'history':view.stage.history},'reveal':view.reveal.get('id','')}
   JavaScriptBridge.eval('window.__dungeonState='+JSON.stringify(snap))
 
 # Isolated benchmark. Uses the normal cast and death pipelines without the QA JSON snapshot.
@@ -824,6 +824,7 @@ func pointer_down() -> void:
    if not unit:return
    press={'kind':'unit','uid':unit.uid,'id':unit.id,'origin':view.target_center(target),'time':clock}
   elif unit:inspect_id=unit.id
+ elif target.is_empty():view.stage.poke(pointer)
 
 func pointer_move() -> void:
  hover_card=hand_at(pointer) if screen=='battle' and press.is_empty() else -1
@@ -1276,6 +1277,7 @@ func rival_action() -> void:
 
 func check_result() -> void:
  if not rules.done:return
+ var settled=rewarded
  if not rewarded:
   rewarded=true
   refresh_daily(local_mission_day())
@@ -1296,5 +1298,14 @@ func check_result() -> void:
    profile.trophies=maxi(0,int(profile.trophies)-10)
   trophy_change=int(profile.trophies)-trophies_before
   save_profile()
-  audio_engine.play('victory' if rules.outcome=='win' else 'defeat',0.0)
  panel='result';active_actions.clear();queued={};queued_attacks.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
+ if settled:return
+ var sound='victory' if rules.outcome=='win' else 'defeat'
+ if reduced_motion or rules.outcome=='draw':
+  audio_engine.play(sound,0.0)
+  return
+ view.result_time=-view.FALL_SECONDS
+ view.reveal.clear()
+ view.stage.finale(1 if rules.outcome=='win' else 0)
+ audio_engine.boom(4)
+ view.vfx.later(view.FALL_SECONDS,audio_engine.play.bind(sound,0.0))
