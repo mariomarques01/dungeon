@@ -30,6 +30,31 @@ config["fileSizes"] = {runtime + ".wasm": (root / (runtime + ".wasm")).stat().st
 html = html.replace(match[0], "const GODOT_CONFIG = " + json.dumps(config) + ";")
 html = html.replace('<html lang="en">', '<html lang="pt-BR">')
 html = html.replace('initial-scale=1.0"', 'initial-scale=1.0, viewport-fit=cover"')
+# Godot skips bus effects for web samples, so the page limits the final mix itself:
+# loud, overlapping hits stay clean instead of clipping.
+limiter_script = """
+<script>
+(() => {
+  if (!window.AudioNode || !window.DynamicsCompressorNode) return;
+  const connect = AudioNode.prototype.connect;
+  const limiters = new WeakMap();
+  AudioNode.prototype.connect = function (target, ...rest) {
+    if (!(target instanceof AudioDestinationNode)) return connect.call(this, target, ...rest);
+    let limiter = limiters.get(target);
+    if (!limiter) {
+      limiter = new DynamicsCompressorNode(target.context, {threshold: -7, knee: 5, ratio: 20, attack: 0.002, release: 0.12});
+      const trim = new GainNode(target.context, {gain: 0.80});
+      connect.call(limiter, trim);
+      connect.call(trim, target);
+      limiters.set(target, limiter);
+    }
+    connect.call(this, limiter, ...rest);
+    return target;
+  };
+})();
+</script>
+"""
+html = html.replace("<head>", "<head>" + limiter_script, 1)
 # Cache only immutable, content-addressed game downloads. Storage failures must
 # never prevent play (private browsing, quota limits, unsupported Cache API).
 cache_script = """

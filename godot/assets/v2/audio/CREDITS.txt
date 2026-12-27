@@ -34,3 +34,7 @@ once per sound family per action to avoid stacking area attacks.
 
 Layered impacts, casts, slams, resonance, victory and defeat (tavern_assets/premium/sfx):
 original sounds synthesized by scripts/art/make_sfx.py in this repository.
+
+Per-card sounds (tavern_assets/premium/cards): made by scripts/art/make_card_sfx.py from the
+recordings credited above (leohpaz CC BY 4.0, rubberduck and artisticdude CC0), pitched, layered
+and mastered together with original synthesis.
