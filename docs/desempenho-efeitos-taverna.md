@@ -51,3 +51,14 @@ Godot 4.4.1 headless, com importação dos recursos antes dos testes e validaç�
 | `tests/tavern_fx.gd` | 50 sequências de carta, 0 falhas |
 | `tests/tavern_rules.gd` | 113 verificações, 0 falhas |
 | `tests/tavern_actions.gd` | 0 falhas |
+
+### Motor de efeitos por shader
+
+Mesmo teste (`tests/tavern_performance.cjs`), Chromium headless com renderização por software e CPU limitada em 4×, uma amostra por versão.
+
+| Cenário | Antes | Depois |
+| --- | ---: | ---: |
+| Início do duelo, FPS médio | 9,5 | 9,6 |
+| Campo cheio com duas magias em área, FPS médio | 5,9 | 8,0 |
+
+Os números servem só para comparar as versões entre si. O FPS em um celular físico continua sem medição.

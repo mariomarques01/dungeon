@@ -1,6 +1,13 @@
 extends RefCounted
 # Recorded, element-specific sound events and a licensed orchestral dungeon score.
 const ROUTES = {"sword":"steel","blade":"steel","fire":"fire","shield":"shield","ice":"ice","lightning":"lightning","storm":"storm","earth":"earth","water":"water","heal":"heal","spark":"shield","steel":"steel","arcane":"arcane","nature":"nature","dark":"shadow","bite":"beast"}
+# Synthesized layers: an elemental body plus an explosion sized by the damage.
+const PREMIUM=['boom_1','boom_2','boom_3','boom_4','hit_fire','hit_ice','hit_lightning','hit_arcane','hit_shadow','hit_nature','hit_earth','hit_steel','hit_bite','cast_fire','cast_ice','cast_lightning','cast_arcane','cast_shadow','cast_nature','cast_earth','cast_steel','bless','armor_up','slam_light','slam_heavy','legendary','resonance','energy_full','victory','defeat']
+const FAMILIES={'fire':'fire','ice':'ice','water':'ice','lightning':'lightning','storm':'lightning','wind':'lightning','arcane':'arcane','dark':'shadow','nature':'nature','heal':'nature','earth':'earth','steel':'steel','shield':'steel','bite':'bite'}
+const BODY_GAIN=[-11.0,-8.0,-5.0,-3.0]
+const BOOM_GAIN=[-15.0,-10.0,-6.0,-2.5]
+const BODY_PITCH=[1.18,1.05,0.96,0.86]
+const MAX_VOICES=16
 var game
 var streams: Dictionary = {}
 var music: AudioStreamPlayer
@@ -20,6 +27,7 @@ func _init(owner) -> void:
   AudioServer.add_bus_effect(0,limiter)
  for kind in ["steel","fire","ice","lightning","water","earth","storm","charge","shield","heal","hurt","armor","freeze","ui","card_soft","beast","shadow","arcane","nature","summon_stone","death_soft","steel_light","steel_heavy","wood_hit","stone_hit","bite_hit","ward_break"]:
   streams[kind]=load("res://assets/v2/audio/"+kind+".ogg")
+ for kind in PREMIUM:streams[kind]=load("res://tavern_assets/premium/sfx/"+kind+".ogg")
  music=AudioStreamPlayer.new()
  music.stream=load("res://assets/v2/audio/dungeon-score.ogg")
  music.stream.loop=true
@@ -64,7 +72,7 @@ func play(kind: String, volume = -3.0, pitch = 1.0,context: Dictionary={}) -> vo
   game.add_child(added)
   voices.append(added)
  var voice=voices[next_voice]
- next_voice=(next_voice+1)%10
+ next_voice=(next_voice+1)%MAX_VOICES
  voice.stop()
  voice.stream=streams[kind]
  voice.volume_db=volume
@@ -74,19 +82,21 @@ func play(kind: String, volume = -3.0, pitch = 1.0,context: Dictionary={}) -> vo
  if history.size()>64: history.pop_front()
  if kind!="ui": duck=0.75
 
-func charge(art: String) -> void:
+func charge(style: String) -> void:
  play("card_soft",-10.0)
+ play('cast_'+FAMILIES.get(style,'arcane'),-11.0,randf_range(0.96,1.05))
 
-func summon_card(id: String,element: String) -> void:
- var kind='beast' if id in ['wolf','panther','gryphon','dragon','demon','token_wolf'] else 'summon_stone' if element=='earth' else clip_for(element)
- play(kind,-13.0,0.85 if id in ['golem','dragon','demon'] else 1.0)
+func hit(style: String,tier: int,context: Dictionary={}) -> void:
+ var level=clampi(tier,1,4)-1
+ play('hit_'+FAMILIES.get(style,'steel'),BODY_GAIN[level],BODY_PITCH[level]*randf_range(0.96,1.04),context)
+ play('boom_'+str(level+1),BOOM_GAIN[level],randf_range(0.95,1.05))
+ # The score steps back for longer after a bigger hit.
+ duck=0.5+0.35*level
 
-func impact(art: String, damage: int, blocked: int, target_enemy: bool) -> void:
- var kind=clip_for(art)
- play(kind,-2.0)
- if art=="storm": play("lightning",-6.0)
- if blocked>0: play("shield",-5.0)
- if damage>0: play("hurt" if target_enemy else "armor",-13.0)
+func land(card: Dictionary) -> void:
+ var heavy=int(card.cost)>=5
+ play('slam_heavy' if heavy else 'slam_light',-4.0 if heavy else -8.0,randf_range(0.94,1.05))
+ if card.id in ['wolf','panther','gryphon','dragon','demon','wyrm','token_wolf']:play('beast',-10.0,0.72 if heavy else 1.0)
 
 func action_clip(id: String,element: String) -> String:
  if id in ['wolf','panther','serpent','gryphon','token_wolf']:return 'bite_hit'

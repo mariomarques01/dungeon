@@ -220,6 +220,8 @@ func _initialize() -> void:
  check(rules.valid_deck(rules.migrate_deck(['wolf','trap_spikes'])),'Migração completa baralho antigo com armadilhas')
  check(not rules.valid_deck(legacy),'Baralho ativo rejeita armadilhas')
  test_families()
+ test_unique_abilities()
+ test_resonance()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
 
 func test_realtime_cycle_matches() -> void:
@@ -436,3 +438,56 @@ func test_families() -> void:
  var drake=ready(0,'drake')
  var wyrm=ready(0,'wyrm')
  check(rules.family_bonus(0,drake)==1 and rules.family_bonus(0,wyrm)==1,'Criaturas diferentes da família Dragões compartilham o bônus')
+
+func test_unique_abilities() -> void:
+ var named=cards.values().filter(func(c):return rules.collectible(c.id))
+ var names={}
+ for card in named:names[card.get('ability','')]=true
+ check(names.size()==38 and not names.has('') and named.all(func(c):return not c.short.is_empty()),'Cada carta tem uma habilidade com nome próprio e texto curto')
+ fresh();var a=ready(0,'panther');var b=ready(1,'treant');b.shield=false
+ rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ check(a.health==2 and b.health==3,'Pantera ataca sem sofrer contra-ataque')
+ fresh();a=ready(0,'wolf');b=ready(1,'token_skeleton');b.attack=0
+ rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ check(a.attack==4 and a.max_health==3,'Lobo cresce ao abater')
+ fresh();a=ready(0,'stoneguard');rules.damage({'side':0,'uid':a.uid},1,'fire')
+ check(rules.players[0].armor==2 and not a.shield,'Casca de Musgo concede armadura ao quebrar')
+ fresh();a=ready(0,'beetle');rules.damage({'side':0,'uid':a.uid},1,'fire')
+ check(a.attack==5,'Carapaça Viva aumenta o ataque ao quebrar')
+ fresh();a=ready(0,'golem');b=ready(1,'treant')
+ rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ check(b.attacks==0 and b.delay==Rules.REUSE_SECONDS,'Punho Sísmico atordoa o alvo')
+ fresh();a=ready(0,'gryphon');b=ready(1,'wyrm');var other=ready(1,'dragon')
+ rules.attack(0,a.uid,{'side':1,'uid':b.uid})
+ check(other.health==7,'Rasante Trovejante atinge as outras criaturas')
+ fresh();a=ready(0,'treant');a.health=3;rules.attack(0,a.uid,{'side':1,'hero':true})
+ check(a.health==5,'Raízes Profundas curam depois do ataque')
+ fresh();a=ready(0,'phoenix');a.health=0;rules.resolve_deaths()
+ check(rules.players[0].board.size()==1 and rules.players[0].board[0].health==2,'Fênix renasce com 2 de vida')
+ rules.players[0].board[0].health=0;rules.resolve_deaths()
+ check(rules.players[0].board.is_empty(),'Fênix renasce uma única vez')
+ fresh();b=ready(1,'treant');b.shield=false;a=ready(0,'ember_spark');a.health=0;rules.resolve_deaths()
+ check(rules.players[1].health+b.health<37,'Estopim fere um inimigo ao morrer')
+ fresh();rules.players[0].mana=10;rules.players[0].hand=['knight','dragon'];a=ready(0,'wolf');rules.play(0,0)
+ check(a.shield,'Voto Solar protege um aliado')
+ rules.players[0].mana=10;rules.play(0,0)
+ check(rules.players[1].health==28,'Sopro Ancestral atinge o herói')
+ fresh();rules.players[0].mana=5;rules.players[0].hand=['bolt'];ready(0,'archmage');rules.play(0,0,{'side':1,'hero':true})
+ check(rules.players[0].mana==5,'Convergência devolve energia')
+
+func test_resonance() -> void:
+ rules.start(Rules.DEFAULT_DECK,[],42,true)
+ var player=rules.players[0]
+ player.hand=['barrier','stoneguard','wisdom','fireball'];player.mana=10
+ rules.play(0,0)
+ check(player.chain=='earth' and player.armor==6,'Primeira carta prepara o combo')
+ rules.advance_cooldowns(1);rules.play(0,1)
+ check(player.chain.is_empty() and player.armor==9,'Segunda carta do elemento libera o combo')
+ player.mana=10;rules.advance_cooldowns(1);rules.play(0,2)
+ check(player.mana==8 and rules.card_cost(0,'fireball')==2,'Clarividência reduz o custo das próximas cartas')
+ rules.advance_cooldowns(1);rules.play(0,3,{'side':1,'hero':true})
+ check(player.mana==6 and player.discount==1 and player.chain=='fire','Desconto é cobrado e consumido por carta')
+ player.discount=0;player.mana=10;player.hand[0]='roots'
+ var foe=rules.spawn(1,'dragon')
+ rules.advance_cooldowns(1);rules.play(0,0,{'side':1,'uid':foe.uid})
+ check(foe.attack==6 and foe.attacks==0,'Raízes Vivas enfraquecem e atordoam no duelo ao vivo')

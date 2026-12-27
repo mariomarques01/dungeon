@@ -17,6 +17,10 @@ var ai_level=DEFAULT_AI_LEVEL
 var realtime=false
 const MAX_HAND=5
 const DECK_SIZE=30
+# Two consecutive cards of one element resonate and release a bonus. Realtime only.
+const RESONANCE_NAMES={'fire':'2 de dano ao herói','water':'criatura congelada','earth':'+3 de armadura','wind':'+1 de energia','nature':'+3 de vida'}
+const INSIGHT_CARDS=2
+const INSIGHT_DISCOUNT=2
 const DEFAULT_DECK=['ember_spark','ember_spark','stoneguard','stoneguard','wolf','wolf','apprentice','apprentice','drake','drake','familiar','familiar','dryad','dryad','panther','panther','beetle','beetle','serpent','serpent','fireball','fireball','frost','frost','healing','healing','wisdom','wisdom','treant','dragon']
 const RIVAL_POWER_CARD='token_pebble'
 const RETIRED_CARDS={'scout':'ember_spark','shieldbearer':'familiar','orc':'serpent','skeleton':'ember_spark'}
@@ -114,7 +118,7 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   for i in range(pile.size()-1,0,-1):
    var j=random.randi_range(0,i)
    var swap=pile[i]; pile[i]=pile[j]; pile[j]=swap
-  players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0})
+  players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0,'chain':'','discount':0})
   for i in range(3): draw(side)
   # An opening one-cost creature keeps the first match interactive for both sides.
   var opening: Array=players[side].hand
@@ -260,13 +264,54 @@ func spellpower(side: int) -> int:
  for unit in players[side].board: total+=int(cards[unit.id].get('spellpower',0))
  return total
 
+func card_cost(side: int,id: String) -> int:
+ var cut=INSIGHT_DISCOUNT if players[side].get('discount',0)>0 else 0
+ return maxi(0,int(cards[id].cost)-cut)
+
+func announce(side: int,unit: Dictionary) -> void:
+ events.append({'kind':'ability','side':side,'uid':unit.uid,'id':unit.id})
+
+func stun_unit(side: int,uid: int) -> void:
+ var unit=find_unit(side,uid)
+ if not unit or unit.health<=0:return
+ unit.delay=maxf(unit.delay,REUSE_SECONDS)
+ unit.attacks=0
+ events.append({'kind':'stun','target':{'side':side,'uid':uid}})
+
+func grant_shield(side: int,unit: Dictionary) -> void:
+ unit.shield=true
+ events.append({'kind':'shield_gain','target':{'side':side,'uid':unit.uid}})
+
+# The second consecutive card of an element consumes the chain.
+func resonate(side: int,element: String) -> void:
+ if not realtime or done:return
+ var player=players[side]
+ var source=canonical_element(element)
+ if player.chain!=source:
+  player.chain=source
+  return
+ player.chain=''
+ events.append({'kind':'resonance','side':side,'element':source})
+ match source:
+  'fire':damage({'side':1-side,'hero':true},2,'fire')
+  'earth':
+   player.armor+=3
+   events.append({'kind':'armor','side':side,'amount':3})
+  'nature':heal({'side':side,'hero':true},3)
+  'wind':
+   player.mana=mini(10,int(player.mana)+1)
+   events.append({'kind':'mana','side':side,'amount':1})
+  'water':
+   var board: Array=players[1-side].board.filter(func(u):return u.health>0)
+   if not board.is_empty():freeze_unit(1-side,int(board[random.randi_range(0,board.size()-1)].uid))
+
 func can_play(side: int,index: int,target: Dictionary={}) -> Dictionary:
  if done or (not realtime and side!=active): return failure('Aguarde seu turno.')
  var p=players[side]
  if index<0 or index>=p.hand.size(): return failure('Carta indisponível.')
  if realtime and p.play_delay>0:return failure('Aguarde para jogar outra carta.')
  var c=cards[p.hand[index]]
- if int(c.cost)>int(p.mana): return failure('Energia insuficiente.')
+ if card_cost(side,p.hand[index])>int(p.mana): return failure('Energia insuficiente.')
  if c.kind=='trap':return failure('Carta fora do jogo.')
  if c.kind=='minion':
   if p.board.size()>=MAX_BOARD: return failure('Seu campo já tem 5 criaturas.')
@@ -299,14 +344,22 @@ func play(side: int,index: int,target: Dictionary={},position = -1) -> Dictionar
  var p=players[side]
  var id=p.hand[index]
  var c=cards[id]
- p.mana-=int(c.cost); consume_slot(p,index)
+ p.mana-=card_cost(side,id); consume_slot(p,index)
+ p.discount=maxi(0,int(p.discount)-1)
  events.append({'kind':'card','side':side,'id':id})
  if c.kind=='minion':
   spawn(side,id,position)
+  if c.has('battlecry'):announce(side,players[side].board.filter(func(u):return u.uid==next_uid-1)[0])
   battlecry(side,c.get('battlecry',''))
  else:
   cast(side,c,target)
+  for unit in players[side].board:
+   if cards[unit.id].get('on_spell','')=='mana' and unit.health>0 and p.mana<10:
+    p.mana+=1
+    announce(side,unit)
+    events.append({'kind':'mana','side':side,'amount':1})
  resolve_deaths()
+ resonate(side,c.element)
  return success()
 
 func battlecry(side: int,ability: String) -> void:
@@ -315,6 +368,12 @@ func battlecry(side: int,ability: String) -> void:
    var targets=enemy_targets(side)
    if not targets.is_empty(): damage(targets[random.randi_range(0,targets.size()-1)],1,'fire')
   'heal': heal({'side':side,'hero':true},3)
+  'bless':
+   var allies: Array=players[side].board.filter(func(u):return not u.shield and u.health>0)
+   allies.sort_custom(func(a,b):return a.attack>b.attack)
+   if not allies.is_empty():grant_shield(side,allies[0])
+  'dragonfire':
+   for target in enemy_targets(side):damage(target,2,'fire')
   'blast','inferno':
    for unit in players[1-side].board.duplicate(): damage({'side':1-side,'uid':unit.uid},3 if ability=='inferno' else 2,'fire')
   'freeze':
@@ -343,11 +402,17 @@ func cast(side: int,c: Dictionary,target: Dictionary) -> void:
     if targets.is_empty(): break
     card_damage(targets[random.randi_range(0,targets.size()-1)],1,c)
     resolve_deaths()
-  'draw': draw(side,amount)
+  'draw':
+   # The realtime hand is always full, so insight makes the next cards cheaper.
+   if realtime:
+    players[side].discount=INSIGHT_CARDS
+    events.append({'kind':'insight','side':side,'amount':INSIGHT_CARDS})
+   else:draw(side,amount)
   'weaken':
    var unit=find_unit(int(target.side),int(target.uid))
    if unit: unit.attack=maxi(0,int(unit.attack)-amount); events.append({'kind':'debuff','target':target,'amount':amount})
-   draw(side)
+   if realtime:stun_unit(int(target.side),int(target.uid))
+   else:draw(side)
   'buff','buff_attack':
    var unit=find_unit(int(target.side),int(target.uid))
    if unit:
@@ -460,7 +525,17 @@ func damage(target: Dictionary,amount: int,element='earth',poison=false,fx='') -
  else:
   var unit=find_unit(side,int(target.uid))
   if unit.shield and amount>0:
-   unit.shield=false; events.append({'kind':'shield_break','target':target.duplicate()}); return 0
+   unit.shield=false; events.append({'kind':'shield_break','target':target.duplicate()})
+   match cards[unit.id].get('on_break',''):
+    'armor':
+     players[side].armor+=2
+     announce(side,unit)
+     events.append({'kind':'armor','side':side,'amount':2})
+    'rage':
+     unit.attack+=2
+     announce(side,unit)
+     events.append({'kind':'buff','target':target.duplicate(),'amount':2})
+   return 0
   actual=mini(maxi(0,int(unit.health)),amount)
   unit.health-=amount
   if poison and actual>0: unit.health=0
@@ -511,7 +586,19 @@ func resolve_deaths() -> void:
    var death=cards[entry.unit.id].get('deathrattle','')
    match death:
     'skeletons': spawn(side,'token_skeleton'); spawn(side,'token_skeleton')
-    'heal': heal({'side':side,'hero':true},5)
+    'spark':
+     var targets=enemy_targets(side)
+     if not targets.is_empty():
+      announce(side,entry.unit)
+      damage(targets[random.randi_range(0,targets.size()-1)],1,'fire')
+    'rebirth':
+     heal({'side':side,'hero':true},5)
+     if not entry.unit.get('reborn',false):
+      var reborn=spawn(side,entry.unit.id)
+      if not reborn.is_empty():
+       reborn.reborn=true
+       reborn.health=2
+       announce(side,reborn)
  check_end()
 
 func attack_readiness(side: int,uid: int) -> Dictionary:
@@ -543,14 +630,38 @@ func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var defender=null
  if not target.get('hero',false):
   defender=find_unit(int(target.side),int(target.uid)); retaliation=effective_attack(int(target.side),defender)
+ var card=cards[attacker.id]
+ var ambush: bool=card.get('ambush',false)
+ if ambush and defender:announce(side,attacker)
  var dealt=card_damage(target,effective_attack(side,attacker),cards[attacker.id],'poison' in attacker.keywords)
  if 'lifesteal' in attacker.keywords: heal({'side':side,'hero':true},dealt,target)
- if defender:
+ if defender and not ambush:
   var returned=card_damage(attacker_target,retaliation,cards[defender.id],'poison' in defender.keywords)
   if 'lifesteal' in defender.keywords: heal({'side':int(target.side),'hero':true},returned,attacker_target)
+ attack_ability(side,attacker,defender,target)
  events.append({'kind':'attack','side':side,'uid':uid,'target':target.duplicate()})
  resolve_deaths()
  return success()
+
+func attack_ability(side: int,attacker: Dictionary,defender: Variant,target: Dictionary) -> void:
+ var card=cards[attacker.id]
+ match card.get('on_attack',''):
+  'regrow':
+   if attacker.health>0 and heal({'side':side,'uid':attacker.uid},2)>0:announce(side,attacker)
+  'stun':
+   if defender and defender.health>0:
+    announce(side,attacker)
+    stun_unit(int(target.side),int(defender.uid))
+  'thunder':
+   var others: Array=players[1-side].board.filter(func(u):return u.health>0 and u.uid!=target.get('uid',-1))
+   if not others.is_empty():announce(side,attacker)
+   for unit in others:damage({'side':1-side,'uid':unit.uid},1,card.element,false,'lightning')
+ if card.get('on_kill','')=='grow' and defender and defender.health<=0 and attacker.health>0:
+  attacker.attack+=1
+  attacker.max_health+=1
+  attacker.health+=1
+  announce(side,attacker)
+  events.append({'kind':'buff','target':{'side':side,'uid':attacker.uid},'amount':1})
 
 const SOLAR_COST=10
 
@@ -637,13 +748,14 @@ func ai_play(locked=Callable(),locked_card=Callable()) -> Dictionary:
    if target.is_empty(): continue
    value+=4
   elif c.effect=='draw':
-   if players[1].hand.size()>=MAX_HAND: continue
+   if (players[1].discount>0) if realtime else (players[1].hand.size()>=MAX_HAND): continue
    value+=3
   elif c.effect=='armor':
    if players[1].health>23: value-=8
   elif c.effect=='mana':
    if players[1].mana>=10: continue
   else: value+=3
+  if realtime and players[1].chain==canonical_element(c.element):value+=3
   if value>score: score=value; best={'kind':'play','index':i,'target':target}
  return best
 
@@ -660,7 +772,7 @@ func ai_attack(locked=Callable()) -> Dictionary:
    else:
     var enemy=find_unit(0,int(target.uid))
     var outgoing=maxi(0,attack_value+elemental_modifier(target,cards[unit.id].element))
-    var incoming=effective_attack(0,enemy)
+    var incoming=0 if cards[unit.id].get('ambush',false) else effective_attack(0,enemy)
     if incoming>0:incoming=maxi(0,incoming+elemental_modifier({'side':1,'uid':unit.uid},cards[enemy.id].element))
     if not enemy.shield and outgoing>0 and (outgoing>=enemy.health or 'poison' in unit.keywords): score+=int(cards[enemy.id].cost)*3+4
     if not unit.shield and incoming>0 and (incoming>=unit.health or 'poison' in enemy.keywords): score-=int(cards[unit.id].cost)*2

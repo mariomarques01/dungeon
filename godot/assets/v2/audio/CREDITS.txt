@@ -31,3 +31,6 @@ wood_hit (wood_03), stone_hit (stones_03), bite_hit (creature_hurt_02),
 ward_break (chain_03), from rubberduck's same CC0 archive.
 Shortened, faded and normalized. Distinct source/retaliation events are mixed
 once per sound family per action to avoid stacking area attacks.
+
+Layered impacts, casts, slams, resonance, victory and defeat (tavern_assets/premium/sfx):
+original sounds synthesized by scripts/art/make_sfx.py in this repository.

@@ -18,6 +18,14 @@ Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no f
 
 Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
 
+### Habilidades únicas e combo
+
+Cada uma das 38 cartas tem uma habilidade com nome próprio, escrita na própria carta. Exemplos: **Bote das Sombras** (Pantera ataca sem contra-ataque), **Punho Sísmico** (Colosso atordoa o alvo), **Rasante Trovejante** (Grifo fere as outras criaturas), **Renascer** (Fênix volta uma vez com 2 de vida). As regras ficam em `on_attack`, `on_kill`, `on_break`, `on_spell`, `battlecry` e `deathrattle` no `cards.json`.
+
+**Combo elemental:** duas cartas seguidas do mesmo elemento liberam um bônus. Fogo causa 2 ao herói rival, Água congela uma criatura, Terra dá 3 de armadura, Vento dá 1 de energia e Natureza cura 3. Vale para os dois lados. O medalhão ao lado da energia mostra o elemento preparado.
+
+**Controles rápidos:** toque duas vezes em uma carta para jogá-la. Uma carta solta durante o intervalo de 1 s entre jogadas espera e entra sozinha. Soltar perto de um alvo válido conta como acerto.
+
 O conjunto tem **38 cartas colecionáveis**: 22 criaturas e 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
 
 Ao carregar um perfil antigo com armadilhas, o jogo preenche as vagas com cartas iniciais, preserva as cartas válidas e mantém um baralho de 30 cartas.
@@ -35,6 +43,14 @@ As referências de Hearthstone orientaram a composição e o gênero. As artes, 
 Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O perfil usa `dungeon_tavern_v3`. A migração também se aplica ao restaurar uma cópia de segurança.
 
 Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle de velocidade. Créditos em Configurações → Créditos de áudio e `godot/assets/v2/audio/CREDITS.txt`.
+
+Os sons de impacto são sintetizados em camadas (corpo do elemento + explosão em quatro tamanhos). Molduras, texturas e sons podem ser refeitos com Python:
+
+```sh
+python3 scripts/art/make_card_ui.py godot/tavern_assets/premium
+python3 scripts/art/make_fx_textures.py godot/tavern_assets/premium
+python3 scripts/art/make_sfx.py godot/tavern_assets/premium/sfx
+```
 
 ## Desenvolvimento
 
@@ -71,7 +87,7 @@ As texturas usam compressão com qualidade 0,78. `scripts/optimize_web.py` separ
 
 `tests/loading_browser.cjs` verifica primeira abertura, reabertura sem downloads grandes, armazenamento indisponível e toques/arraste em uma tela móvel com densidade 3. O controle web por toque usa coordenadas relativas ao canvas para compensar resolução e posição da tela, incluindo cancelamento do gesto.
 
-As animações em `godot/scripts/tavern_fx.gd` usam desenho vetorial com contornos suavizados, preservando nitidez em telas de alta densidade sem acrescentar atlas pesados. Cada feitiço tem sua sequência: meteoros em área, raios ramificados, nevasca, projéteis de gelo, mísseis, raízes, cura, bênção, lâmina, vórtice, invocação de lobos, compra e cristal de mana. Criaturas possuem entradas por família, avanço/recuo, reação ao dano e morte; escudos, bloqueios, armadura e congelamento têm efeitos próprios. O áudio de manuseio é uma gravação curta e discreta de papel, com eventos separados para invocação e impacto.
+Os efeitos ficam em `godot/scripts/tavern_vfx.gd`: um único shader desenha explosões, raios, gelo, vórtices, garras e escudos, com nós e partículas reutilizados. O dano define a potência (1–2, 3–4, 5–7, 8+), que controla tamanho, tremor, clarão e som. `tavern_fx.gd` mantém os estados das criaturas. Cada feitiço tem sua sequência: meteoros em área, raios ramificados, nevasca, projéteis de gelo, mísseis, raízes, cura, bênção, lâmina, vórtice, invocação de lobos, compra e cristal de mana. Criaturas possuem entradas por família, avanço/recuo, reação ao dano e morte; escudos, bloqueios, armadura e congelamento têm efeitos próprios. O áudio de manuseio é uma gravação curta e discreta de papel, com eventos separados para invocação e impacto.
 
 `godot --headless --path godot --script "$PWD/tests/tavern_fx.gd"` exercita as 41 sequências de cartas e fichas com alvos legais e confirma que cada ação conclui e libera a interação. O teste do navegador também verifica o som de papel e a ausência do antigo som genérico de carga.
 

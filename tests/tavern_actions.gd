@@ -92,6 +92,7 @@ func run() -> void:
 
  check_manual_targets(game)
  check_match_controls(game)
+ check_quick_controls(game)
 
  # Run the normal battle clock from opening hand through the result and rematch.
  game.start_match()
@@ -326,3 +327,32 @@ func check_daily_missions(game) -> void:
  game.claim_daily(0)
  check(game.profile.coins==coins+60 and game.profile.chests[1]==rare+1,'Only a completed and unclaimed mission grants its coins and chest')
  check(not game.refresh_daily(today) and game.profile.daily.claimed[1],'Same-day refresh must preserve claims')
+
+
+func check_quick_controls(game) -> void:
+ game.start_match()
+ var player=game.rules.players[0]
+ player.hand=['wolf','ember_spark','bolt','barrier']
+ player.mana=10
+ game.view.prepare()
+ var tap=func(index):
+  game.pointer=game.view.hand_views[index].base_rect.get_center()
+  game.pointer_down()
+  game.pointer_up()
+ tap.call(0)
+ check(game.selected_card==0 and game.active_actions.is_empty(),'First tap must only select the card')
+ tap.call(0)
+ check(game.active_actions.size()==1,'Second tap must play the creature')
+ game.advance_battle(0.6)
+ check(player.board.size()==1 and player.play_delay>0,'Creature must land')
+ game.advance_battle(0.2)
+ game.request_play(1)
+ check(game.active_actions.all(func(a):return a.id!='ember_spark') and not game.queued.is_empty(),'A card dropped during the delay must wait in the queue')
+ for i in range(20):game.advance_battle(0.1)
+ check(player.board.size()==2 and game.queued.is_empty(),'The queued card must be played when the delay ends')
+ # A release close to a target counts as that target.
+ var foe=game.rules.spawn(1,'treant')
+ game.view.prepare()
+ var near=game.view.target_center({'side':1,'uid':foe.uid})+Vector2(game.view.layout.slot_sizes[1].x*0.62,0)
+ var target=game.assisted_target(near,func(t):return t.side==1)
+ check(target.get('uid',-1)==foe.uid,'Release beside a creature must snap to it')

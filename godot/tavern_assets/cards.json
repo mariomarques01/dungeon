@@ -9,7 +9,10 @@
     "art": 10,
     "element": "fire",
     "keywords": [],
-    "text": "Uma pequena chama que ganhou vida."
+    "text": "Ao morrer: explode e causa 1 de dano a um inimigo aleatório.",
+    "ability": "Estopim",
+    "short": "Ao morrer: 1 de dano a um inimigo.",
+    "deathrattle": "spark"
   },
   "stoneguard": {
     "id": "stoneguard",
@@ -23,7 +26,10 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Bloqueia o primeiro dano contra esta criatura. O herói continua vulnerável a ataques diretos."
+    "text": "Escudo Celestial. Quando o escudo quebra, seu herói recebe 2 de armadura.",
+    "ability": "Casca de Musgo",
+    "short": "Escudo. Ao quebrar: +2 de armadura.",
+    "on_break": "armor"
   },
   "wolf": {
     "id": "wolf",
@@ -36,8 +42,11 @@
     "element": "nature",
     "fx": "bite",
     "keywords": [],
-    "text": "Um caçador das matas do norte. Família: Lobos.",
-    "family": "wolves"
+    "text": "Sempre que derrota uma criatura e sobrevive, ganha +1/+1. Família: Lobos.",
+    "family": "wolves",
+    "ability": "Faro de Sangue",
+    "short": "Ao abater: ganha +1/+1.",
+    "on_kill": "grow"
   },
   "apprentice": {
     "id": "apprentice",
@@ -51,7 +60,9 @@
     "fx": "arcane",
     "keywords": [],
     "text": "Seus feitiços causam +1 de dano.",
-    "spellpower": 1
+    "spellpower": 1,
+    "ability": "Eco Rúnico",
+    "short": "Seus feitiços causam +1."
   },
   "drake": {
     "id": "drake",
@@ -65,7 +76,9 @@
     "keywords": [],
     "text": "Ao entrar: causa 1 de dano a um inimigo aleatório. Família: Dragões.",
     "battlecry": "ping",
-    "family": "dragons"
+    "family": "dragons",
+    "ability": "Cuspe Flamejante",
+    "short": "Ao entrar: 1 de dano a um inimigo."
   },
   "dryad": {
     "id": "dryad",
@@ -78,7 +91,9 @@
     "element": "nature",
     "keywords": [],
     "text": "Ao entrar: restaura 3 de vida do seu herói.",
-    "battlecry": "heal"
+    "battlecry": "heal",
+    "ability": "Abraço Verde",
+    "short": "Ao entrar: cura 3 do seu herói."
   },
   "panther": {
     "id": "panther",
@@ -91,7 +106,10 @@
     "element": "nature",
     "fx": "dark",
     "keywords": [],
-    "text": "Caça veloz nas matas da taverna."
+    "text": "Ataca das sombras: não sofre contra-ataque quando inicia o combate.",
+    "ability": "Bote das Sombras",
+    "short": "Ataca sem sofrer contra-ataque.",
+    "ambush": true
   },
   "beetle": {
     "id": "beetle",
@@ -106,7 +124,10 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Ignora o primeiro dano recebido."
+    "text": "Escudo Celestial. Quando o escudo quebra, ganha +2 de ataque.",
+    "ability": "Carapaça Viva",
+    "short": "Escudo. Ao quebrar: +2 de ataque.",
+    "on_break": "rage"
   },
   "firelord": {
     "id": "firelord",
@@ -119,7 +140,9 @@
     "element": "fire",
     "keywords": [],
     "text": "Ao entrar: causa 2 de dano às criaturas inimigas.",
-    "battlecry": "blast"
+    "battlecry": "blast",
+    "ability": "Maré de Brasas",
+    "short": "Ao entrar: 2 em todas as criaturas inimigas."
   },
   "frostling": {
     "id": "frostling",
@@ -133,7 +156,9 @@
     "fx": "ice",
     "keywords": [],
     "text": "Ao entrar: congela uma criatura inimiga aleatória.",
-    "battlecry": "freeze"
+    "battlecry": "freeze",
+    "ability": "Toque Glacial",
+    "short": "Ao entrar: congela uma criatura."
   },
   "treant": {
     "id": "treant",
@@ -147,7 +172,10 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Raízes antigas guardam a floresta."
+    "text": "Escudo Celestial. Depois de atacar, recupera 2 de vida.",
+    "ability": "Raízes Profundas",
+    "short": "Escudo. Após atacar: cura 2 de si.",
+    "on_attack": "regrow"
   },
   "knight": {
     "id": "knight",
@@ -162,7 +190,10 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Bloqueia o primeiro dano."
+    "text": "Escudo Celestial. Ao entrar: concede Escudo Celestial ao seu aliado de maior ataque sem escudo.",
+    "ability": "Voto Solar",
+    "short": "Escudo. Ao entrar: dá Escudo a um aliado.",
+    "battlecry": "bless"
   },
   "necro": {
     "id": "necro",
@@ -177,7 +208,9 @@
     "keywords": [],
     "text": "Ao morrer: invoca dois Esqueletos 1/1. Família: Mortos-vivos.",
     "deathrattle": "skeletons",
-    "family": "undead"
+    "family": "undead",
+    "ability": "Legião de Ossos",
+    "short": "Ao morrer: invoca 2 Esqueletos 1/1."
   },
   "gryphon": {
     "id": "gryphon",
@@ -190,7 +223,10 @@
     "element": "wind",
     "fx": "storm",
     "keywords": [],
-    "text": "Vigia os caminhos do alto dos penhascos."
+    "text": "Ao atacar: relâmpagos causam 1 de dano às outras criaturas inimigas.",
+    "ability": "Rasante Trovejante",
+    "short": "Ao atacar: 1 nas outras criaturas inimigas.",
+    "on_attack": "thunder"
   },
   "golem": {
     "id": "golem",
@@ -204,7 +240,10 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Uma muralha viva de pedra."
+    "text": "Escudo Celestial. A criatura atacada reinicia a recarga.",
+    "ability": "Punho Sísmico",
+    "short": "Escudo. Atordoa a criatura que atacar.",
+    "on_attack": "stun"
   },
   "familiar": {
     "id": "familiar",
@@ -219,7 +258,9 @@
     "keywords": [
       "windfury"
     ],
-    "text": "Fúria dos Ventos. Pode atacar duas vezes por recarga."
+    "text": "Fúria dos Ventos. Pode atacar duas vezes por recarga.",
+    "ability": "Ventos Gêmeos",
+    "short": "Ataca duas vezes por recarga."
   },
   "serpent": {
     "id": "serpent",
@@ -233,7 +274,9 @@
     "keywords": [
       "poison"
     ],
-    "text": "Veneno. Destrói criaturas às quais causar dano."
+    "text": "Veneno. Destrói criaturas às quais causar dano.",
+    "ability": "Toxina Letal",
+    "short": "Destrói a criatura que ferir."
   },
   "dragon": {
     "id": "dragon",
@@ -245,10 +288,12 @@
     "art": 20,
     "element": "fire",
     "keywords": [],
-    "text": "Ao entrar: causa 2 de dano às criaturas inimigas. Família: Dragões.",
-    "battlecry": "blast",
+    "text": "Ao entrar: causa 2 de dano a todos os inimigos, inclusive ao herói. Família: Dragões.",
+    "battlecry": "dragonfire",
     "legendary": true,
-    "family": "dragons"
+    "family": "dragons",
+    "ability": "Sopro Ancestral",
+    "short": "Ao entrar: 2 em todos os inimigos."
   },
   "archmage": {
     "id": "archmage",
@@ -261,9 +306,12 @@
     "element": "wind",
     "fx": "arcane",
     "keywords": [],
-    "text": "Seus feitiços causam +2 de dano.",
+    "text": "Seus feitiços causam +2 de dano. Ao lançar um feitiço, você recupera 1 de energia.",
     "spellpower": 2,
-    "legendary": true
+    "legendary": true,
+    "ability": "Convergência",
+    "short": "Feitiços +2. Cada feitiço devolve 1 de energia.",
+    "on_spell": "mana"
   },
   "demon": {
     "id": "demon",
@@ -277,7 +325,9 @@
     "keywords": [],
     "text": "Ao entrar: causa 3 de dano às criaturas inimigas.",
     "battlecry": "inferno",
-    "legendary": true
+    "legendary": true,
+    "ability": "Apocalipse de Cinzas",
+    "short": "Ao entrar: 3 em todas as criaturas inimigas."
   },
   "phoenix": {
     "id": "phoenix",
@@ -292,9 +342,11 @@
     "keywords": [
       "lifesteal"
     ],
-    "text": "Roubo de Vida. Ao morrer: cura seu herói em 5.",
-    "deathrattle": "heal",
-    "legendary": true
+    "text": "Roubo de Vida. Ao morrer: cura seu herói em 5 e renasce uma única vez com 2 de vida.",
+    "deathrattle": "rebirth",
+    "legendary": true,
+    "ability": "Renascer",
+    "short": "Rouba vida. Ao morrer: cura 5 e renasce."
   },
   "wyrm": {
     "id": "wyrm",
@@ -310,7 +362,9 @@
     "text": "Ao entrar: congela todas as criaturas inimigas. Família: Dragões.",
     "battlecry": "frost_all",
     "legendary": true,
-    "family": "dragons"
+    "family": "dragons",
+    "ability": "Era do Gelo",
+    "short": "Ao entrar: congela todas as criaturas."
   },
   "fireball": {
     "id": "fireball",
@@ -323,7 +377,9 @@
     "target": "enemy",
     "element": "fire",
     "text": "Causa 6 de dano a um inimigo.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Explosão",
+    "short": "Causa 6 a um inimigo."
   },
   "bolt": {
     "id": "bolt",
@@ -337,7 +393,9 @@
     "element": "wind",
     "fx": "lightning",
     "text": "Causa 2 de dano a um inimigo.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Descarga",
+    "short": "Causa 2 a um inimigo."
   },
   "healing": {
     "id": "healing",
@@ -351,7 +409,9 @@
     "element": "nature",
     "fx": "heal",
     "text": "Restaura 5 de vida de um aliado.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Seiva",
+    "short": "Cura 5 de um aliado."
   },
   "frost": {
     "id": "frost",
@@ -365,7 +425,9 @@
     "element": "water",
     "fx": "ice",
     "text": "Causa 2 de dano e congela uma criatura inimiga.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Prisão",
+    "short": "Causa 2 e congela uma criatura."
   },
   "meteor": {
     "id": "meteor",
@@ -378,7 +440,9 @@
     "target": "none",
     "element": "fire",
     "text": "Causa 4 de dano a todas as criaturas inimigas.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Cataclismo",
+    "short": "Causa 4 a todas as criaturas inimigas."
   },
   "barrier": {
     "id": "barrier",
@@ -392,7 +456,9 @@
     "element": "earth",
     "fx": "shield",
     "text": "Seu herói recebe 6 de armadura.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Muralha",
+    "short": "Seu herói ganha 6 de armadura."
   },
   "missiles": {
     "id": "missiles",
@@ -406,7 +472,9 @@
     "element": "wind",
     "fx": "arcane",
     "text": "Dispara 3 mísseis de 1 de dano em inimigos aleatórios.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Rajada",
+    "short": "3 mísseis de 1 em inimigos aleatórios."
   },
   "wisdom": {
     "id": "wisdom",
@@ -419,8 +487,10 @@
     "target": "none",
     "element": "wind",
     "fx": "arcane",
-    "text": "Compre 2 cartas.",
-    "keywords": []
+    "text": "Suas próximas 2 cartas custam 2 de energia a menos.",
+    "keywords": [],
+    "ability": "Clarividência",
+    "short": "Suas próximas 2 cartas custam 2 a menos."
   },
   "roots": {
     "id": "roots",
@@ -432,8 +502,10 @@
     "amount": 2,
     "target": "enemy_minion",
     "element": "nature",
-    "text": "Uma criatura inimiga perde 2 de ataque. Compre uma carta.",
-    "keywords": []
+    "text": "Uma criatura inimiga perde 2 de ataque e reinicia a recarga.",
+    "keywords": [],
+    "ability": "Enredar",
+    "short": "Criatura perde 2 de ataque e é atordoada."
   },
   "blessing": {
     "id": "blessing",
@@ -447,7 +519,9 @@
     "element": "nature",
     "fx": "heal",
     "text": "Concede +2/+2 a uma criatura aliada.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Aurora",
+    "short": "Dá +2/+2 a uma criatura."
   },
   "vortex": {
     "id": "vortex",
@@ -461,7 +535,9 @@
     "element": "earth",
     "fx": "dark",
     "text": "Destrói uma criatura inimiga.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Aniquilar",
+    "short": "Destrói uma criatura inimiga."
   },
   "pack": {
     "id": "pack",
@@ -474,7 +550,9 @@
     "target": "none",
     "element": "nature",
     "text": "Invoca dois Lobos Espectrais 2/2 com Escudo Celestial.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Matilha",
+    "short": "Invoca 2 Lobos 2/2 com Escudo."
   },
   "thunderstorm": {
     "id": "thunderstorm",
@@ -488,7 +566,9 @@
     "element": "wind",
     "fx": "storm",
     "text": "Causa 3 de dano às criaturas inimigas.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Tormenta",
+    "short": "Causa 3 a todas as criaturas inimigas."
   },
   "blizzard": {
     "id": "blizzard",
@@ -502,7 +582,9 @@
     "element": "water",
     "fx": "ice",
     "text": "Causa 2 de dano e congela as criaturas inimigas.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Zero Absoluto",
+    "short": "Causa 2 e congela todas as criaturas."
   },
   "rune_blade": {
     "id": "rune_blade",
@@ -516,7 +598,9 @@
     "element": "earth",
     "fx": "steel",
     "text": "Concede +3 de ataque a uma criatura aliada.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Fio Rúnico",
+    "short": "Dá +3 de ataque a uma criatura."
   },
   "crystal": {
     "id": "crystal",
@@ -530,7 +614,9 @@
     "element": "wind",
     "fx": "arcane",
     "text": "Receba 1 de mana. Não aumenta seu máximo.",
-    "keywords": []
+    "keywords": [],
+    "ability": "Prisma",
+    "short": "Receba 1 de energia."
   },
   "token_skeleton": {
     "id": "token_skeleton",
@@ -545,7 +631,9 @@
     "keywords": [],
     "text": "Invocado por uma habilidade. Família: Mortos-vivos.",
     "token": true,
-    "family": "undead"
+    "family": "undead",
+    "ability": "Ficha",
+    "short": ""
   },
   "token_wolf": {
     "id": "token_wolf",
@@ -561,7 +649,9 @@
     ],
     "text": "Escudo Celestial. Família: Lobos.",
     "token": true,
-    "family": "wolves"
+    "family": "wolves",
+    "ability": "Ficha",
+    "short": "Escudo."
   },
   "token_pebble": {
     "id": "token_pebble",
@@ -575,7 +665,9 @@
     "fx": "earth",
     "keywords": [],
     "text": "Invocado pelo poder do rival.",
-    "token": true
+    "token": true,
+    "ability": "Ficha",
+    "short": ""
   },
   "trap_bulwark": {
     "id": "trap_bulwark",

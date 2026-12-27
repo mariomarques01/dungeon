@@ -56,6 +56,7 @@ const ELEMENT_NAMES={'fire':'Fogo','water':'Água','earth':'Terra','wind':'Vento
 const ELEMENT_COLORS={'fire':Color('ff8748'),'water':Color('63cbff'),'earth':Color('e7ab60'),'wind':Color('a1afff'),'nature':Color('91d85b')}
 var game
 var fx
+var vfx: Vfx
 var effect_history=[]
 var pointer_trail=[]
 var hand_lifts={}
@@ -65,10 +66,9 @@ var pulse_ends=PackedFloat64Array([0,0,0,0,0])
 var energy_pulse_end=0.0
 var previous_mana=0
 var frame_delta=0.016
+var slide_delta=0.0
 var result_time=0.0
 var freeze_left=0.0
-var shake_left=0.0
-var shake_strength=0.0
 var first_blood=false
 var banners: Array[String]=[]
 var banner_left=0.0
@@ -78,8 +78,6 @@ var known_hand_size=0
 var bursts: Array[CPUParticles2D]=[]
 var torches: Array[CPUParticles2D]=[]
 var next_burst=0
-var impact_bursts: Array[CPUParticles2D]=[]
-var next_impact_burst=0
 var hit_until=[0.0,0.0]
 var hero_hit_atlas: Array[AtlasTexture]=[]
 var hero_hit_materials: Array[ShaderMaterial]=[]
@@ -119,12 +117,6 @@ func play_burst(node: CPUParticles2D,at: Vector2,color: Color) -> void:
  node.show()
  node.restart()
 
-func impact_burst(at: Vector2,color: Color) -> void:
- if game.reduced_motion:return
- if impact_bursts.size()<12:impact_bursts.append(emitter(12,false))
- play_burst(impact_bursts[next_impact_burst],at,color)
- next_impact_burst=(next_impact_burst+1)%12
-
 func burst(at: Vector2,color: Color) -> void:
  if game.reduced_motion:return
  if bursts.size()<6:bursts.append(emitter(9,false))
@@ -133,7 +125,7 @@ func burst(at: Vector2,color: Color) -> void:
  play_burst(node,at,color)
 
 func update_burst_speed() -> void:
- for group in [bursts,impact_bursts]:
+ for group in [bursts]:
   for node in group:node.speed_scale=game.speed
 
 func stop_motion() -> void:
@@ -149,15 +141,13 @@ func stop_motion() -> void:
  river_until=0
  crowd_until=0
  sun_until=0
- for group in [bursts,impact_bursts,torches]:
+ for group in [bursts,torches]:
   for node in group:
    node.emitting=false
    node.hide()
  freeze_left=0
- shake_left=0
- shake_strength=0
+ if vfx:vfx.clear()
  deal_started.clear()
- for node in auras:node.hide()
 
 func set_match_paused(paused: bool) -> void:
  if paused:frame_delta=0.0
@@ -181,8 +171,7 @@ func battle_delta(delta: float) -> float:
  return delta-held
 
 func camera_offset() -> Vector2:
- if shake_left<=0 or game.reduced_motion:return Vector2.ZERO
- return Vector2(sin(shake_left*126),sin(shake_left*93))*shake_strength*(shake_left/0.17)
+ return vfx.camera_offset()
 
 func banner(message: String) -> void:
  if banners.is_empty():banner_left=1.3
@@ -205,18 +194,18 @@ var arena_layer: Node2D
 var base_layer: Node2D
 var arena_size=Vector2.ZERO
 var arena_screen=''
-const SLOT_ZOOM=1.22
-const SLOT_COLUMNS=[89,141,192,243,295]
+const SLOT_COLUMNS=[60,126,192,258,324]
+const CARD_UI=preload("res://tavern_assets/premium/card_ui.webp")
+const Vfx=preload("res://scripts/tavern_vfx.gd")
+const FRAME_SIZE=Vector2(400,597)
+const ELEMENT_ORDER=['fire','water','earth','wind','nature']
+const UI_CELLS=['cost','heart','attack','armor','fire','water','earth','wind','nature','entry','skull','claws','rune','poison','life','swift','frost','burst','shield','eye','crystal','plus','sword']
+const EFFECT_ICONS={'damage':'burst','aoe':'burst','frost':'frost','blizzard':'frost','heal':'plus','armor':'shield','missiles':'rune','draw':'eye','weaken':'claws','buff':'sword','buff_attack':'sword','destroy':'skull','summon_wolves':'claws','mana':'crystal'}
 const ROYAL_ARENA = preload("res://tavern_assets/royal/arena.webp")
 const CARD_RATIO=0.67
 const UNIT_NORMAL=0
 const UNIT_FLASH=1
 const UNIT_FROZEN=2
-const CARD_EFFECT_ICONS={
- 'armor':'shield','buff':'sword','buff_attack':'sword','frost':'frost','blizzard':'frost',
- 'heal':'heal','draw':'draw','mana':'mana','summon_wolves':'summon','weaken':'weaken',
- 'destroy':'destroy','aoe':'area','missiles':'missiles',
-}
 var creatures: Texture2D
 var spells: Texture2D
 var atlas_cache={}
@@ -260,21 +249,6 @@ class EffectSprite extends Node2D:
     if not view.game.reduced_motion:view.draw_remains(record)
   view.canvas=previous
 
-class AuraSprite extends Node2D:
- var owner_view: WeakRef
- var card_id=''
- var bounds=Rect2()
- var phase=0.0
- var next_draw=0.0
-
- func _draw() -> void:
-  var view=owner_view.get_ref()
-  if view==null:return
-  var previous=view.canvas
-  view.canvas=self
-  view.fx.aura(card_id,bounds,1.0,phase)
-  view.canvas=previous
-
 # Cache the face of each hand slot. Hover/deal moves the CanvasItem without
 # rebuilding text and texture commands. Cooldown indicators stay on the overlay.
 class HandFace extends Node2D:
@@ -282,14 +256,18 @@ class HandFace extends Node2D:
  var card_id=''
  var card_size=Vector2.ZERO
  var affordable=true
+ var cost=0
 
- func update(hand: Dictionary,can_pay: bool) -> void:
+ func update(hand: Dictionary,can_pay: bool,shown_cost: int) -> void:
   rotation=hand.angle
   position=hand.rect.get_center()-(hand.rect.size/2).rotated(rotation)
-  if card_id==hand.id and card_size==hand.rect.size and affordable==can_pay:return
+  if card_id==hand.id and card_size==hand.rect.size and affordable==can_pay and cost==shown_cost:return
+  var view=owner_view.get_ref()
+  if view and (card_id!=hand.id or not material):material=view.vfx.card_material(hand.rect.size,hand.id)
   card_id=hand.id
   card_size=hand.rect.size
   affordable=can_pay
+  cost=shown_cost
   queue_redraw()
 
  func _draw() -> void:
@@ -297,18 +275,89 @@ class HandFace extends Node2D:
   if view==null:return
   var previous=view.canvas
   view.canvas=self
-  var tint=Color.WHITE if affordable else Color('898396')
-  view.paint_card(card_id,Rect2(Vector2.ZERO,card_size),0,tint,true,{},0,false)
+  view.face_cost=cost
+  view.paint_card(card_id,Rect2(Vector2.ZERO,card_size),0,Color.WHITE if affordable else Color('8f8a9c'),true)
+  view.face_cost=-1
   view.canvas=previous
 
+# The frame and the numbers of a creature are only redrawn when they change.
+class UnitFace extends Node2D:
+ var owner_view: WeakRef
+ var info: Dictionary
+ var key=[]
+ var base=Vector2.ONE
+
+ func update(next: Dictionary,attack: int) -> void:
+  var unit: Dictionary=next.unit
+  var rect: Rect2=next.draw_rect
+  position=rect.position
+  scale=rect.size/next.rect.size
+  var now=[unit.id,next.rect.size,attack,int(unit.health),int(unit.max_health),bool(unit.shield)]
+  if key==now:return
+  key=now
+  info=next
+  base=next.rect.size
+  queue_redraw()
+
+ func _draw() -> void:
+  var view=owner_view.get_ref()
+  if view==null or info.is_empty():return
+  var previous=view.canvas
+  view.canvas=self
+  view.paint_unit_face(info.unit,base,key[2])
+  view.canvas=previous
+
+var face_cost=-1
+var unit_faces={}
+var slides={}
+var free_faces: Array[UnitFace]=[]
+
+func unit_face(uid: int) -> UnitFace:
+ if unit_faces.has(uid):return unit_faces[uid]
+ var face: UnitFace
+ if free_faces.is_empty():
+  face=UnitFace.new()
+  face.owner_view=weakref(self)
+  game.art_layer.add_child(face)
+ else:face=free_faces.pop_back()
+ face.key=[]
+ face.show()
+ unit_faces[uid]=face
+ return face
+
+# After a death or a summon the row closes up smoothly instead of jumping.
+func slide_offset(uid: int,side: int,target: float) -> float:
+ if game.reduced_motion:
+  slides.erase(uid)
+  return 0.0
+ var shown: float=slides.get(uid,target)
+ var waiting=ghosts.any(func(g):return g.age<0.22 and g.get('side',-1)==side)
+ if not waiting:shown=lerpf(shown,target,1.0-exp(-slide_delta*13.0))
+ if absf(shown-target)<0.5:shown=target
+ slides[uid]=shown
+ return shown-target
+
+func release_unit_faces() -> void:
+ for uid in slides.keys():
+  if not unit_views.has(uid):slides.erase(uid)
+ for uid in unit_faces.keys():
+  if unit_views.has(uid):continue
+  unit_faces[uid].hide()
+  free_faces.append(unit_faces[uid])
+  unit_faces.erase(uid)
+
 var hand_faces: Array[HandFace]=[]
+
+# The card leaves the hand while it flies to the board.
+func in_flight(index: int) -> bool:
+ return not game.reduced_motion and game.active_actions.any(func(a):return a.side==0 and a.kind=='card' and not a.resolved and a.index==index)
 
 func prepare_hand_faces() -> void:
  for hand in hand_views:
   if hand.index>=hand_faces.size():
    var face=HandFace.new()
    face.owner_view=weakref(self)
-   face.z_index=3
+   face.z_index=70
    game.art_layer.add_child(face)
    hand_faces.append(face)
   var card=game.cards[hand.id]
@@ -316,65 +365,15 @@ func prepare_hand_faces() -> void:
   hand.full=player.board.size()>=game.rules.MAX_BOARD and (card.kind=='minion' or card.get('effect','')=='summon_wolves')
   var target=card.get('target','none')
   var missing=(target=='enemy_minion' and game.rules.players[1].board.is_empty()) or (target=='friendly_minion' and player.board.is_empty())
-  hand.ready=not missing and not hand.full and player.play_delay<=0 and card.cost<=player.mana
-  hand_faces[hand.index].update(hand,card.cost<=player.mana)
+  hand.ready=not missing and not hand.full and player.play_delay<=0 and game.rules.card_cost(0,hand.id)<=player.mana
+  hand.cost=game.rules.card_cost(0,hand.id)
+  hand_faces[hand.index].update(hand,hand.cost<=player.mana,hand.cost)
+  hand_faces[hand.index].z_index=105 if float(hand_lifts.get(hand.index,0))>0.15 else 70
  for i in range(hand_faces.size()):
-  hand_faces[i].visible=i<hand_views.size() and not (game.drag.get('kind','')=='card' and game.drag.index==i)
+  hand_faces[i].visible=i<hand_views.size() and not (game.drag.get('kind','')=='card' and game.drag.index==i) and not in_flight(i)
 
 var free_effects={&"particle":[],&"remains":[]}
 var free_numbers: Array[Label]=[]
-var auras: Array[AuraSprite]=[]
-var aura_count=0
-
-func prepare_aura(id: String,rect: Rect2,strength: float,phase=0.0,angle=0.0) -> void:
- if aura_count==auras.size():
-  var new_aura=AuraSprite.new()
-  new_aura.owner_view=weakref(self)
-  new_aura.z_index=99
-  game.art_layer.add_child(new_aura)
-  auras.append(new_aura)
- var aura=auras[aura_count]
- aura_count+=1
- var bounds=Rect2(-rect.size/2,rect.size)
- aura.position=rect.get_center()
- aura.rotation=angle
- aura.modulate.a=strength
- if not aura.visible or id!=aura.card_id or bounds!=aura.bounds or clock>=aura.next_draw:
-  aura.card_id=id
-  aura.bounds=bounds
-  aura.phase=phase
-  aura.next_draw=clock+1.0/30
-  aura.queue_redraw()
- aura.show()
-
-func prepare_auras() -> void:
- aura_count=0
- if game.screen=='battle' and not game.reduced_motion:
-  for hand in hand_views:
-   if game.drag.get('kind','')=='card' and game.drag.index==hand.index:continue
-   var lift=float(hand_lifts.get(hand.index,0))
-   if lift>0.05:prepare_aura(hand.id,hand.rect,lift,0,hand.angle)
-  if game.drag.get('kind','')=='card':
-   prepare_aura(game.drag.id,held_card_rect(),1.0)
-  for action in game.active_actions:
-   var age: float=visual_action_age(action)
-   if action.kind=='attack':
-    var frame=Rect2(action.origin-Vector2(53,65),Vector2(106,130))
-    var uid=int(action.get('uid',-1))
-    if unit_views.has(uid):frame=unit_views[uid].draw_rect
-    prepare_aura(action.id,frame,0.9,age)
-   elif action.kind=='card' and age<0.62:
-    var at: Vector2=action.origin.lerp(action.destination,clampf(age/0.6,0,1))
-    prepare_aura(action.id,Rect2(at-Vector2(85,127),Vector2(170,255)),1.0,age)
-  for particle in particles:
-   if not particle.has('response_id'):continue
-   var strength=0.0
-   if particle.kind=='damage':strength=(1-particle.age/0.65)*0.85
-   elif particle.kind in ['blocked','shield_break']:strength=1-particle.age/1.15
-   if strength>0:
-    prepare_aura(particle.response_id,Rect2(particle.position-Vector2(50,62),Vector2(100,124)),strength,particle.age)
- for i in range(aura_count,auras.size()):auras[i].hide()
-
 func add_number(record: Dictionary) -> void:
  var label: Label
  if free_numbers.is_empty():
@@ -384,8 +383,8 @@ func add_number(record: Dictionary) -> void:
   label.add_theme_font_override('font',game.title_font)
   label.add_theme_constant_override('shadow_offset_x',1)
   label.add_theme_constant_override('shadow_offset_y',1)
-  label.z_index=90
-  game.art_layer.add_child(label)
+  label.z_index=8
+  vfx.top.add_child(label)
  else:label=free_numbers.pop_back()
  record.sprite=label
  floats.append(record)
@@ -395,7 +394,7 @@ func add_number(record: Dictionary) -> void:
 func animate_number(record: Dictionary) -> void:
  if record.has('tween'):record.tween.kill()
  var label: Label=record.sprite
- var font_size=22 if record.text.length()>8 else 34
+ var font_size=25 if record.text.length()>8 else 34
  var color: Color=record.color
  if record.get('kind','')=='damage':
   var amount: int=record.amount
@@ -416,11 +415,17 @@ func animate_number(record: Dictionary) -> void:
  label.size=Vector2(280,0)
  label.position=record.position-Vector2(140,65-font_size+game.title_font.get_ascent(font_size))
  label.modulate.a=1.0
+ label.add_theme_constant_override('outline_size',9)
+ label.add_theme_color_override('font_outline_color',Color('1a0c10'))
  # Step with battle time so hit-stop, animation speed and effect expiry agree.
  var tween=label.create_tween().set_parallel()
  tween.pause()
  tween.tween_property(label,'modulate:a',0.35,0.65).set_delay(0.6)
- if not game.reduced_motion:tween.tween_property(label,'position:y',label.position.y-47*1.25,1.25)
+ if not game.reduced_motion:
+  tween.tween_property(label,'position:y',label.position.y-47*1.25,1.25)
+  label.pivot_offset=Vector2(140,font_size*0.7)
+  label.scale=Vector2.ONE*1.75
+  tween.tween_property(label,'scale',Vector2.ONE,0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
  record.tween=tween
  if record.age>0:tween.custom_step(record.age)
 
@@ -444,8 +449,12 @@ func acquire_effect(active: Array,category: StringName,record: Dictionary) -> vo
   sprite=EffectSprite.new()
   sprite.owner_view=weakref(self)
   sprite.category=category
-  sprite.z_index=2 if category==&"remains" else 90
-  game.art_layer.add_child(sprite)
+  if category==&"remains":
+   sprite.z_index=9
+   game.art_layer.add_child(sprite)
+  else:
+   sprite.z_index=1
+   vfx.top.add_child(sprite)
  else:sprite=free.pop_back()
  sprite.record=record
  sprite.material=hit_flash if record.get('hit',false) and not game.reduced_motion else null
@@ -499,6 +508,7 @@ func _init(owner) -> void:
  base_layer.owner_view=weakref(self)
  game.art_layer.add_child(base_layer)
  fx=preload("res://scripts/tavern_fx.gd").new(self)
+ vfx=Vfx.new(self)
  creatures=load('res://tavern_assets/creatures.png'); spells=load('res://tavern_assets/spells.png')
  var white_shader=Shader.new()
  white_shader.code="shader_type canvas_item; void fragment(){ COLOR.rgb=vec3(1.0); }"
@@ -593,7 +603,7 @@ func tick(delta: float) -> void:
   torch.color=ArenaRoom.THEMES[game.arena_theme].torch
   torch.visible=lit
   torch.emitting=lit
- shake_left=maxf(0,shake_left-delta)
+ vfx.tick(delta*game.speed)
  if not banners.is_empty():
   banner_left-=delta
   if banner_left<=0:
@@ -602,7 +612,7 @@ func tick(delta: float) -> void:
  result_time+=delta
  for effect in scenery:effect.age+=delta*game.speed
  scenery=scenery.filter(func(effect):return effect.age<2.4)
- frame_delta=delta
+ frame_delta+=delta
  clock+=delta
  for point in pointer_trail:point.age+=delta
  pointer_trail=pointer_trail.filter(func(point):return point.age<0.4)
@@ -626,17 +636,19 @@ func geometry() -> void:
  layout.player_row=282*arena_scale.y
  layout.enemy_row=170.5*arena_scale.y
  for side in range(2):
-  var original_size=Vector2(40,54 if side==0 else 57)
-  var size=original_size*arena_scale*SLOT_ZOOM
+  var slot_height=minf(62*arena_scale.x/0.66,69*arena_scale.y)
+  var size=Vector2(minf(62*arena_scale.x,slot_height*1.30),slot_height)
   layout.slot_sizes.append(size)
   for x in SLOT_COLUMNS:
    var center=Vector2(x*arena_scale.x,layout.player_row if side==0 else layout.enemy_row)
    layout.slots[side].append(Rect2(center-size/2,size))
  layout.player_drop=Rect2(w*0.045,h*0.468,w*0.91,h*0.24)
  layout.board_zone=Rect2(w*0.035,h*0.15,w*0.93,h*0.57)
- var power_size=clampf(w*0.055,36,52)
- layout.power=Rect2(w*0.94-power_size/2,h*0.73-power_size/2,power_size,power_size)
- var gear_size=clampf(w*0.066,44,62)
+ # The two painted sockets beside the player's portrait hold the power and the next card.
+ var power_size=minf(w*0.115,h*0.092)
+ layout.power=Rect2(Vector2(w*0.747,h*0.670)-Vector2.ONE*power_size/2,Vector2.ONE*power_size)
+ layout.next_card=Rect2(w*0.253-w*0.049,h*0.670-minf(w*0.049/CARD_RATIO,h*0.047),w*0.098,minf(w*0.098/CARD_RATIO,h*0.094))
+ var gear_size=clampf(w*0.066,44,58)
  layout.settings=Rect2(w*0.986-gear_size,h*0.011,gear_size,gear_size)
  var previous_hand=hand_views
  hand_views=[]; unit_views={}; hero_views=[]; buttons=[]; collection_views=[]
@@ -677,24 +689,30 @@ func geometry() -> void:
   var lift=move_toward(float(hand_lifts.get(i,0)),1.0 if lifted and game.drag.is_empty() else 0.0,frame_delta*9)
   if game.reduced_motion:lift=0
   hand_lifts[i]=lift
-  center.y-=(70 if mobile else 110)*lift
+  var zoomed=size*(1+(0.42 if mobile else 0.30)*lift)
+  center.y-=((zoomed.y-size.y)*0.5+(26 if mobile else 60))*lift
+  center.x=clampf(center.x,lerpf(center.x,zoomed.x/2+4,lift),lerpf(center.x,w-zoomed.x/2-4,lift))
   if not game.reduced_motion and i<deal_started.size() and deal_started[i]!=null:
    var travel=smoothstep(0,0.24,clock-float(deal_started[i]))
    center=Vector2(w*0.72,h*0.05).lerp(center,travel)
    if travel>=1:deal_started[i]=null
   angle*=1-lift*0.8
-  hand_views.append({'index':i,'id':hand[i],'rect':Rect2(center-size/2,size),'base_rect':base_rect,'angle':angle})
+  hand_views.append({'index':i,'id':hand[i],'rect':Rect2(center-zoomed/2,zoomed),'base_rect':base_rect,'angle':angle})
 
 func button(id: String,rect: Rect2,label: String,enabled=true,primary=false) -> void:
  buttons.append({'id':id,'rect':rect,'label':label,'enabled':enabled,'primary':primary})
 
 func held_card_rect() -> Rect2:
- var size=Vector2(178,267) if game.portrait else Vector2(175,262)
- var offset=Vector2(48 if game.pointer.x<layout.w*0.5 else -size.x-48,-size.y*0.85)
+ # Away from the hand the card shrinks, so the board and the target stay visible.
+ var size=Vector2(178,267)*lerpf(0.62,1.12,smoothstep(0.64,0.80,game.pointer.y/layout.h))
+ var offset=Vector2(44 if game.pointer.x<layout.w*0.5 else -size.x-44,-size.y*0.85)
  return Rect2(game.pointer+offset,size)
 
 func prepare() -> void:
  used={}; geometry()
+ vfx.advance(frame_delta*game.speed)
+ slide_delta=frame_delta
+ frame_delta=0.0
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
  room.visible=game.screen=='battle'
  if arena_size!=game.logical_size or arena_screen!=game.screen:
@@ -703,6 +721,7 @@ func prepare() -> void:
   arena_layer.queue_redraw()
  base_layer.queue_redraw()
  prepare_hand_faces()
+ release_unit_faces()
  if game.screen=='battle':
   var state=game.rules
   var mana: int=state.players[0].mana
@@ -712,6 +731,7 @@ func prepare() -> void:
   previous_mana=mana
   for uid in unit_views:
    var info=unit_views[uid]; var rect: Rect2=info.rect
+   rect.position.x+=slide_offset(uid,info.side,rect.position.x)
    var opacity=1.0
    var attacking=false
    for action in game.active_actions:
@@ -754,12 +774,17 @@ func prepare() -> void:
    info.ice_growth=smoothstep(0.0,0.34,ice_age)
    if resonating and not game.reduced_motion:
     var spirit=rect.grow(14);spirit.position.y-=20+sin(clock*7)*5
-    art('spirit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),spirit,Color(element_color(game.cards[info.unit.id].element).lightened(0.5),0.35),0)
+    art('spirit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),spirit,Color(element_color(game.cards[info.unit.id].element).lightened(0.5),0.35),8)
    var tint=Color(1,0.6,0.5,opacity) if showing_hit else Color(1,1,1,opacity)
    var effect=UNIT_FROZEN if fx.frozen(info.unit) else UNIT_NORMAL
    if showing_hit and hit.age<HIT_FLASH_SECONDS:effect=UNIT_FLASH
    var breathing=-1.0 if game.reduced_motion or attacking or effect!=UNIT_NORMAL else fmod(uid*1.7,TAU)
-   art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,1,null,effect,breathing)
+   # Portrait and frame share a depth step, so a lunging creature covers the others whole.
+   var depth=60 if attacking else 10+2*(unit_views.keys().find(uid))
+   art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,depth,null,effect,breathing)
+   var face=unit_face(uid)
+   face.z_index=depth+1
+   face.update(info,state.effective_attack(info.side,info.unit))
   if not game.reduced_motion:
    for hero in hero_views:
     var age=hero_hit_age(hero.side)
@@ -773,20 +798,21 @@ func prepare() -> void:
   var rival_plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
   button('opponent_tip',rival_plate,'')
   button('settings',layout.settings,'⚙')
-  button('help',Rect2(layout.settings.position+Vector2(0,layout.settings.size.y+24),layout.settings.size),'?')
+  var tool_size: Vector2=layout.settings.size
+  var step: float=tool_size.x+10
+  button('help',Rect2(layout.settings.position+Vector2(-step,step),tool_size),'?')
   if not state.done and game.panel.is_empty():
-   var x: float=layout.w-121
-   var y: float=layout.settings.end.y+layout.settings.size.y+32
-   button('pause',Rect2(x,y,111,50),'Pausa')
-   button('emotes',Rect2(x,y+56,111,50),'Emotes')
+   button('pause',Rect2(layout.settings.position-Vector2(step,0),tool_size),'Pausa')
+   button('emotes',Rect2(layout.settings.position+Vector2(0,step),tool_size),'Emotes')
    if game.emotes_open:
     for i in range(game.EMOTES.size()):
-     button('emote_%d'%i,Rect2(layout.w-202,y+112+i*52,192,48),game.EMOTES[i])
+     button('emote_%d'%i,Rect2(layout.w-202,layout.settings.end.y+step+8+i*52,192,48),game.EMOTES[i])
   if state.solar_ready() and not game.target_locked({'side':1,'hero':true}):
    button('solar',energy_bar().grow_individual(0,5,0,5),'Lançar Erupção Solar')
   if game.selected_card>=0 and not game.card_locked(0,game.selected_card) and not state.done:
    var exchange_rect=Rect2(layout.w*0.5-108,layout.h*0.448-22,216,44)
    button('exchange',exchange_rect,'Trocar · 1 energia',state.players[0].mana>=1 and not state.players[0].deck.is_empty())
+  button('combo',combo_rect(),'Combo')
   button('power',layout.power,'1 DANO\n2 ENERGIA',not game.power_locked(0,'power') and not state.players[0].power_used and state.players[0].mana>=2)
  elif game.screen=='home': prepare_home()
  elif game.screen=='collection': prepare_collection()
@@ -833,7 +859,6 @@ func prepare() -> void:
   if game.chest_reward>=0:
    button('chests',Rect2(r.position+Vector2(55,383),Vector2(r.size.x-110,48)),'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS')
   button('home',Rect2(r.position+Vector2(55,r.size.y-69 if game.chest_reward>=0 else r.size.y-105),Vector2(r.size.x-110,60)),'VOLTAR À TAVERNA',true,true)
- prepare_auras()
  for key in nodes.keys():
   if used.has(key):continue
   var stale: TextureRect=nodes[key]
@@ -999,7 +1024,7 @@ func panel_rect() -> Rect2:
  if game.panel in ['shop','rewards','chest_reveal','missions']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
 func inspect_rect() -> Rect2:
- var width=minf(380.0,layout.h*0.42) if game.portrait else 250.0
+ var width=minf(500.0,layout.h*0.34) if game.portrait else 300.0
  var size=Vector2(width,width/CARD_RATIO)
  return Rect2(Vector2(layout.w/2-size.x/2,(layout.h-size.y-144)/2),size)
 
@@ -1009,6 +1034,7 @@ func target_center(target: Dictionary) -> Vector2:
  return Vector2(layout.w/2,layout.player_row)
 
 func begin(action: Dictionary) -> void:
+ vfx.cast(action)
  if not game.reduced_motion and action.get('card_kind','')=='spell':
   room.illuminate(action.get('element','wind'))
  effect_history.append({'phase':'cast','id':action.get('id','power'),'kind':action.kind,'element':action.get('element','wind')})
@@ -1029,7 +1055,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  var defeated=events.filter(func(event):return event.kind=='death' and event.side!=action.get('side',-1))
  if defeated.size()>=2 and action.has('side'):
   var banner_at=Vector2(layout.w*0.5,(layout.enemy_row+layout.player_row)*0.5)
-  add_number({'position':banner_at+Vector2(0,55),'text':'QUEDA DUPLA' if defeated.size()==2 else 'QUEDA MÚLTIPLA','color':GOLD,'age':0.0})
+  add_number({'position':banner_at+Vector2(0,104),'text':'QUEDA DUPLA' if defeated.size()==2 else 'QUEDA MÚLTIPLA','color':GOLD,'age':0.0})
  for side in range(2):
   var health=game.rules.players[side].health
   if before[side].health>=10 and health>0 and health<10:
@@ -1037,8 +1063,24 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  var causes={}
  var death_styles={}
  var hit_units={}
+ var hits=0
+ vfx.strike(action)
  for event in events:
   var kind=event.kind
+  if kind in ['damage','heal','armor','blocked','shield_gain','shield_break','buff','debuff','freeze','stun','destroy','mana','insight','resonance','death']:
+   var spot=target_center(event.get('target',{'side':event.get('side',0),'hero':true}) if kind!='death' else {'side':event.side,'uid':event.uid})
+   var direction=Vector2.ZERO
+   if kind in ['damage','shield_break'] and action.get('kind','')=='attack':direction=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
+   vfx.react(event,spot,action,hits,direction)
+   if kind=='damage':hits+=1
+  if kind=='ability':
+   var above=target_center({'side':event.side,'uid':event.uid})
+   if not unit_views.has(int(event.uid)):above=Vector2(layout.w/2,layout.player_row if event.side==0 else layout.enemy_row)
+   add_number({'position':above-Vector2(0,58),'text':str(game.cards[event.id].ability),'color':Color('ffd77a'),'age':0.0})
+  elif kind=='resonance':
+   add_number({'position':Vector2(layout.w/2,layout.h*0.452+50),'text':'COMBO DE %s · %s'%[ELEMENT_NAMES[event.element].to_upper(),Rules.RESONANCE_NAMES[event.element]],'color':element_color(event.element).lightened(0.35),'age':0.0})
+  elif kind=='insight':
+   add_number({'position':target_center({'side':event.side,'hero':true})-Vector2(0,60),'text':'PRÓXIMAS 2 CARTAS −2','color':Color('d9c2ff'),'age':0.0})
   if kind=='death' and not game.reduced_motion:
    burst(target_center({'side':event.side,'uid':event.uid}),element_color(game.cards[event.id].element))
    crowd_until=clock+0.45
@@ -1055,8 +1097,6 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
     if event.amount>=HEAVY_DAMAGE:
      var hold=lerpf(0.060,0.090,inverse_lerp(HEAVY_DAMAGE,CRITICAL_DAMAGE,clampi(event.amount,HEAVY_DAMAGE,CRITICAL_DAMAGE)))
      freeze_left=maxf(freeze_left,hold)
-    shake_strength=maxf(shake_strength if shake_left>0 else 0,minf(8,1.4*event.amount))
-    shake_left=0.17
   var element: String=event.get('element',action_element)
   var visual: String=event.get('fx',element if event.has('element') else action_style)
   if kind in ['damage','destroy'] and event.get('target',{}).has('uid'):
@@ -1080,14 +1120,19 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
     particle.bubble_radius=bubble.size/2+Vector2.ONE*7
    if event.has('drained_from'):particle.drain_origin=target_center(event.drained_from)
    acquire_effect(particles,&"particle",particle)
-   if kind in ['armor','blocked','heal','buff'] or (kind=='damage' and element=='fire'):
-    impact_burst(at,element_color(element) if kind=='damage' else color)
    if kind in ['damage','blocked','shield_break'] and event.get('target',{}).has('uid'):
     for unit in before[int(event.target.side)].board:
      if int(unit.uid)==int(event.target.uid):particles[-1].response_id=unit.id;break
   elif kind=='element_resist':
    accumulate(event,target_center(event.target),Color('96dfff'))
   elif kind=='summon':
+   var side_units: Array=game.rules.players[int(event.side)].board
+   var place=Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row)
+   var column=-1
+   for i in range(side_units.size()):
+    if int(side_units[i].uid)==int(event.uid):column=i+floori((game.rules.MAX_BOARD-side_units.size())/2.0)
+   if column>=0:place=layout.slots[int(event.side)][column].get_center()
+   vfx.landed(event.id,place)
    acquire_effect(particles,&"particle",{'kind':'summon','uid':event.uid,'side':event.side,'position':Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row),'color':Color('b9a0ff'),'age':0.0,'element':game.cards[event.id].element,'fx':Rules.effect_style(game.cards[event.id]),'id':event.id})
   elif kind=='death':
    for unit in before[int(event.side)].board:
@@ -1095,7 +1140,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
      var rect=unit_views[event.uid].get('draw_rect',unit_views[event.uid].rect) if unit_views.has(event.uid) else Rect2(Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row)-layout.slot_sizes[event.side]/2,layout.slot_sizes[event.side])
      var cause=str(causes.get(int(event.uid),action_element))
      var death_fx=str(death_styles.get(int(event.uid),action_style))
-     acquire_effect(ghosts,&"remains",{'uid':event.uid,'id':event.id,'rect':rect,'age':0.0,'element':cause,'fx':death_fx,'hit':hit_units.has(int(event.uid))})
+     acquire_effect(ghosts,&"remains",{'uid':event.uid,'side':int(event.side),'id':event.id,'rect':rect,'age':0.0,'element':cause,'fx':death_fx,'hit':hit_units.has(int(event.uid))})
      acquire_effect(particles,&"particle",{'kind':'death','position':rect.get_center(),'color':element_color(cause),'element':cause,'fx':death_fx,'age':0.0})
 
 func accumulate(event: Dictionary,at: Vector2,color: Color) -> void:
@@ -1166,8 +1211,10 @@ func paint_terrain(c: CanvasItem) -> void:
  for side in range(2):
   for column in range(SLOT_COLUMNS.size()):
    var slot: Rect2=layout.slots[side][column]
-   canvas.draw_rect(slot,Color(0.07,0.06,0.10,0.17))
-   canvas.draw_rect(slot.grow(-3),Color(0.95,0.83,0.69,0.32),false,2,true)
+   var rim=Color('e2603f') if side==1 else Color('4a9dff')
+   canvas.draw_style_box(style(Color(0.05,0.03,0.07,0.34),Color(rim,0.42),int(card_radius(slot)),2),slot.grow(-2))
+   canvas.draw_style_box(style(Color.TRANSPARENT,Color(1.0,0.82,0.52,0.20),int(card_radius(slot))-4,1),slot.grow(-9))
+   card_icon('mana',slot.get_center(),slot.size.x*0.13,Color(rim,0.20))
 
 func hero_hit_age(side: int) -> float:
  return clampf(clock+HIT_RECOIL_SECONDS-hit_until[side],0,HIT_RECOIL_SECONDS)
@@ -1213,10 +1260,10 @@ func paint_base(c: CanvasItem) -> void:
    var info=unit_views[uid];var rect: Rect2=info.get('draw_rect',info.rect)
    var unit=info.unit
    var ready=int(info.side)==0 and int(unit.attacks)>0 and not game.target_locked({'side':0,'uid':uid})
-   var rim=element_color(game.cards[unit.id].element)
+   var beat=0.75 if game.reduced_motion else 0.75+0.25*sin(clock*4)
    if ready:
-    var outline=style(Color.TRANSPARENT,Color(rim,0.45 if game.reduced_motion else 0.45+0.2*sin(clock*3)),int(card_radius(rect)+3),3)
-    canvas.draw_style_box(outline,rect.grow(4))
+    for band in range(4):
+     canvas.draw_style_box(style(Color.TRANSPARENT,Color(0.45,1.0,0.42,snappedf(beat*(0.75-band*0.17),0.05)),int(card_radius(rect))+band*3,4),rect.grow(3+band*3))
  if game.perf:
   game.perf.base_usec += Time.get_ticks_usec() - started
   game.perf.base_calls += 1
@@ -1351,46 +1398,6 @@ func card_icon(icon: String,at: Vector2,radius: float,color: Color) -> void:
     var ray=Vector2.from_angle(i*PI/4)*radius*(0.75 if i%2==0 else 0.46)
     canvas.draw_line(at-ray,at+ray,ink,width,true)
 
-func card_stat(rect: Rect2,icon: String,value: int,color: Color) -> void:
- canvas.draw_style_box(style(Color('141822'),Color('b48a49'),int(rect.size.y/2),maxi(1,int(rect.size.y*0.075))),rect)
- card_icon(icon,rect.position+rect.size*Vector2(0.28,0.5),rect.size.y*0.42,color)
- var number=Rect2(rect.position+Vector2(rect.size.x*0.43,0),rect.size*Vector2(0.49,1))
- card_text(str(value),number,int(rect.size.y*0.65))
-
-func paint_card_motes(element: String,rect: Rect2,color: Color,phase: float) -> void:
- if game.reduced_motion or rect.size.x<32:return
- var size=rect.size
- var scale_factor=size.x*0.026
- for index in range(4):
-  var t=fposmod(clock*(0.28 if element=='wind' else 0.18)+phase+index*0.25,1.0)
-  var lane=0.18+index*0.21
-  var x=lane+sin(t*TAU+index)*0.059
-  var y=lerpf(0.59,0.24,t)
-  var ink=Color(color.lightened(0.40),sin(t*PI)*0.61)
-  if element=='nature':y=lerpf(0.23,0.59,t)
-  if element=='wind':
-   x=lerpf(0.18,0.80,t)
-   y=0.24+index*0.105+sin(t*TAU+index)*0.022
-  var at=rect.position+size*Vector2(x,y)
-  match element:
-   'fire':
-    canvas.draw_line(at,at+Vector2(-0.7,1.7)*scale_factor,ink,maxf(1,scale_factor*0.55),true)
-   'water':
-    canvas.draw_arc(at,scale_factor*(0.85+t*0.45),0,TAU,10,ink,maxf(1,scale_factor*0.42),true)
-   'earth':
-    canvas.draw_circle(at,scale_factor*(0.58+t*0.25),ink,true,-1,true)
-   'nature':
-    var stem=Vector2.from_angle(t*PI+index)*scale_factor
-    var blade=stem.orthogonal()*0.55
-    canvas.draw_colored_polygon(PackedVector2Array([at-stem,at+blade,at+stem,at-blade]),ink)
-   'wind':
-    canvas.draw_line(at-Vector2(1.6,0.0)*scale_factor,at+Vector2(1.8,-0.6)*scale_factor,ink,maxf(1,scale_factor*0.46),true)
-
-func paint_card_seal_motion(at: Vector2,radius: float,color: Color,phase: float) -> void:
- if game.reduced_motion:return
- var orbit=clock*1.5+phase*TAU
- canvas.draw_arc(at,radius*0.79,orbit,orbit+1.25,10,Color(color.lightened(0.5),0.72),maxf(1.0,radius*0.105),true)
-
 func paint_card_selection(rect: Rect2) -> void:
  var blue=Color('54dcff')
  for band in range(3,0,-1):
@@ -1398,59 +1405,136 @@ func paint_card_selection(rect: Rect2) -> void:
   canvas.draw_style_box(style(Color.TRANSPARENT,Color(blue,0.11*(4-band)),int(card_radius(rect))+band*2,4),glow)
  canvas.draw_style_box(style(Color.TRANSPARENT,blue.lightened(0.4),int(card_radius(rect))+2,3),rect.grow(2))
 
-func paint_card(id: String,rect: Rect2,angle=0.0,tint=Color.WHITE,show_cost=false,unit: Dictionary={},side=0,animated=true) -> void:
+func frame_region(card: Dictionary) -> Rect2:
+ var column=maxi(0,ELEMENT_ORDER.find(Rules.canonical_element(card.element)))
+ return Rect2(Vector2(column*404,0 if card.kind=='minion' else 600),FRAME_SIZE)
+
+func ui_icon(icon: String,at: Vector2,size: float,tint=Color.WHITE) -> void:
+ var cell=UI_CELLS.find(icon)
+ canvas.draw_texture_rect_region(CARD_UI,Rect2(at-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(Vector2(cell%15,cell/15)*132+Vector2(0,1520),Vector2(128,128)),tint)
+
+func ability_icon(card: Dictionary) -> String:
+ if card.kind!='minion':return EFFECT_ICONS.get(card.get('effect',''),'rune')
+ var keys: Array=card.get('keywords',[])
+ if card.has('on_attack') or card.has('on_kill') or card.get('ambush',false):return 'claws'
+ if card.has('spellpower'):return 'rune'
+ if card.has('battlecry'):return 'entry'
+ if 'poison' in keys:return 'poison'
+ if 'windfury' in keys:return 'swift'
+ if 'lifesteal' in keys:return 'life'
+ if card.has('deathrattle'):return 'skull'
+ return 'shield' if 'shield' in keys else ''
+
+func outlined(value: String,rect: Rect2,preferred_size: int,color=Color.WHITE) -> void:
+ var font_size=maxi(1,preferred_size)
+ var width=game.title_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+ if width>rect.size.x:font_size=maxi(1,int(font_size*rect.size.x/width))
+ var height=game.title_font.get_height(font_size)
+ var at=Vector2(rect.position.x,rect.get_center().y-height/2+game.title_font.get_ascent(font_size))
+ canvas.draw_string_outline(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,font_size,maxi(3,int(font_size*0.26)),Color(0.07,0.03,0.05,color.a))
+ canvas.draw_string(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,font_size,color)
+
+var fitted={}
+
+# Largest size at which the rule fits the panel; the result is cached per card and width.
+func fit_lines(value: String,area: Vector2,largest: int) -> Array:
+ var key=[value,area,largest]
+ if fitted.has(key):return fitted[key]
+ if fitted.size()>400:fitted.clear()
+ var font=game.body_font
+ for font_size in range(largest,4,-1):
+  var lines: Array=[]
+  var line=''
+  var fits=true
+  for word in value.split(' '):
+   var next=word if line.is_empty() else line+' '+word
+   if font.get_string_size(next,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x<=area.x:line=next
+   else:
+    if line.is_empty():fits=false;break
+    lines.append(line)
+    line=word
+  lines.append(line)
+  var orphan=lines.size()>1 and line.length()<5
+  if (fits and not orphan and lines.size()*font_size*1.18<=area.y) or font_size==5:
+   fitted[key]=[font_size,lines]
+   break
+ return fitted[key]
+
+func paint_card(id: String,rect: Rect2,angle=0.0,tint=Color.WHITE,_show_cost=true) -> void:
  if rect.size.x<=0 or rect.size.y<=0:return
  var card: Dictionary=game.cards[id]
  var minion=card.kind=='minion'
+ var k=rect.size.x/FRAME_SIZE.x
+ var corner=-rect.size/2
+ var bright=element_color(card.element)
  canvas.draw_set_transform_matrix(Transform2D(angle,rect.get_center()))
- var local=Rect2(-rect.size/2,rect.size)
- var size=local.size
- var radius=card_radius(local)
- var color=element_color(card.element)
- var phase=float(int(card.art)%7)/7.0
- if unit.is_empty():
-  var grid=5 if minion else 4
-  rounded_card_picture(slice(creatures if minion else spells,int(card.art),grid,grid),local,radius,tint)
- if animated:paint_card_motes(card.element,local,color,phase)
- canvas.draw_style_box(style(Color.TRANSPARENT,Color(color,tint.a*0.27),int(radius)+2,2),local.grow(2))
- canvas.draw_style_box(style(Color.TRANSPARENT,Color(color.lightened(0.22),tint.a),int(radius),maxi(1,int(size.x*0.026))),local)
-
- # Battle portraits provide live stats; hand and collection use the card definition.
- var corner=minf(size.x*0.132,size.y*0.165)
+ var grid=5 if minion else 4
+ rounded_card_picture(slice(creatures if minion else spells,int(card.art),grid,grid),Rect2(corner+Vector2(23,23)*k,Vector2(354,306)*k),24*k,tint)
+ canvas.draw_texture_rect_region(CARD_UI,Rect2(corner,rect.size),frame_region(card),tint)
+ if card.get('legendary',false):
+  canvas.draw_texture_rect_region(CARD_UI,Rect2(corner+Vector2(52,-36)*k,Vector2(296,111)*k),Rect2(1024,1200,400,150),tint)
+ outlined(card.name,Rect2(corner+Vector2(34,305)*k,Vector2(332,44)*k),int(33*k),Color('fff3d6')*tint)
+ var title: String=card.get('ability','')
+ if not title.is_empty():outlined(title,Rect2(corner+Vector2(36,360)*k,Vector2(328,36)*k),int(30*k),Color('ffd36e')*tint)
+ var rule: String=card.get('short','')
+ if not rule.is_empty():
+  var area=Vector2(330,108)*k
+  var text_lines=fit_lines(rule,area,int(33*k))
+  var line_height=text_lines[0]*1.18
+  var y=corner.y+400*k+(area.y-line_height*text_lines[1].size())/2+text_lines[0]*0.94
+  for line in text_lines[1]:
+   canvas.draw_string(game.body_font,Vector2(corner.x+35*k,y),line,HORIZONTAL_ALIGNMENT_CENTER,area.x,text_lines[0],Color('f3ead9')*tint)
+   y+=line_height
+ var icon=ability_icon(card)
+ if not icon.is_empty():ui_icon(icon,corner+Vector2(200,549)*k,84*k,tint)
  if minion:
-  var health=int(unit.get('health',card.health))
-  var heart_at=local.position+Vector2(corner*1.22,corner*1.14)
-  card_polygon(Array(heart),heart_at,corner/23,Color('a92337'),color.lightened(0.34))
-  card_text(str(health),Rect2(heart_at-Vector2(corner,corner*0.84),Vector2(corner*2,corner*1.55)),int(corner*1.25))
- var seal=local.end.x-corner*1.19
- var at=Vector2(seal,local.position.y+corner*1.14)
- canvas.draw_circle(at,corner,Color('261e29'),true,-1,true)
- canvas.draw_circle(at,corner*0.85,color.darkened(0.50),true,-1,true)
- canvas.draw_arc(at,corner,0,TAU,24,color.lightened(0.28),maxf(1.0,corner*0.10),true)
- card_icon(card.element,at,corner,color.lightened(0.20))
- if animated:paint_card_seal_motion(at,corner,color,phase)
-
- var font_size=maxi(9,int(minf(size.x*0.104,size.y*0.092)))
- var label=Rect2(local.position+size*Vector2(0.045,0.672),size*Vector2(0.91,0.112))
- canvas.draw_style_box(style(Color('11141eef'),color.darkened(0.44),int(radius*0.44),1),label)
- card_text(card.name,label.grow(-2),font_size,PAPER)
- if minion:
-  var attack=int(card.attack) if unit.is_empty() else game.rules.effective_attack(side,unit)
-  var defense=int(unit.get('shield','shield' in card.get('keywords',[])))
-  var pill_size=size*Vector2(0.429,0.158)
-  card_stat(Rect2(local.position+size*Vector2(0.048,0.799),pill_size),'sword',attack,Color('f4e7c8'))
-  card_stat(Rect2(local.position+size*Vector2(0.523,0.799),pill_size),'shield',defense,Color('87c8ff'))
- else:
-  var token=Vector2(0,local.position.y+size.y*0.875)
-  var token_radius=minf(corner,size.y*0.075)
-  canvas.draw_circle(token,token_radius,Color('161925'),true,-1,true)
-  canvas.draw_arc(token,token_radius,0,TAU,24,color,maxf(1.0,token_radius*0.09),true)
-  card_icon(CARD_EFFECT_ICONS.get(card.effect,'damage'),token,token_radius*0.9,color.lightened(0.22))
- if show_cost:
-  var gem=Vector2(0,local.position.y+corner*0.97)
-  card_polygon([Vector2(0,-1),Vector2(0.78,-0.49),Vector2(0.86,0.42),Vector2(0,0.91),Vector2(-0.86,0.42),Vector2(-0.78,-0.49)],gem,corner,Color('1853ae'),Color('86d8ff'))
-  card_text(str(int(card.cost)),Rect2(gem-Vector2(corner,corner*0.79),Vector2(corner*2,corner*1.51)),int(corner*1.22))
+  ui_icon('heart',corner+Vector2(54,56)*k,112*k,tint)
+  outlined(str(int(card.health)),Rect2(corner+Vector2(4,24)*k,Vector2(100,60)*k),int(58*k),tint)
+  ui_icon('attack',corner+Vector2(58,543)*k,124*k,tint)
+  outlined(str(int(card.attack)),Rect2(corner+Vector2(8,512)*k,Vector2(100,62)*k),int(58*k),tint)
+  var guarded=1 if 'shield' in card.get('keywords',[]) else 0
+  ui_icon('armor',corner+Vector2(343,543)*k,104*k,tint if guarded else tint*Color(0.62,0.62,0.68,1))
+  outlined(str(guarded),Rect2(corner+Vector2(293,508)*k,Vector2(100,62)*k),int(50*k),tint)
+ ui_icon(Rules.canonical_element(card.element),corner+Vector2(350,52)*k,88*k,tint)
+ var cost=int(card.cost) if face_cost<0 else face_cost
+ ui_icon('cost',corner+Vector2(200,44)*k,104*k,tint)
+ outlined(str(cost),Rect2(corner+Vector2(150,14)*k,Vector2(100,60)*k),int(58*k),(Color('8dff9d') if cost<int(card.cost) else Color.WHITE)*tint)
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# Nine-slice frame, so wide landscape slots keep the same metal thickness.
+func paint_unit_face(unit: Dictionary,size: Vector2,attack: int) -> void:
+ var card: Dictionary=game.cards[unit.id]
+ var column=maxi(0,ELEMENT_ORDER.find(Rules.canonical_element(card.element)))
+ var source=Rect2(column*204,1200,200,300)
+ var edge=30.0
+ var margin=minf(size.x,size.y)*0.15
+ var xs=[0.0,margin,size.x-margin,size.x]
+ var ys=[0.0,margin,size.y-margin,size.y]
+ var us=[0.0,edge,200.0-edge,200.0]
+ var vs=[0.0,edge,300.0-edge,300.0]
+ for row in range(3):
+  for side in range(3):
+   var part=Rect2(xs[side],ys[row],xs[side+1]-xs[side],ys[row+1]-ys[row])
+   canvas.draw_texture_rect_region(CARD_UI,part,Rect2(source.position+Vector2(us[side],vs[row]),Vector2(us[side+1]-us[side],vs[row+1]-vs[row])))
+ var unit_size=minf(size.x,size.y*0.80)
+ var big=unit_size*0.46
+ var heart_at=Vector2(big*0.36,big*0.34)
+ ui_icon('heart',heart_at,big)
+ var life=Color.WHITE
+ if unit.health<unit.max_health:life=Color('ff9c8c')
+ elif unit.max_health>int(card.health):life=Color('9dffa6')
+ outlined(str(maxi(0,int(unit.health))),Rect2(heart_at-Vector2(big*0.45,big*0.32),Vector2(big*0.9,big*0.6)),int(big*0.56),life)
+ ui_icon(Rules.canonical_element(card.element),Vector2(size.x-unit_size*0.15,unit_size*0.15),unit_size*0.27)
+ var attack_at=Vector2(big*0.38,size.y-big*0.36)
+ ui_icon('attack',attack_at,big*1.10)
+ outlined(str(attack),Rect2(attack_at-Vector2(big*0.45,big*0.32),Vector2(big*0.9,big*0.62)),int(big*0.56),Color('9dffa6') if attack>int(card.attack) else Color('ff9c8c') if attack<int(card.attack) else Color.WHITE)
+ if unit.shield:
+  var shield_at=Vector2(size.x-big*0.34,size.y-big*0.36)
+  ui_icon('armor',shield_at,big*0.92)
+  outlined('1',Rect2(shield_at-Vector2(big*0.45,big*0.34),Vector2(big*0.9,big*0.62)),int(big*0.48))
+ else:
+  var icon=ability_icon(card)
+  if not icon.is_empty():ui_icon(icon,Vector2(size.x-unit_size*0.17,size.y-unit_size*0.17),unit_size*0.31)
 
 func paint_inspect() -> void:
  var card_rect=inspect_rect()
@@ -1459,8 +1543,9 @@ func paint_inspect() -> void:
  canvas.draw_rect(Rect2(Vector2.ZERO,game.logical_size),Color(0.02,0.025,0.04,0.71))
  paint_card(game.inspect_id,card_rect)
  canvas.draw_style_box(style(Color('251c2b'),GOLD,11,2),details)
- var words=Rect2(details.position+Vector2(13,10),details.size-Vector2(26,40))
- wrapped(card.text,words,18,PAPER,true)
+ var words=Rect2(details.position+Vector2(13,8),details.size-Vector2(26,38))
+ var body=fit_lines(card.text,words.size,20)
+ for i in range(body[1].size()):text(body[1][i],Rect2(words.position+Vector2(0,i*body[0]*1.18),words.size),body[0],PAPER,true)
  var hint=Rect2(details.position+Vector2(8,82),Vector2(details.size.x-16,23))
  card_text(element_hint(card.element),hint,15,element_color(card.element))
  var dismiss=Rect2(details.position+Vector2(0,116),Vector2(details.size.x,26))
@@ -1520,27 +1605,41 @@ func paint_drag_result(preview: Dictionary) -> void:
 
 func paint_next_card(player: Dictionary) -> void:
  var next_id: String=game.rules.next_card(0)
- var width=minf(layout.w*0.085,layout.h*0.068)
- var rect=Rect2(Vector2(layout.w*0.68,layout.h*0.012),Vector2(width,width*1.38))
+ var rect: Rect2=layout.next_card
+ var pad=6.0
+ canvas.draw_style_box(style(Color(0.05,0.03,0.08,0.72),Color(GOLD,0.4),8,1),rect.grow(pad))
  if not next_id.is_empty():
   var card=game.cards[next_id]
   var creature=card.kind=='minion'
   var grid=5 if creature else 4
   rounded_card_picture(slice(creatures if creature else spells,int(card.art),grid,grid),rect,card_radius(rect),Color.WHITE)
-  canvas.draw_style_box(style(Color.TRANSPARENT,element_color(card.element),int(card_radius(rect)),2),rect)
- else:canvas.draw_style_box(style(INK,GOLD,4,2),rect)
- var label=Rect2(rect.position.x-16,rect.end.y+4,layout.w*0.20,22)
- text('Próxima carta' if not next_id.is_empty() else 'Baralho vazio',label,16,GOLD,true,true)
- if not next_id.is_empty():
-  var name: String=game.cards[next_id].name
-  var name_rect=Rect2(label.position+Vector2(0,19),label.size)
-  text(name,name_rect,mini(15,int(name_rect.size.x*1.7/(name.length()+1))),PAPER,true)
- var at=rect.end+Vector2(20,-rect.size.y*0.65)
- var pile=Rect2(at+Vector2(-16,24),Vector2(13,17))
- canvas.draw_rect(pile,GOLD,false,2)
- canvas.draw_rect(Rect2(pile.position+Vector2(3,-3),pile.size),INK)
- canvas.draw_rect(Rect2(pile.position+Vector2(3,-3),pile.size),GOLD,false,2)
- text(str(player.deck.size()),Rect2(pile.position+Vector2(20,-4),Vector2(38,25)),17,PAPER)
+  canvas.draw_style_box(style(Color.TRANSPARENT,element_color(card.element),int(card_radius(rect)),3),rect)
+  ui_icon('cost',rect.position+Vector2(6,6),rect.size.x*0.50)
+  outlined(str(game.rules.card_cost(0,next_id)),Rect2(rect.position+Vector2(6,6)-Vector2(20,14),Vector2(40,28)),int(rect.size.x*0.28))
+ outlined('PRÓXIMA',Rect2(rect.position.x-20,rect.position.y-pad-23,rect.size.x+40,20),17,GOLD)
+ outlined('%d no baralho'%player.deck.size(),Rect2(rect.position.x-30,rect.end.y+pad+2,rect.size.x+60,20),15,PAPER)
+
+func combo_rect() -> Rect2:
+ var bar=energy_bar()
+ var size=clampf(bar.position.x-16,48,84)
+ return Rect2(Vector2(bar.position.x-size-7,bar.get_center().y-size*0.62),Vector2.ONE*size)
+
+func paint_combo(player: Dictionary) -> void:
+ var rect=combo_rect()
+ var center=rect.get_center()
+ var radius=rect.size.x*0.44
+ canvas.draw_circle(center,radius,Color(0.05,0.03,0.08,0.88),true,-1,true)
+ canvas.draw_arc(center,radius,0,TAU,40,Color(GOLD,0.75),2.5,true)
+ if player.chain.is_empty():
+  for i in range(5):
+   var at=center+Vector2.from_angle(-PI/2+i*TAU/5)*radius*0.58
+   ui_icon(ELEMENT_ORDER[i],at,radius*0.52,Color(1,1,1,0.50))
+ else:
+  var color=element_color(player.chain)
+  var beat=0.5 if game.reduced_motion else 0.5+0.5*sin(clock*5)
+  canvas.draw_arc(center,radius+3,0,TAU,40,Color(color,0.35+0.5*beat),5,true)
+  ui_icon(player.chain,center,radius*(1.65+0.08*beat))
+ outlined('COMBO',Rect2(rect.position.x-8,rect.end.y-radius*0.18,rect.size.x+16,18),15,GOLD)
 
 func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
  canvas.draw_circle(center,radius+2,Color('312317'));canvas.draw_circle(center,radius,color);canvas.draw_arc(center,radius,0,TAU,36,Color('e8d7a6'),2)
@@ -1565,11 +1664,8 @@ func paint_battle() -> void:
  var plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
  var name_size=int(minf(plate.size.x*0.155,plate.size.y*0.34))
  paint_next_card(state.players[0])
- var gem_label=Rect2(1,layout.h*0.485,layout.w*0.08,19)
- canvas.draw_style_box(style(INK,GOLD,3,1),gem_label)
- text('Gemas',gem_label,14,PAPER,true,true)
- text('Poder',Rect2(layout.power.position+Vector2(-6,layout.power.size.y+1),layout.power.size+Vector2(12,0)),15,GOLD,true,true)
- text('Ajustes',Rect2(layout.settings.position+Vector2(-7,layout.settings.size.y),layout.settings.size+Vector2(14,0)),15,GOLD,true,true)
+ outlined('PODER',Rect2(layout.power.position+Vector2(-20,-25),Vector2(layout.power.size.x+40,20)),17,GOLD)
+ outlined('1 de dano',Rect2(layout.power.position+Vector2(-30,layout.power.size.y+4),Vector2(layout.power.size.x+60,20)),15,PAPER)
  if game.tutorial_visible and game.selected_card<0 and game.drag.is_empty() and game.panel.is_empty():
   var guide=Rect2(layout.w*0.09,layout.h*0.414,layout.w*0.82,minf(42,layout.h*0.052))
   canvas.draw_style_box(style(INK,GOLD,6,1),guide)
@@ -1591,17 +1687,13 @@ func paint_battle() -> void:
   hero_stat(armor_at,p.armor,true)
  for uid in unit_views:
   var info=unit_views[uid];var rect: Rect2=info.get('draw_rect',info.rect);var unit=info.unit
-  paint_card(unit.id,rect,0,Color.WHITE,false,unit,int(info.side))
   if info.side==0 and (game.selected_attacker==uid or (game.drag.get('kind','')=='unit' and game.drag.uid==uid)):
    paint_card_selection(rect)
-  if unit.attacks==0 and unit.delay>0:
-   radial_cooldown(rect.position+rect.size*Vector2(0.5,0.43),rect.size.x*0.10,unit.delay)
-  elif info.side==0 and unit.attacks>0 and state.effective_attack(info.side,unit)>0 and not game.target_locked({'side':0,'uid':uid}):
-   var tag=Rect2(rect.position+rect.size*Vector2(0.32,0.39),rect.size*Vector2(0.36,0.12))
-   canvas.draw_style_box(style(Color('214b3ad3'),Color('70ac89'),6,1),tag)
-   card_text('ATACAR',tag,int(rect.size.x*0.085),Color('b7ffce'))
+  if unit.attacks==0 and unit.delay>0 and not game.active_actions.any(func(a):return a.kind=='attack' and a.uid==uid):
+   canvas.draw_style_box(style(Color(0.03,0.02,0.07,0.42),Color.TRANSPARENT,int(card_radius(rect)),0),rect.grow(-rect.size.x*0.05))
+   radial_cooldown(rect.position+rect.size*Vector2(0.5,0.47),rect.size.x*0.17,unit.delay)
   fx.status(unit,rect,info.ice_growth)
-  if 'windfury' in unit.keywords: text('↟',Rect2(rect.position-Vector2(7,20),Vector2(30,30)),20,GOLD,true)
+  if 'windfury' in unit.keywords and unit.attacks==2:outlined('×2',Rect2(rect.position+Vector2(rect.size.x*0.25,rect.size.y*0.02),Vector2(rect.size.x*0.5,24)),21,Color('9ffcf0'))
  var opening=observed_match!=game.match_serial
  if opening:
   observed_match=game.match_serial
@@ -1609,16 +1701,11 @@ func paint_battle() -> void:
   pulse_ends.fill(0)
   energy_pulse_end=0
  for hand in hand_views:
-  if game.drag.get('kind','')=='card' and game.drag.index==hand.index: continue
+  if (game.drag.get('kind','')=='card' and game.drag.index==hand.index) or in_flight(hand.index):continue
   canvas.draw_set_transform_matrix(Transform2D(hand.angle,hand.rect.get_center())*Transform2D(0,-hand.rect.get_center()))
   var play_blocked=state.players[0].play_delay>0
   var card=game.cards[hand.id]
   var color=element_color(card.element)
-  var phase=float(int(card.art)%7)/7.0
-  paint_card_motes(card.element,hand.rect,color,phase)
-  var corner=minf(hand.rect.size.x*0.132,hand.rect.size.y*0.165)
-  var seal=Vector2(hand.rect.end.x-corner*1.19,hand.rect.position.y+corner*1.14)
-  paint_card_seal_motion(seal,corner,color,phase)
   var ready=hand.ready
   var bit=1<<int(hand.index)
   if ready:
@@ -1626,18 +1713,26 @@ func paint_battle() -> void:
     pulse_ends[hand.index]=clock+0.6
    ready_mask|=bit
   else:ready_mask &= ~bit
-  if not game.reduced_motion and ready and pulse_ends[hand.index]>clock:
-   var glow=hand.rect.grow(3)
-   canvas.draw_style_box(style(Color.TRANSPARENT,Color(color,0.32),int(card_radius(glow)),3),glow)
+  if ready:
+   var echo=not state.players[0].chain.is_empty() and state.players[0].chain==Rules.canonical_element(card.element)
+   var glow_color=color if echo else Color('6dff7a')
+   var beat=1.0 if game.reduced_motion else 0.72+0.28*sin(clock*(6 if echo else 3))
+   if pulse_ends[hand.index]>clock:beat=1.6
+   for band in range(3):
+    canvas.draw_style_box(style(Color.TRANSPARENT,Color(glow_color,snappedf(minf(1,beat*(0.62-band*0.18)),0.05)),int(card_radius(hand.rect)*1.1)+band*3,3),hand.rect.grow(1+band*3))
+   if echo:
+    var tag=Rect2(hand.rect.position+Vector2(hand.rect.size.x*0.22,hand.rect.size.y*0.44),Vector2(hand.rect.size.x*0.56,hand.rect.size.y*0.085))
+    canvas.draw_style_box(style(Color(0.06,0.03,0.09,0.92),color,8,2),tag)
+    outlined('COMBO',tag,int(tag.size.y*0.72),color.lightened(0.45))
   if play_blocked:
-   canvas.draw_rect(hand.rect,Color(0.025,0.02,0.035,0.55))
-  elif not ready and card.cost<=state.players[0].mana:
+   canvas.draw_style_box(style(Color(0.025,0.02,0.035,0.50),Color.TRANSPARENT,int(card_radius(hand.rect)),0),hand.rect)
+  elif not ready and hand.cost<=state.players[0].mana:
    var reason='Campo cheio' if hand.full else 'Sem alvo'
    text(reason,Rect2(hand.rect.position+hand.rect.size*Vector2(0,0.38),hand.rect.size),maxi(9,int(hand.rect.size.x*0.12)),PAPER,true,true)
-  if card.cost>state.players[0].mana:
+  if hand.cost>state.players[0].mana:
    var tag=Rect2(hand.rect.position+hand.rect.size*Vector2(0.12,0.39),hand.rect.size*Vector2(0.76,0.14))
-   canvas.draw_rect(tag,INK)
-   text('Falta %d'%int(card.cost-state.players[0].mana),tag,int(tag.size.y*0.76),PAPER,true,true)
+   canvas.draw_style_box(style(Color(0.05,0.04,0.09,0.90),Color('5c86c9'),8,1),tag)
+   text('Falta %d'%int(hand.cost-state.players[0].mana),tag,int(tag.size.y*0.76),PAPER,true,true)
   if game.selected_card==hand.index:paint_card_selection(hand.rect)
   canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
  if game.drag.is_empty():
@@ -1650,42 +1745,49 @@ func paint_battle() -> void:
   if game.drag.kind!='unit':paint_targets(game.drag)
   if game.drag.kind=='card':paint_drop_preview()
   if game.drag.kind=='card':
+   if game.cards[game.drag.id].get('target','none')!='none':arrow(layout_hand_origin(),game.pointer,element_color(game.cards[game.drag.id].element))
    var held_rect=held_card_rect()
+   face_cost=state.card_cost(0,game.drag.id)
    paint_card(game.drag.id,held_rect,0,Color.WHITE,true)
+   face_cost=-1
    paint_card_selection(held_rect)
 
   else:
    arrow(game.drag.origin,game.pointer,Color('ed694a'))
   var preview=drag_preview()
   if not preview.is_empty():paint_drag_result(preview)
- for anim in game.active_actions:
-  var anim_time=visual_action_age(anim)
-  if not game.reduced_motion and anim.kind=='card' and anim.card_kind!='spell' and anim_time<0.62:
-   var size=Vector2(170,255)
-   var at=anim.origin.lerp(anim.destination,clampf(anim_time/0.6,0,1))
-   paint_card(anim.id,Rect2(at-size/2,size),0,Color(1,1,1,clampf(1-anim_time/0.85,0,1)))
-  if not game.reduced_motion:fx.action(anim,anim_time)
  var p=state.players[0]
  if p.health<=10 and not game.reduced_motion:
   var strength=0.10+0.05*sin(clock*3.0)
   for band in range(10):
    canvas.draw_rect(Rect2(Vector2.ZERO,game.logical_size).grow(-band*3.0),Color(0.9,0.02,0.04,strength*(1-band/10.0)*3),false,3.1)
  var bar=energy_bar()
- var bar_width=bar.size.x
- canvas.draw_style_box(style(Color('181027'),Color('bd904a'),8,2),bar)
+ canvas.draw_style_box(style(Color(0.06,0.04,0.12,0.94),Color('bd904a'),int(bar.size.y/2),2),bar)
  if energy_pulse_end>clock:
-  canvas.draw_rect(bar.grow(2),Color(0.58,0.90,1,(energy_pulse_end-clock)/0.6),false,5,true)
- var cells=Rect2(bar.position+Vector2(bar_width*0.42,5),Vector2(bar_width*0.55,bar.size.y-10))
+  canvas.draw_style_box(style(Color.TRANSPARENT,Color(0.58,0.90,1,snappedf((energy_pulse_end-clock)/0.6,0.1)),int(bar.size.y/2)+3,4),bar.grow(3))
+ var total=int(p.max_mana)
+ var label_width=bar.size.x*0.17
+ var step=(bar.size.x-label_width-12)/total
  var charge=float(p.mana)+game.energy_elapsed/game.ENERGY_SECONDS
- for i in range(int(p.max_mana)):
-  var cell=Rect2(cells.position+Vector2(cells.size.x*i/p.max_mana,0),Vector2(cells.size.x/p.max_mana-2,cells.size.y))
-  canvas.draw_rect(cell,Color('302c4b'))
-  canvas.draw_rect(Rect2(cell.position,Vector2(cell.size.x*clampf(charge-i,0,1),cell.size.y)),Color('53b6ff'))
- text('Energia  %d/%d' % [p.mana,p.max_mana],Rect2(bar.position+Vector2(3,1),Vector2(bar_width*0.41,bar.size.y)),int(bar.size.y*0.57),PAPER,true,true)
+ for i in range(total):
+  var at=Vector2(bar.position.x+label_width+step*(i+0.5),bar.get_center().y)
+  var filled=clampf(charge-i,0,1)
+  var size=minf(step*1.08,bar.size.y*1.02)
+  ui_icon('cost',at,size,Color(0.24,0.24,0.34,1))
+  if filled>=1:ui_icon('cost',at,size)
+  elif filled>0:
+   var cell=Rect2(0,1520,128,128)
+   canvas.draw_texture_rect_region(CARD_UI,Rect2(at.x-size/2,at.y+size*(0.5-filled),size,size*filled),Rect2(cell.position+Vector2(0,128*(1-filled)),Vector2(128,128*filled)),Color(0.62,0.72,0.95,1))
+ outlined('%d/%d'%[p.mana,total],Rect2(bar.position+Vector2(6,0),Vector2(label_width,bar.size.y)),int(bar.size.y*0.62),Color('bfe6ff'))
+ paint_combo(p)
+
+func layout_hand_origin() -> Vector2:
+ var index=int(game.drag.get('index',0))
+ return hand_views[index].base_rect.get_center()-Vector2(0,hand_views[index].base_rect.size.y*0.4) if index<hand_views.size() else layout.player_hero.get_center()
 
 func energy_bar() -> Rect2:
- var width=minf(layout.w*0.76,540.0)
- return Rect2((layout.w-width)/2,layout.h*0.954,width,clampf(layout.h*0.04,29,48))
+ var width=minf(layout.w*0.80,600.0)
+ return Rect2((layout.w-width)/2+(38 if game.portrait else 0),layout.h*0.954,width,clampf(layout.h*0.036,34,52))
 
 func line_glow(a: Vector2,b: Vector2,color: Color,width=3.0) -> void:
  canvas.draw_line(a,b,Color(color,0.14),width*5)
@@ -1696,7 +1798,7 @@ func paint_drop_preview() -> void:
  var player=game.rules.players[0]
  var index=int(game.drag.index)
  var card=game.cards[game.drag.id]
- if player.play_delay>0 or card.cost>player.mana:return
+ if game.rules.card_cost(0,game.drag.id)>player.mana:return
  var rim=Color(0.55,1,0.76,0.8)
  var landing=Rect2()
  if card.kind=='minion' and game.rules.can_play(0,index).ok:
@@ -1780,9 +1882,9 @@ func collection_card(info: Dictionary) -> void:
  var size=rect.size
  paint_card(info.id,rect)
  if info.count>0:
-  var copies=Rect2(rect.position+size*Vector2(0.435,0.075),size*Vector2(0.13,0.088))
+  var copies=Rect2(rect.position+size*Vector2(0.40,0.845),size*Vector2(0.20,0.105))
   canvas.draw_style_box(style(Color('153354'),Color('bd9b50'),5,1),copies)
-  text(str(info.count),copies,maxi(9,int(size.x*0.087)),Color.WHITE,true,true)
+  outlined('×'+str(info.count),copies,maxi(9,int(size.x*0.12)))
 
 func paint_collection() -> void:
  var w: float=layout.w
@@ -1830,7 +1932,7 @@ func paint_button(info: Dictionary) -> void:
  var rect: Rect2=info.rect
  var enabled=info.enabled
  var primary=info.primary
- if info.id=='opponent_tip':return
+ if info.id in ['opponent_tip','combo']:return
  if info.id=='solar':
   var bar=energy_bar()
   canvas.draw_style_box(style(Color('703515'),Color('ffce60').lerp(Color.WHITE,0.25 if game.reduced_motion else 0.25+0.2*sin(clock*4)),8,2),bar)
@@ -1841,8 +1943,31 @@ func paint_button(info: Dictionary) -> void:
   text('10/10   ·   '+info.label,Rect2(bar.position+Vector2(0,1),bar.size),int(bar.size.y*0.58),Color('fff0ba'),true,true)
   return
  if info.id=='power':
-  canvas.draw_texture_rect(slice(spells,0,4,4),rect,false)
-  badge(rect.position+rect.size*Vector2(0.81,0.83),'2',Color('287cb2') if enabled else Color('414054'),12)
+  var center=rect.get_center()
+  var radius=rect.size.x/2
+  var glow=0.0 if not enabled else 0.8 if game.reduced_motion else 0.55+0.35*sin(clock*4)
+  if enabled:
+   for band in range(3):canvas.draw_arc(center,radius+3+band*3,0,TAU,48,Color(1,0.62,0.22,glow*(0.8-band*0.25)),3.5,true)
+  ui_icon('fire',center,rect.size.x*1.08,Color.WHITE if enabled else Color(0.42,0.40,0.48))
+  var wait: float=game.rules.players[0].power_delay
+  if wait>0:canvas.draw_arc(center,radius*0.80,-PI/2,-PI/2+TAU*(1-wait/game.rules.REUSE_SECONDS),40,Color('80e6ff'),6,true)
+  var cost_at=rect.position+rect.size*Vector2(0.88,0.12)
+  ui_icon('cost',cost_at,rect.size.x*0.46,Color.WHITE if enabled else Color(0.6,0.6,0.7))
+  outlined('2',Rect2(cost_at-rect.size*0.2,rect.size*0.4),int(rect.size.x*0.25))
+  return
+ if info.id in ['settings','help','pause','emotes'] and game.screen=='battle' and game.panel.is_empty():
+  var center=rect.get_center()
+  var radius=rect.size.x/2
+  canvas.draw_circle(center,radius,Color(0.07,0.04,0.10,0.86),true,-1,true)
+  canvas.draw_arc(center,radius-1,0,TAU,40,GOLD,2.5,true)
+  match info.id:
+   'pause':
+    for x in [-1,1]:canvas.draw_style_box(style(Color('f1dfb6ff'),Color.TRANSPARENT,2,0),Rect2(center+Vector2(x*radius*0.24-radius*0.12,-radius*0.38),Vector2(radius*0.24,radius*0.76)))
+   'emotes':
+    canvas.draw_colored_polygon(PackedVector2Array([center+Vector2(-0.30,0.12)*radius,center+Vector2(-0.34,0.60)*radius,center+Vector2(0.08,0.20)*radius]),PAPER)
+    canvas.draw_style_box(style(Color('f1dfb6ff'),Color.TRANSPARENT,int(radius*0.3),0),Rect2(center+Vector2(-0.54,-0.46)*radius,Vector2(1.08,0.74)*radius))
+    for x in [-1,0,1]:canvas.draw_circle(center+Vector2(x*0.26,-0.09)*radius,radius*0.085,Color('2a1a2e'),true,-1,true)
+   _:outlined(info.label,Rect2(rect.position+Vector2(0,-1),rect.size),int(radius*1.08),PAPER)
   return
  var fill=Color('c9a362') if primary else Color('382a25')
  if not enabled:fill=fill.darkened(0.35)
@@ -1889,7 +2014,7 @@ func paint_panel() -> void:
    var progress=1.0 if game.reduced_motion else smoothstep(0.0,0.3,game.chest_time-i*0.16)
    var card_rect=Rect2(rect.position+Vector2(48+i*161,105+(1-progress)*18),Vector2(142,195))
    if progress>0:
-    paint_card(reward.id,card_rect,0,Color(1,1,1,progress),true,{},0,false)
+    paint_card(reward.id,card_rect,0,Color(1,1,1,progress))
    var label='+%d moedas'%reward.coins if reward.coins>0 else 'NOVA CARTA'
    if progress>=0.99:text(label,Rect2(rect.position+Vector2(44+i*161,313),Vector2(150,32)),18,GOLD,true,true)
  elif game.panel=='credits':
