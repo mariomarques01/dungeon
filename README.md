@@ -55,6 +55,8 @@ python3 scripts/art/make_sfx.py godot/tavern_assets/premium/sfx
 python3 scripts/art/make_card_sfx.py godot/tavern_assets/premium/cards
 ```
 
+As telas de vitória e derrota usam as pinturas em `godot/tavern_assets/result`. `scripts/art/make_result_art.py` separa fundo e placas e apaga os números pintados; o jogo escreve troféus, moedas, XP e baú. As placas mantêm a proporção em qualquer tela, e só o fundo estica.
+
 ## Desenvolvimento
 
 Importe `godot/project.godot` no Godot 4.4.1. O jogo ativo usa:

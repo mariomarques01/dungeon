@@ -121,6 +121,8 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
   s=await state();if(!s.done)await advance(1000);
  }
  await mine();s=await state();assert(s.done,'Complete match should end');assert(spellPlayed,'A spell should have been dragged and resolved');assert(creaturesPlayed>1&&attacks>1,JSON.stringify({creaturesPlayed,attacks}));assert(s.profile.coins>50&&s.profile.xp>35);await shot('result');
+  // The plates are revealed in sequence; the buttons open at the end of it.
+ await advanceUntil(s=>s.buttons.some(b=>b.id==='home'&&b.enabled));await advance(400);
  const saved=s.profile;await click('home');await page.clock.resume();await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>window.__dungeonState);assert.deepEqual((await state()).profile,saved);
  // Touch-only mobile drag: one finger, no synthetic mouse fallback.
  const mobile=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});mobile.on('pageerror',e=>errors.push(e.message));mobile.on('console',m=>{if(m.type()==='error')errors.push(m.text())});

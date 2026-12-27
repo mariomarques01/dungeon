@@ -143,6 +143,21 @@ func run() -> void:
  game.check_result()
  game.check_result()
  check(game.profile.chests==[0,0,1],'Victory must award exactly one chest')
+ for info in [[Vector2(390,844),true],[Vector2(390,664),true],[Vector2(844,390),false]]:
+  game.size=info[0]
+  game.layout_board()
+  game.view.result_time=0
+  game.view.prepare()
+  check(game.view.buttons.filter(func(b):return b.id in ['home','chests']).all(func(b):return not b.enabled),'Result buttons must wait for the reveal')
+  game.view.result_time=3
+  game.view.prepare()
+  var plates: Dictionary=game.view.result_layout().plates
+  var order: Array=plates.values().map(func(p):return p.rect)
+  var fits=true
+  for i in range(order.size()):
+   fits=fits and Rect2(Vector2.ZERO,game.logical_size).grow(1).encloses(order[i]) and (i==0 or order[i].position.y>=order[i-1].end.y-1)
+  check(fits and plates.has('chest'),'Result plates must fit without overlap at '+str(info[0]))
+  check(game.view.buttons.filter(func(b):return b.id in ['home','chests'] and b.enabled).size()==2,'Result must offer the chest and the way back')
  game.activate_button('chests')
  game.activate_button('close')
  check(game.panel=='result','Rewards opened after victory must return to the result')
