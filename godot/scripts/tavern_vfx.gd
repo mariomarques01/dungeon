@@ -868,6 +868,7 @@ func enemy_points(side: int) -> Array:
 # cause is the ability announced just before the event; victim is the card that was hit.
 func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction: Vector2,cause: Dictionary={},victim='') -> void:
  if v.game.reduced_motion:return
+ v.stage.touched(event,at,action,cause,index)
  var amount=int(event.get('amount',0))
  var blow=event.kind in ['damage','shield_break']
  if not cause.is_empty() and signs.reach(cause.id,event.kind,cause.at,at,amount,index):
@@ -930,10 +931,14 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
    if v.game.cards[event.id].get('legendary',false):explode(style,4,at,Vector2.ZERO)
 
 func landed(id: String,at: Vector2) -> void:
- if not v.game.reduced_motion:signs.arrive(id,at)
+ if v.game.reduced_motion:return
+ signs.arrive(id,at)
+ v.stage.landed(id,at)
 
 func ability(id: String,at: Vector2,side: int) -> void:
- if not v.game.reduced_motion:signs.ability(id,at,side)
+ if v.game.reduced_motion:return
+ signs.ability(id,at,side)
+ v.stage.ability(id,at)
 
 # ------------------------------------------------------------------ clock
 func tick(delta: float) -> void:
@@ -953,7 +958,7 @@ func advance(delta: float) -> void:
  if layout.is_empty():return
  var bounds=Vector2(layout.w,layout.h)
  # Panels and the card reader stay readable above every effect.
- var visible: bool=v.game.screen=='battle' and v.game.panel.is_empty() and v.game.inspect_id.is_empty() and not v.game.reduced_motion
+ var visible: bool=v.game.screen=='battle' and (v.game.panel.is_empty() or v.falling()) and v.game.inspect_id.is_empty() and not v.game.reduced_motion
  top.visible=visible
  ground.visible=visible
  flash_rect.position=-bounds*0.2;flash_rect.size=bounds*1.4
