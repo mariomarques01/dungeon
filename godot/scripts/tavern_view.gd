@@ -851,10 +851,11 @@ func prepare() -> void:
   var r=panel_rect()
   button('resume',Rect2(r.position+Vector2(55,105),Vector2(r.size.x-110,60)),'CONTINUAR',true,true)
  if game.panel=='result':
-  var r=panel_rect()
-  if game.chest_reward>=0:
-   button('chests',Rect2(r.position+Vector2(55,383),Vector2(r.size.x-110,48)),'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS')
-  button('home',Rect2(r.position+Vector2(55,r.size.y-69 if game.chest_reward>=0 else r.size.y-105),Vector2(r.size.x-110,60)),'VOLTAR À TAVERNA',true,true)
+  var plates: Dictionary=result_layout().plates
+  # Taps wait for the buttons to appear, so a last battle tap does not skip the screen.
+  var open=game.reduced_motion or result_time>=RESULT_BUTTONS_AT
+  if plates.has('chest'):button('chests',plates.chest.rect,'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS',open)
+  button('home',plates.home.rect,'VOLTAR À TAVERNA',open,true)
  for key in nodes.keys():
   if used.has(key):continue
   var stale: TextureRect=nodes[key]
@@ -1435,9 +1436,11 @@ func outlined(value: String,rect: Rect2,preferred_size: int,color=Color.WHITE) -
  var width=game.title_font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
  if width>rect.size.x:font_size=maxi(1,int(font_size*rect.size.x/width))
  var height=game.title_font.get_height(font_size)
- var at=Vector2(rect.position.x,rect.get_center().y-height/2+game.title_font.get_ascent(font_size))
- canvas.draw_string_outline(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,font_size,maxi(3,int(font_size*0.26)),Color(0.07,0.03,0.05,color.a))
- canvas.draw_string(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,font_size,color)
+ # Two spare pixels per side: a rounded width must not drop the last character.
+ var room=rect.size.x+4
+ var at=Vector2(rect.position.x-2,rect.get_center().y-height/2+game.title_font.get_ascent(font_size))
+ canvas.draw_string_outline(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,room,font_size,maxi(3,int(font_size*0.26)),Color(0.07,0.03,0.05,color.a))
+ canvas.draw_string(game.title_font,at,value,HORIZONTAL_ALIGNMENT_CENTER,room,font_size,color)
 
 var fitted={}
 
@@ -1985,7 +1988,159 @@ func paint_button(info: Dictionary) -> void:
  var y=rect.position.y+(rect.size.y-font_size*1.16*lines)/2
  text(info.label,Rect2(rect.position.x+6,y,rect.size.x-12,rect.size.y),font_size,Color('35251b') if primary else PAPER,true,true)
 
+# ------------------------------------------------------------------ result
+# Boxes measured on the supplied paintings: [box on the painting, top in the plate atlas].
+const RESULT_BUTTONS_AT=1.0
+const RESULT_ART={
+ 'win':{'back':preload("res://tavern_assets/result/victory.jpg"),'plates':preload("res://tavern_assets/result/victory_plates.webp"),
+  'head':Rect2(20,172,900,514),'middle':Vector2(700,1180),'first':684.0,'last':1528.0,
+  'boxes':{'trophies':[Rect2(46,684,850,118),0],'rewards':[Rect2(54,802,836,408),122],'chest':[Rect2(88,1208,764,176),534],'home':[Rect2(154,1390,632,138),714]},
+  'change':Rect2(205,709,79,52),'total':Rect2(604,708,72,54),'coins':Rect2(190,1040,210,66),'xp':Rect2(542,1040,210,66),'chest':Rect2(366,1238,300,56)},
+ 'lose':{'back':preload("res://tavern_assets/result/defeat.jpg"),'plates':preload("res://tavern_assets/result/defeat_plates.webp"),
+  'head':Rect2(36,56,950,560),'middle':Vector2(630,1140),'first':624.0,'last':1332.0,
+  'boxes':{'trophies':[Rect2(94,624,836,130),0],'rewards':[Rect2(134,754,756,432),134],'home':[Rect2(150,1186,722,146),570]},
+  'change':Rect2(238,656,92,54),'total':Rect2(637,656,74,54),'coins':Rect2(256,1006,204,62),'xp':Rect2(568,1006,204,62)},
+}
+const RESULT_RIBBON=preload("res://tavern_assets/result/ribbon.webp")
+
+func result_art() -> Dictionary:
+ return RESULT_ART['win' if game.rules.outcome=='win' else 'lose']
+
+# The background fills the window. The plates keep their proportions and share the spare height.
+func result_layout() -> Dictionary:
+ var art_info=result_art()
+ var native: Vector2=art_info.back.get_size()
+ var screen_rect: Rect2=game.board_transform.affine_inverse()*Rect2(Vector2.ZERO,game.size)
+ var keys=['trophies','rewards','chest','home'] if game.chest_reward>=0 and art_info.boxes.has('chest') else ['trophies','rewards','home']
+ var plates={}
+ if game.portrait:
+  var k=minf(screen_rect.size.x/native.x,layout.h/native.y)
+  var origin=Vector2(screen_rect.get_center().x-native.x*k/2,screen_rect.position.y)
+  var spare=maxf(0,layout.h-native.y*k)
+  # Tall phones: the plates grow as far as the painted frame allows.
+  var widest=0.0
+  for key in keys:widest=maxf(widest,art_info.boxes[key][0].size.x)
+  var zoom=clampf(1.0+0.45*spare/(native.y*k),1.0,maxf(1.0,0.93*native.x/widest))
+  for key in keys:spare-=art_info.boxes[key][0].size.y*k*(zoom-1.0)
+  # Short wins without a chest leave its room to the other plates.
+  var free=maxf(0,spare)
+  for key in art_info.boxes:
+   if key not in keys:free+=art_info.boxes[key][0].size.y*k
+  var y: float=art_info.first*k
+  for index in range(keys.size()):
+   var box: Rect2=art_info.boxes[keys[index]][0]
+   y+=free/(keys.size()+1)
+   var shown=box.size*k*zoom
+   plates[keys[index]]={'rect':Rect2(origin+Vector2(box.get_center().x*k-shown.x/2,y),shown),'k':k*zoom}
+   y+=shown.y
+  return {'plates':plates,'screen':screen_rect,'k':k,'origin':origin}
+ # Wide screens: the crest on the left, the plates on the right.
+ var tall=0.0
+ var wide=0.0
+ for key in keys:
+  tall+=art_info.boxes[key][0].size.y+14
+  wide=maxf(wide,art_info.boxes[key][0].size.x)
+ var scale_factor=minf(layout.h*0.94/tall,layout.w*0.47/wide)
+ var head: Rect2=art_info.head
+ var head_scale=minf(layout.w*0.46/head.size.x,layout.h*0.86/head.size.y)
+ var y=(layout.h-tall*scale_factor)/2
+ for key in keys:
+  var box: Rect2=art_info.boxes[key][0]
+  plates[key]={'rect':Rect2(Vector2(layout.w*0.745-box.size.x*scale_factor/2,y),box.size*scale_factor),'k':scale_factor}
+  y+=(box.size.y+14)*scale_factor
+ return {'plates':plates,'screen':screen_rect,'head':Rect2(Vector2(layout.w*0.255-head.size.x*head_scale/2,(layout.h-head.size.y*head_scale)/2),head.size*head_scale)}
+
+func result_number(value: String,box: Rect2,plate: Dictionary,source: Rect2,color: Color,size: float) -> void:
+ var rect=Rect2(plate.shown.position+(box.position-source.position)*plate.k,box.size*plate.k)
+ outlined(value,rect,int(size*plate.k),color)
+
+func paint_result() -> void:
+ var outcome: String=game.rules.outcome
+ var art_info=result_art()
+ var back: Texture2D=art_info.back
+ var native=back.get_size()
+ var map=result_layout()
+ var full: Rect2=map.screen
+ var time=99.0 if game.reduced_motion else result_time
+ var ribbon=Rect2(205,372,617,128)
+ if game.portrait:
+  # Only the band behind the plates absorbs the extra height.
+  var k: float=map.k
+  var bands: Vector2=art_info.middle
+  var top=Rect2(full.position,Vector2(full.size.x,bands.x*k))
+  var low=(native.y-bands.y)*k
+  canvas.draw_texture_rect_region(back,top,Rect2(0,0,native.x,bands.x))
+  canvas.draw_texture_rect_region(back,Rect2(full.position.x,top.end.y,full.size.x,maxf(1,full.size.y-top.size.y-low)),Rect2(0,bands.x,native.x,bands.y-bands.x))
+  canvas.draw_texture_rect_region(back,Rect2(full.position.x,full.end.y-low,full.size.x,low),Rect2(0,bands.y,native.x,native.y-bands.y))
+  ribbon=Rect2(map.origin+ribbon.position*k,ribbon.size*k)
+ else:
+  var crop=native.x*full.size.y/full.size.x
+  canvas.draw_texture_rect_region(back,full,Rect2(0,clampf(native.y*0.62-crop/2,0,maxf(0,native.y-crop)),native.x,minf(crop,native.y)),Color(0.42,0.38,0.46))
+  var head: Rect2=map.head
+  canvas.draw_style_box(style(Color(0.05,0.02,0.05,0.7),GOLD,18,3),head.grow(8))
+  canvas.draw_texture_rect_region(back,head,art_info.head)
+  var ratio=head.size.x/art_info.head.size.x
+  ribbon=Rect2(head.position+(ribbon.position-art_info.head.position)*ratio,ribbon.size*ratio)
+ if outcome=='draw':
+  canvas.draw_texture_rect(RESULT_RIBBON,ribbon,false)
+  outlined('EMPATE',ribbon,int(ribbon.size.y*0.92),Color('dfe5ee'))
+ if not game.reduced_motion:paint_result_motes(full,outcome=='win')
+ var order=0
+ for key in map.plates:
+  var plate: Dictionary=map.plates[key]
+  var entry: Array=art_info.boxes[key]
+  var t=clampf((time-0.22-order*0.17)/0.34,0,1)
+  order+=1
+  if t<=0:continue
+  # Each plate drops in with a small overshoot; buttons answer the finger.
+  var grow=1.0+0.16*pow(1.0-t,2)
+  if key in ['chest','home']:
+   var held=game.press.get('id','')==('chests' if key=='chest' else 'home')
+   if held:grow*=0.965
+   elif time>RESULT_BUTTONS_AT and key=='home' and not game.reduced_motion:grow*=1.0+0.010*sin(clock*3.2)
+  var rect: Rect2=plate.rect
+  var shown=Rect2(rect.get_center()-rect.size*grow/2,rect.size*grow)
+  shown.position.y+=26*pow(1.0-t,3)
+  var source: Rect2=entry[0]
+  canvas.draw_texture_rect_region(art_info.plates,shown,Rect2(source.position.x,entry[1],source.size.x,source.size.y),Color(1,1,1,t))
+  if t<1:continue
+  plate={'shown':shown,'k':shown.size.x/source.size.x}
+  match key:
+   'trophies':
+    var change: int=game.trophy_change
+    result_number('%+d'%change if change!=0 else '0',art_info.change,plate,source,Color('ffe08a') if change>0 else Color('ff5a4d') if change<0 else PAPER,52)
+    result_number(str(int(game.profile.trophies)),art_info.total,plate,source,Color('ffe08a'),46)
+   'rewards':
+    var count=1.0 if game.reduced_motion else smoothstep(0,0.55,time-0.72)
+    var coins=50 if outcome=='win' else 10 if outcome=='draw' else 5
+    var xp=35 if outcome=='win' else 12 if outcome=='draw' else 8
+    result_number('+%d'%roundi(coins*count),art_info.coins,plate,source,Color('ffe791'),58)
+    result_number('+%d'%roundi(xp*count),art_info.xp,plate,source,Color('ffe791'),58)
+   'chest':
+    var box: Rect2=art_info.chest
+    var name_rect=Rect2(shown.position+(box.position-source.position)*plate.k,box.size*plate.k)
+    var label: String='BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()
+    var font_size=int(43*plate.k)
+    var width=game.title_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+    outlined(label,Rect2(name_rect.position,Vector2(minf(width+2,name_rect.size.x),name_rect.size.y)),font_size,Color('ffe791'))
+
+# Gold falls on a victory; embers rise from a defeat.
+func paint_result_motes(full: Rect2,won: bool) -> void:
+ for i in range(22):
+  var lane=fposmod(i*0.6180,1.0)
+  var cycle=fposmod(result_time*(0.10+0.05*fposmod(i*0.37,1.0))+i*0.271,1.0)
+  var x=full.position.x+full.size.x*lane+sin(result_time*1.3+i)*14
+  var y=full.position.y+full.size.y*(cycle if won else 1.0-cycle)
+  var glow_color=Color('ffd86a') if won else Color('ff7a2a')
+  glow_color.a=sin(cycle*PI)*0.75
+  var size=2.0+2.6*fposmod(i*0.43,1.0)
+  canvas.draw_circle(Vector2(x,y),size*2.3,Color(glow_color,glow_color.a*0.22))
+  canvas.draw_circle(Vector2(x,y),size,glow_color)
+
 func paint_panel() -> void:
+ if game.panel=='result':
+  paint_result()
+  return
  canvas.draw_rect(Rect2(Vector2.ZERO,game.logical_size),Color(0.01,0.02,0.04,0.70))
  var rect=panel_rect()
  canvas.draw_style_box(style(Color('17202b'),Color('b49b6e'),20),rect)
@@ -2025,30 +2180,5 @@ func paint_panel() -> void:
  elif game.panel=='credits':
   text('Créditos de áudio',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),28,PAPER,true,true)
   wrapped('Dark Descent — Matthew Pablo, matthewpablo.com. CC BY 3.0. Música convertida e normalizada.\n\nEfeitos elementais — leohpaz, CC BY 4.0. Impactos e criaturas — rubberduck e artisticdude, CC0.\n\nFontes, links e alterações estão descritos no projeto.'.replace('\n',' '),Rect2(rect.position+Vector2(45,110),Vector2(rect.size.x-90,340)),21,PAPER)
- elif game.panel=='result':
-  var result=game.rules.outcome
-  var center=rect.position+Vector2(rect.size.x/2,85)
-  var medal_color=GOLD if result=='win' else Color('92bdd7')
-  var reveal=1.0 if game.reduced_motion else smoothstep(0,0.5,result_time)
-  center.y+=(1-reveal)*(-32 if result=='win' else 28)
-  fx.c=canvas;fx.ring(center,32+16*reveal,medal_color,0.8,0 if game.reduced_motion else result_time*0.3)
-  if result=='lose':
-   for side in [-1,1]:
-    var start=center+Vector2(side*48,0)
-    canvas.draw_polyline(PackedVector2Array([start,start+Vector2(side*18,10)*reveal,start+Vector2(side*28,4)*reveal,start+Vector2(side*49,22)*reveal]),medal_color,3,true)
-  text('★' if result=='win' else '✦',Rect2(center-Vector2(30,36),Vector2(60,65)),49,medal_color,true,true)
-  text('VITÓRIA!' if result=='win' else 'EMPATE' if result=='draw' else 'DERROTA',Rect2(rect.position+Vector2(35,160),Vector2(rect.size.x-70,65)),48,medal_color,true,true)
-  text('%+d troféus · %d no total'%[game.trophy_change,game.profile.trophies],Rect2(rect.position+Vector2(25,242),Vector2(rect.size.x-50,35)),20,PAPER,true)
-  var coins=50 if result=='win' else 10 if result=='draw' else 5
-  var xp=35 if result=='win' else 12 if result=='draw' else 8
-  for i in range(2):
-   if not game.reduced_motion and result_time<0.32+i*0.12:continue
-   var reward=Rect2(rect.position+Vector2(60+i*230,302),Vector2(210,77))
-   canvas.draw_style_box(style(Color('24303a'),Color('6f654f'),12),reward)
-   text(('+'+str(coins)+' MOEDAS') if i==0 else ('+'+str(xp)+' XP'),Rect2(reward.position+Vector2(5,23),reward.size-Vector2(10,20)),24,GOLD if i==0 else Color('a3daff'),true,true)
-  if result=='win' and not game.reduced_motion:
-   for i in range(12):
-    var point=rect.position+Vector2(30+fposmod(i*43.0+sin(clock+i)*10,rect.size.x-60),fposmod(result_time*40+i*37,rect.size.y-130))
-    canvas.draw_circle(point,2.5,Color(GOLD,0.6))
  for button_info in buttons:
   if button_info.id in game.PANEL_BUTTONS[game.panel]:paint_button(button_info)
