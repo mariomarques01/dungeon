@@ -1,4 +1,4 @@
-name: Publicar Dungeon Cards no GitHub Pages
+name: Publicar Duelo das Lendas no GitHub Pages
 on:
   push:
     branches: [main]
@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p site/classic site/godot
           cp -R web/godot/. site/
-          redirect='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Duelos da Taverna</title><script>location.replace(new URL("../"+location.search+location.hash,location.href));</script><a href="../">Abrir Duelos da Taverna</a></html>'
+          redirect='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Duelo das Lendas</title><script>location.replace(new URL("../"+location.search+location.hash,location.href));</script><a href="../">Abrir Duelo das Lendas</a></html>'
           printf '%s\n' "$redirect" > site/godot/index.html
           printf '%s\n' "$redirect" > site/classic/index.html
           cp site/index.html site/404.html

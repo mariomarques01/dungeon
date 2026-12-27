@@ -1,8 +1,8 @@
-# Dungeon — Duelos da Taverna
+# Duelo das Lendas
 
 Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real contra a IA.
 
-[Jogar Duelos da Taverna](https://mariomarques01.github.io/dungeon/)
+[Jogar Duelo das Lendas](https://mariomarques01.github.io/dungeon/)
 
 ## Como jogar
 
@@ -56,6 +56,8 @@ python3 scripts/art/make_fx_textures.py godot/tavern_assets/premium
 python3 scripts/art/make_sfx.py godot/tavern_assets/premium/sfx
 python3 scripts/art/make_card_sfx.py godot/tavern_assets/premium/cards
 ```
+
+A marca **Duelo das Lendas** sai de `scripts/art/make_brand.py`: ele recorta o emblema da pintura inicial (`web/pwa/logo.webp`, tela de carregamento), monta os ícones e apaga os rótulos pintados nos botões; o jogo escreve os rótulos na resolução da tela. Precisa da pintura original com rótulos (`git show ae55f5c:godot/tavern_assets/menu/home.jpg`).
 
 As telas de vitória e derrota usam as pinturas em `godot/tavern_assets/result`. `scripts/art/make_result_art.py` separa fundo e placas e apaga os números pintados; o jogo escreve troféus, moedas, XP e baú. As placas mantêm a proporção em qualquer tela, e só o fundo estica.
 

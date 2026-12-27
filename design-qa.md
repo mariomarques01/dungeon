@@ -1,4 +1,4 @@
-# Duelos da Taverna — QA
+# Duelo das Lendas — QA
 
 final result: passed
 

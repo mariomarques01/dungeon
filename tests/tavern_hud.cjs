@@ -11,6 +11,8 @@ const path=require('node:path');
   await page.goto(url.href);
   await page.waitForFunction(()=>window.__dungeonState?.screen==='home');
   const manifest=await page.evaluate(async()=> (await fetch(document.querySelector('link[rel=manifest]').href)).json());
+  assert.equal(manifest.name,'Duelo das Lendas');assert.equal(await page.title(),'Duelo das Lendas');
+  assert.equal(await page.evaluate(async()=>(await fetch('pwa/logo.webp')).ok),true,'The loading emblem must be published');
   assert.equal(manifest.display,'standalone');
   async function tapButton(id){
    const p=await page.evaluate(id=>{

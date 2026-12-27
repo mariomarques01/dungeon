@@ -850,7 +850,7 @@ func prepare() -> void:
   # Taps wait for the buttons to appear, so a last battle tap does not skip the screen.
   var open=game.reduced_motion or result_time>=RESULT_BUTTONS_AT
   if plates.has('chest'):button('chests',plates.chest.rect,'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS',open)
-  button('home',plates.home.rect,'VOLTAR À TAVERNA',open,true)
+  button('home',plates.home.rect,'VOLTAR AO INÍCIO',open,true)
  for key in nodes.keys():
   if used.has(key):continue
   var stale: TextureRect=nodes[key]
@@ -914,17 +914,33 @@ func vertical_art_y(y: float,scale_factor: float,stretch: float,bands: Array) ->
  for band in bands:result+=clampf(y-band.x,0,band.y-band.x)*stretch
  return result
 
-func prepare_home() -> void:
- if not game.panel.is_empty():return
+# Screen place of a rectangle of the home painting.
+func home_spot(source: Rect2) -> Rect2:
  var artwork=home_art_rect()
  var factor=artwork.size.x/HOME_ART.get_width()
  var stretch=vertical_art_stretch(artwork.size.y-HOME_ART.get_height()*factor,HOME_STRETCH_BANDS)
+ var top=vertical_art_y(source.position.y,factor,stretch,HOME_STRETCH_BANDS)
+ var bottom=vertical_art_y(source.end.y,factor,stretch,HOME_STRETCH_BANDS)
+ return Rect2(artwork.position+Vector2(source.position.x*factor,top),Vector2(source.size.x*factor,bottom-top))
+
+func prepare_home() -> void:
+ if not game.panel.is_empty():return
+ for item in HOME_BUTTONS:button(item[0],game.board_transform.affine_inverse()*home_spot(item[2]),item[1])
+
+# Labels are written at screen resolution, between the painted icon and the end of the button.
+func paint_home_labels(layer: CanvasItem) -> void:
  for item in HOME_BUTTONS:
   var source: Rect2=item[2]
-  var top=vertical_art_y(source.position.y,factor,stretch,HOME_STRETCH_BANDS)
-  var bottom=vertical_art_y(source.end.y,factor,stretch,HOME_STRETCH_BANDS)
-  var rect=Rect2(artwork.position+Vector2(source.position.x*factor,top),Vector2(source.size.x*factor,bottom-top))
-  button(item[0],game.board_transform.affine_inverse()*rect,item[1])
+  var main: bool=item[0]=='start'
+  var area=home_spot(Rect2(408,source.position.y,272,source.size.y))
+  var factor=area.size.x/272.0
+  var font: Font=game.title_font
+  var font_size=maxi(8,int((42 if main else 30)*factor))
+  var wide=font.get_string_size(item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+  if wide>area.size.x:font_size=int(font_size*area.size.x/wide)
+  var at=Vector2(area.position.x-2,area.get_center().y+(font.get_ascent(font_size)-font.get_descent(font_size))/2.0)
+  layer.draw_string_outline(font,at+Vector2(0,2.5*factor),item[1],HORIZONTAL_ALIGNMENT_CENTER,area.size.x+4,font_size,maxi(2,int(7*factor)),Color('5a2a06') if main else Color('0b0712'))
+  layer.draw_string(font,at,item[1],HORIZONTAL_ALIGNMENT_CENTER,area.size.x+4,font_size,Color('fff4d6') if main else Color('f6e3bd'))
 
 func paint_home_background(layer: CanvasItem) -> void:
  var artwork=home_art_rect()
@@ -935,6 +951,7 @@ func paint_home_background(layer: CanvasItem) -> void:
   var background=HOME_PORTAL.get_size()*fill
   layer.draw_texture_rect(HOME_PORTAL,Rect2((viewport-background)/2,background),false,Color(0.29,0.31,0.42))
  paint_vertical_art(layer,HOME_ART,artwork,HOME_STRETCH_BANDS)
+ paint_home_labels(layer)
 
 func paint_vertical_art(layer: CanvasItem,texture: Texture2D,artwork: Rect2,bands: Array) -> void:
  var factor=artwork.size.x/texture.get_width()
