@@ -15,7 +15,8 @@ const assert = require('node:assert/strict');
     if (/\.(wasm|pck)$/.test(e.request.url)) downloads.push(e.request.url);
   });
   const url = new URL(process.env.DUNGEON_URL || 'http://127.0.0.1:8766/godot/');
-  url.searchParams.set('qa','1');
+  // A fixed deal: the gesture below needs one of the cheap creatures in hand.
+  url.searchParams.set('qa','1');url.searchParams.set('seed','69');
   const start = Date.now();
   await page.goto(url.href,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.__dungeonState,null,{timeout:120000});
@@ -48,6 +49,7 @@ const assert = require('node:assert/strict');
   await tap('start');
   await page.waitForFunction(()=>window.__dungeonState.screen==='battle');
   await page.waitForFunction(()=>window.__dungeonState.handViews.every(v=>Math.abs(v.rect.y-window.__dungeonState.logical.y*0.851+v.rect.h/2)<2));
+  await page.waitForFunction(()=>window.__dungeonState.players[0].mana>=2);
   const gesture = await page.evaluate(()=>{
     const s=window.__dungeonState,c=document.getElementById('canvas'),r=c.getBoundingClientRect(),t=s.transform;
     const point=p=>({x:r.left+(t.x+p.x*t.scale)*r.width/c.width,y:r.top+(t.y+p.y*t.scale)*r.height/c.height});
@@ -64,6 +66,8 @@ const assert = require('node:assert/strict');
   await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.waitForFunction(()=>window.__dungeonState.players[0].board.length===1&&!window.__dungeonState.busy);
   await page.screenshot({path:'/tmp/dungeon-browser/loading-mobile.png'});
+  // The duel is live: pause it so that only the rotation could change the match.
+  await tap('pause');await page.waitForFunction(()=>window.__dungeonState.panel==='pause');
   const beforeRotation=await page.evaluate(()=>({health:window.__dungeonState.players[0].health,hand:window.__dungeonState.players[0].hand}));
   await page.setViewportSize({width:844,height:390});
   await page.waitForFunction(()=>Math.abs(window.__dungeonState.logical.x/window.__dungeonState.logical.y-844/390)<0.01);
@@ -71,6 +75,7 @@ const assert = require('node:assert/strict');
   assert(Math.abs(rotated.transform.x)<1 && Math.abs(rotated.transform.y)<1,'Landscape should fill the available canvas');
   assert.deepEqual({health:rotated.players[0].health,hand:rotated.players[0].hand},beforeRotation,'Rotation preserves the match');
   for(const card of rotated.handViews)assert(card.rect.y+card.rect.h<=rotated.logical.y+10,'Hand stays on screen in landscape');
+  await tap('resume');await page.waitForFunction(()=>window.__dungeonState.panel==='');
   await tap('settings');await page.waitForFunction(()=>window.__dungeonState.panel==='settings');
   await tap('close');await page.waitForFunction(()=>window.__dungeonState.panel==='');
   await page.screenshot({path:'/tmp/dungeon-browser/loading-landscape.png'});

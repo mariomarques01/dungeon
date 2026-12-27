@@ -79,7 +79,9 @@ cache_script = """
     } catch (_) {}
     const response = await originalFetch(input, options);
     if (cache && response.ok) {
-      const write = cache.put(url, response.clone()).then(async () => {
+      // Read the whole copy first: a streamed write of the engine could stay open forever.
+      const copy = response.clone();
+      const write = copy.arrayBuffer().then(body => cache.put(url, new Response(body, {headers: {'Content-Type': copy.headers.get('Content-Type') || ''}}))).then(async () => {
         // Keep the current pack/runtime; remove stale versions after replacement.
         for (const key of await cache.keys())
           if (!urls.has(key.url)) await cache.delete(key);

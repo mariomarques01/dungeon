@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
+const PANEL_BUTTONS={'pause':['resume','surrender'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -270,7 +270,7 @@ func local_mission_day() -> String:
 
 func refresh_daily(day: String) -> bool:
  var daily: Variant=profile.get('daily')
- if daily is Dictionary and daily.get('day')==day and daily.get('progress') is Array and daily.progress.size()==3 and daily.get('claimed') is Array and daily.claimed.size()==3:
+ if daily is Dictionary and daily.get('day')==day and valid_backup_count(daily.get('element')) and daily.element<DAILY_ELEMENTS.size() and daily.get('progress') is Array and daily.progress.size()==3 and daily.get('claimed') is Array and daily.claimed.size()==3:
   return false
  profile.daily={'day':day,'element':posmod(day.hash(),DAILY_ELEMENTS.size()),'progress':[0,0,0],'claimed':[false,false,false]}
  return true
@@ -499,24 +499,54 @@ func advance_battle(delta: float) -> void:
  advance_actions(delta)
  if rules.done:return
  release_queued(delta)
+ release_attacks(delta)
  if rival_elapsed>=rival_interval() and not rules.done:
   rival_elapsed=0
   rival_action()
 
-# A card dropped during the short global delay is kept and played as soon as it is legal.
-const QUEUE_SECONDS=1.4
+# A card dropped while another one is flying, or during the short global delay, is kept
+# and played as soon as it is legal.
+const QUEUE_SECONDS=2.0
 var queued={}
+# Attack orders against a target that is still being hit wait here, one per creature.
+var queued_attacks: Array[Dictionary]=[]
+
+func card_pending(side: int) -> bool:
+ return active_actions.any(func(a):return a.side==side and a.kind=='card' and not a.resolved)
+
+# Energy already promised to actions that have not reached their impact.
+func reserved_energy(side: int) -> int:
+ var total=0
+ for action in active_actions:
+  if action.side!=side or action.resolved:continue
+  if action.kind=='card':total+=rules.card_cost(side,action.id)
+  elif action.kind=='power':total+=Rules.SOLAR_COST if action.id=='solar' else 2
+ return total
+
+func release_attacks(delta: float) -> void:
+ for i in range(queued_attacks.size()-1,-1,-1):
+  var order=queued_attacks[i]
+  order.left-=delta
+  if order.left<=0 or not rules.can_attack(0,order.uid,order.target).ok:queued_attacks.remove_at(i)
+ for order in queued_attacks.duplicate():
+  if attack_target_check(0,order.uid,order.target).ok:
+   queued_attacks.erase(order)
+   request_attack(order.uid,order.target)
 
 func release_queued(delta: float) -> void:
  if queued.is_empty():return
+ if card_pending(0):return
  queued.left-=delta
  var hand: Array=rules.players[0].hand
  if queued.left<=0 or queued.index>=hand.size() or hand[queued.index]!=queued.id:
   queued={}
   return
- if rules.players[0].play_delay>0 or active_actions.any(func(a):return a.side==0 and a.kind=='card' and not a.resolved):return
+ if rules.players[0].play_delay>0 or target_locked(queued.target) or rules.card_cost(0,queued.id)>rules.players[0].mana-reserved_energy(0):return
  var next=queued
  queued={}
+ if not next.target.is_empty() and not rules.target_exists(next.target):
+  notify('O alvo saiu do campo.')
+  return
  request_play(next.index,next.target,next.position,next.origin)
 
 # Second tap on a selected card: play it when there is only one sensible place.
@@ -563,7 +593,8 @@ func _process(delta: float) -> void:
  if perf:perf.tick()
  if panel=='chest_reveal':chest_time+=delta*speed
  var rules_delta=0.0
- if panel!='pause':
+ hold_scene(panel=='pause' or (screen=='battle' and panel.is_empty() and not inspect_id.is_empty()))
+ if not scene_held:
   clock+=delta;toast_time=maxf(0,toast_time-delta)
   emote_time=maxf(0,emote_time-delta)
   rules_delta=delta
@@ -681,13 +712,14 @@ func collectible_ids() -> Array:
  return ids
 
 func hand_at(point: Vector2) -> int:
- if hover_card>=0 and hover_card<view.hand_views.size():
-  var hovered=view.hand_views[hover_card]
-  if hovered.get('base_rect',hovered.rect).has_point(point):return hover_card
+ # The resting place wins, so an enlarged card never steals the touch of its neighbours.
  for i in range(view.hand_views.size()-1,-1,-1):
+  if view.hand_views[i].base_rect.has_point(point):return i
+ for i in range(view.hand_views.size()-1,-1,-1):
+  if i==hover_card and i!=selected_card:continue
   var hand=view.hand_views[i]
   var local=(point-hand.rect.get_center()).rotated(-hand.angle)
-  if Rect2(-hand.rect.size/2,hand.rect.size).has_point(local) or hand.get('base_rect',hand.rect).has_point(point):return i
+  if Rect2(-hand.rect.size/2,hand.rect.size).has_point(local):return i
  return -1
 
 func target_at(point: Vector2) -> Dictionary:
@@ -755,7 +787,9 @@ func pointer_down() -> void:
   for item in view.collection_views:
    if not card_unlocked(item.id):
     if item.rect.has_point(pointer) or item.action.has_point(pointer):
-     notify('Carta bloqueada.')
+     # Players can read what they are still to win.
+     inspect_id=item.id
+     notify('Carta bloqueada. Encontre-a em baús.')
      return
     continue
    if item.action.has_point(pointer):
@@ -767,6 +801,7 @@ func pointer_down() -> void:
  var index=hand_at(pointer)
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
+  if queued.get('index',-1)==index:queued={}
   audio_engine.play('lift',-3.0,randf_range(0.95,1.06))
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
@@ -808,6 +843,8 @@ func pointer_up() -> void:
  if not drag.is_empty():
   var released=drag.duplicate(true);drag={}
   if released.kind=='card':
+   var held_hand: Array=rules.players[0].hand
+   if int(released.index)>=held_hand.size() or held_hand[int(released.index)]!=released.id:return
    if cards[released.id].kind=='minion':
     if view.layout.player_drop.has_point(pointer):request_play(int(released.index),{},drop_position(pointer),released.origin)
     else:notify('Solte a criatura no seu lado do tabuleiro.')
@@ -849,15 +886,35 @@ func drop_position(point: Vector2) -> int:
   if point.x<view.unit_views[int(board[i].uid)].rect.get_center().x:return i
  return board.size()
 
+# Reading a card stops the rules, so the effects stop with them and resume in step.
+var scene_held=false
+
+func hold_scene(held: bool) -> void:
+ if held==scene_held:return
+ scene_held=held
+ art_layer.process_mode=Node.PROCESS_MODE_DISABLED if held else Node.PROCESS_MODE_INHERIT
+ view.set_match_paused(held)
+
 func set_match_paused(paused: bool) -> void:
  if screen!='battle' or rules.done:return
  if (paused and not panel.is_empty()) or (not paused and panel!='pause'):return
  panel='pause' if paused else ''
+ surrender_armed=false
  drag={};press={};hover_card=-1;selected_card=-1;selected_attacker=-1;inspect_id=''
  emotes_open=false
- art_layer.process_mode=Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
- view.set_match_paused(paused)
+ hold_scene(paused)
  audio_engine.set_match_paused(paused)
+
+# Two taps, so that a slip of the finger does not cost the match.
+var surrender_armed=false
+
+func surrender() -> void:
+ if not surrender_armed:
+  surrender_armed=true
+  return
+ set_match_paused(false)
+ rules.surrender()
+ check_result()
 
 func activate_button(id: String) -> void:
  if not panel.is_empty() and id not in PANEL_BUTTONS[panel]:return
@@ -882,6 +939,7 @@ func activate_button(id: String) -> void:
  match id:
   'pause':set_match_paused(true)
   'resume':set_match_paused(false)
+  'surrender':surrender()
   'emotes':
    if screen=='battle' and not rules.done:emotes_open=not emotes_open
   'difficulty':
@@ -892,6 +950,7 @@ func activate_button(id: String) -> void:
   'exchange':
    if screen!='battle' or not panel.is_empty():return
    if card_locked(0,selected_card):notify('Carta em ação.');return
+   if rules.players[0].mana-reserved_energy(0)<1:notify('Trocar custa 1 de energia.');return
    var result=rules.exchange_card(0,selected_card)
    if not result.ok:notify(result.reason);return
    tutorial_visible=false
@@ -963,7 +1022,7 @@ func start_match() -> void:
  rules.ai_level=difficulty
  opponent_id=rules.opponent_index(int(profile.trophies))
  rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
- view.reset_effects();view.scenery=[];queued={}
+ view.reset_effects();view.scenery=[];queued={};queued_attacks.clear()
  view.vfx.warm_up()
  audio_engine.start_music();toast_time=0
  tutorial_visible=not profile.intro_seen
@@ -972,12 +1031,13 @@ func start_match() -> void:
   save_profile()
 
 func card_locked(side: int,index: int) -> bool:
- return active_actions.any(func(a):return a.side==side and a.get('index',-1)==index and index>=0)
+ return active_actions.any(func(a):return a.side==side and not a.resolved and a.get('index',-1)==index and index>=0)
 
 func target_locked(target: Dictionary) -> bool:
  if target.is_empty():return false
  for action in active_actions:
-  if action.target==target:return true
+  # After the contact the target is free for the next blow; a moving attacker is not.
+  if action.target==target and not action.resolved:return true
   if target.has('uid') and action.get('uid',-1)==target.uid:return true
  return false
 
@@ -1028,7 +1088,7 @@ func resolve_action(action: Dictionary) -> void:
     if result.ok:energy_elapsed=0.0
    else:result=rules.power(action.side,action.target)
  if not result.ok:
-  notify('Ação cancelada: '+str(result.reason))
+  if action.side==0:notify('Ação cancelada: '+str(result.reason))
   action.duration=action.age
   return
  action.impact_points=[]
@@ -1044,7 +1104,17 @@ const CAST_IMPACT=0.42
 func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.ZERO,side=0) -> void:
  if rules.done or panel=='pause':return
  var valid=rules.can_play(side,index,target)
- if side==0 and index>=0 and index<rules.players[0].hand.size() and rules.players[0].play_delay>0:
+ if card_locked(side,index):
+  if side==0:notify('Carta em ação.')
+  return
+ var in_hand: bool=side==0 and index>=0 and index<rules.players[0].hand.size()
+ if in_hand and (rules.players[0].play_delay>0 or card_pending(0) or (valid.ok and target_locked(target))):
+  # The point that recharges while the card waits already counts.
+  var soon=1 if energy_elapsed+1.0>=ENERGY_SECONDS else 0
+  if rules.card_cost(0,rules.players[0].hand[index])>rules.players[0].mana-reserved_energy(0)+soon:
+   notify('Energia insuficiente.')
+   return
+  if cards[rules.players[0].hand[index]].get('target','none')=='none':target={}
   queued={'index':index,'id':rules.players[0].hand[index],'target':target,'position':position,'origin':origin,'left':QUEUE_SECONDS}
   selected_card=-1
   return
@@ -1052,7 +1122,10 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
   if side==0:notify(valid.reason)
   return
  if cards[rules.players[side].hand[index]].get('target','none')=='none':target={}
- if card_locked(side,index) or target_locked(target):notify('Carta ou alvo em ação.');return
+ if target_locked(target):return
+ if rules.card_cost(side,rules.players[side].hand[index])>rules.players[side].mana-reserved_energy(side):
+  if side==0:notify('Energia insuficiente.')
+  return
  if side==0:selected_card=-1;selected_attacker=-1
  var id=rules.players[side].hand[index];var card=cards[id]
  var from=origin
@@ -1079,7 +1152,16 @@ func attack_target_check(side: int,uid: int,target: Dictionary) -> Dictionary:
 func request_attack(uid: int,target: Dictionary,side=0) -> void:
  if rules.done or panel=='pause':return
  var valid=attack_target_check(side,uid,target)
- if not valid.ok:notify(valid.reason);return
+ if not valid.ok:
+  if side!=0:return
+  if rules.can_attack(0,uid,target).ok and not target_locked({'side':0,'uid':uid}):
+   queued_attacks=queued_attacks.filter(func(order):return order.uid!=uid)
+   queued_attacks.append({'uid':uid,'target':target,'left':QUEUE_SECONDS})
+   selected_attacker=-1
+   notify('Ataque em seguida.')
+   return
+  notify(valid.reason)
+  return
  if side==0:
   selected_attacker=-1
   toast_time=0
@@ -1090,7 +1172,7 @@ func request_attack(uid: int,target: Dictionary,side=0) -> void:
 
 func request_solar() -> void:
  if screen!='battle' or not panel.is_empty() or not inspect_id.is_empty() or not rules.solar_ready():return
- if target_locked({'side':1,'hero':true}):notify('Alvo em ação.');return
+ if reserved_energy(0)>0 or target_locked({'side':1,'hero':true}):notify('Aguarde a ação em andamento.');return
  selected_card=-1;selected_attacker=-1
  var target={'side':1,'hero':true}
  schedule({'kind':'power','side':0,'id':'solar','card_kind':'spell','element':'fire','origin':view.layout.player_hero.get_center(),'destination':view.target_center(target),'target':target},CAST_IMPACT,1.12)
@@ -1098,9 +1180,16 @@ func request_solar() -> void:
 func request_power(target: Dictionary,side=0) -> void:
  if rules.done or panel=='pause':return
  var valid=rules.can_power(side,target)
- if not valid.ok:notify(valid.reason);return
+ if not valid.ok:
+  if side==0:notify(valid.reason)
+  return
+ if rules.players[side].mana-reserved_energy(side)<2:
+  if side==0:notify('O poder custa 2 de energia.')
+  return
  var id='power' if side==0 else Rules.RIVAL_POWER_CARD
- if power_locked(side,id) or target_locked(target):notify('Poder ou alvo em ação.');return
+ if power_locked(side,id) or target_locked(target):
+  if side==0:notify('Poder ou alvo em ação.')
+  return
  var destination=view.target_center(target) if side==0 else Vector2(logical_size.x/2,view.layout.enemy_row)
  schedule({'kind':'power','side':side,'id':id,'card_kind':'spell' if side==0 else 'minion','element':'fire' if side==0 else cards[id].element,'origin':view.layout.power.get_center() if side==0 else view.layout.enemy_hero.get_center(),'destination':destination,'target':target},CAST_IMPACT,0.95)
 
@@ -1208,4 +1297,4 @@ func check_result() -> void:
   trophy_change=int(profile.trophies)-trophies_before
   save_profile()
   audio_engine.play('victory' if rules.outcome=='win' else 'defeat',0.0)
- panel='result';active_actions.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
+ panel='result';active_actions.clear();queued={};queued_attacks.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
