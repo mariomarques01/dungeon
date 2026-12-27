@@ -44,12 +44,15 @@ Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O perfil 
 
 Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle de velocidade. Créditos em Configurações → Créditos de áudio e `godot/assets/v2/audio/CREDITS.txt`.
 
-Os sons de impacto são sintetizados em camadas (corpo do elemento + explosão em quatro tamanhos). Molduras, texturas e sons podem ser refeitos com Python:
+Cada carta tem coreografia e sons próprios. O elemento dá cor e matéria; a habilidade dá a forma. `godot/scripts/tavern_signatures.gd` define como a criatura se move, o que surge na invocação, no ataque, na defesa e quando a habilidade dispara.
+
+Os sons por carta (`in_`, `atk_`, `def_`, `abl_`, `sp_`) começam no gesto e já trazem o contato gravado no instante do golpe: 0,34 s no ataque (`ATTACK_IMPACT`) e 0,42 s no feitiço (`CAST_IMPACT`). Ao mudar um desses tempos, gere os sons de novo. Um limitador na página evita distorção quando vários golpes coincidem. O volume do dano segue em quatro tamanhos de explosão. Molduras, texturas e sons podem ser refeitos com Python:
 
 ```sh
 python3 scripts/art/make_card_ui.py godot/tavern_assets/premium
 python3 scripts/art/make_fx_textures.py godot/tavern_assets/premium
 python3 scripts/art/make_sfx.py godot/tavern_assets/premium/sfx
+python3 scripts/art/make_card_sfx.py godot/tavern_assets/premium/cards
 ```
 
 ## Desenvolvimento

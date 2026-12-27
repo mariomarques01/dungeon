@@ -85,7 +85,7 @@ func run() -> void:
   var snapshot=[action.age,game.energy_elapsed,game.rival_elapsed]
   if reference.is_empty():reference=snapshot
   check(snapshot==reference and is_equal_approx(action.age,0.25),'Animation speed and hit-stop must not advance or freeze rules')
-  check(is_equal_approx(game.view.visual_action_age(action),0.25*speed),'Visual windup should use animation speed')
+  check(is_equal_approx(game.view.visual_action_age(action),minf(0.25*speed,action.impact-0.001)),'Visual windup should use animation speed')
   game._process(0.28)
   check(game.rules.players[0].board.size()==1,'Impact time must be independent of animation speed')
  game.speed=1.0

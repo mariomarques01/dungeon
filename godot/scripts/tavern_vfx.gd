@@ -5,10 +5,10 @@ extends RefCounted
 
 const NOISE=preload("res://tavern_assets/premium/noise.png")
 const PARTICLES=preload("res://tavern_assets/premium/particles.png")
-const MAX_QUADS=30
-const MAX_EMITTERS=18
+const MAX_QUADS=46
+const MAX_EMITTERS=22
 enum {FIRE,RING,BOLT,ICE,ARCANE,VORTEX,BLOOM,RAYS,DUST,SLASH,COMET,CLAWS,FLARE,CRACKS,CIRCLE,BLIZZARD,SHIELD}
-enum {STREAK,EMBER,SHARD,LEAF,ROCK,STAR,SMOKE,CROSS}
+enum {STREAK,EMBER,SHARD,LEAF,ROCK,STAR,SMOKE,CROSS,BONE,FEATHER,DROP,SKULL,RUNE,PLATE}
 
 # hot, mid, dark
 const PALETTES={
@@ -22,7 +22,15 @@ const PALETTES={
  'gold':[Color('fffbe0'),Color('ffc23d'),Color('8a4a06')],
  'earth':[Color('ffe9c0'),Color('c79455'),Color('4a2f19')],
  'steel':[Color('ffffff'),Color('ffdf94'),Color('7a5526')],
- 'bite':[Color('ffffff'),Color('ff6a5a'),Color('6e0b16')],
+ 'bite':[Color('ffffff'),Color('ff4a3d'),Color('6e0b16')],
+ 'moss':[Color('f1f4d0'),Color('9aa877'),Color('3d4a2c')],
+ 'venom':[Color('f4ffb0'),Color('8fe01f'),Color('1f4a0a')],
+ 'amber':[Color('fff6cf'),Color('ff9d1f'),Color('8a3202')],
+ 'star':[Color('ffffff'),Color('5fe6c8'),Color('4a1f9e')],
+ 'holyfire':[Color('ffffff'),Color('ffc85a'),Color('b8470c')],
+ 'bone':[Color('ffffff'),Color('e6dab8'),Color('5a4a36')],
+ 'spirit':[Color('f0ffff'),Color('4fe3e0'),Color('0b4a6e')],
+ 'blossom':[Color('ffffff'),Color('ff9fd0'),Color('2f7a35')],
 }
 const STYLE_ALIASES={'storm':'lightning','wind':'lightning','water':'ice','shield':'gold'}
 const CORE={'fire':FIRE,'ice':ICE,'lightning':ARCANE,'arcane':ARCANE,'dark':VORTEX,'nature':BLOOM,'heal':BLOOM,'gold':RAYS,'earth':DUST,'steel':SLASH,'bite':CLAWS}
@@ -235,6 +243,293 @@ void fragment(){
 }
 """
 
+# Shapes that belong to an ability. A second shader keeps the first one short.
+const ABILITY_SHADER="""
+shader_type canvas_item;
+render_mode blend_premul_alpha,unshaded;
+uniform sampler2D noise_map:repeat_enable,filter_linear;
+uniform sampler2D art:filter_linear;
+uniform vec4 region=vec4(0.0,0.0,1.0,1.0);
+uniform int kind=0;
+uniform float t=0.0;
+uniform float seed=0.0;
+uniform float opacity=1.0;
+uniform vec2 size=vec2(100.0);
+uniform vec3 hot:source_color=vec3(1.0);
+uniform vec3 mid:source_color=vec3(1.0);
+uniform vec3 dark:source_color=vec3(0.0);
+
+vec3 ramp(float h){ h=clamp(h,0.0,1.0); return h<0.5 ? mix(dark,mid,h*2.0) : mix(mid,hot,h*2.0-1.0); }
+float sq(float x){ return x*x; }
+float hash(float n){ return fract(sin(n*91.7+seed*37.0)*4373.5); }
+
+void fragment(){
+ vec2 p=(UV-0.5)*2.0;
+ float r=length(p);
+ vec3 rgb=vec3(0.0);
+ float alpha=0.0;
+ float square=smoothstep(1.0,0.90,max(abs(p.x),abs(p.y)));
+ if(kind==20){
+  // Jaws: two curved gums with interlocking fangs that snap shut.
+  float gap=mix(0.42,0.0,pow(clamp(t*3.4,0.0,1.0),2.5))+0.16*smoothstep(0.55,1.0,t);
+  float fade=smoothstep(0.0,0.06,t)*(1.0-smoothstep(0.58,1.0,t));
+  float lower=step(0.0,p.y);
+  float y=abs(p.y);
+  float gum=gap+0.50-0.34*p.x*p.x;
+  float k=p.x*4.6+0.5*lower;
+  float id=floor(k+0.5);
+  float x=(k-id)*2.0;
+  float fang=abs(id-0.5*lower);
+  float len=(fang>1.1&&fang<2.3?0.50:0.30)*(1.0-0.28*abs(p.x));
+  float d=(gum-y)/len;
+  float w=pow(clamp(1.0-d,0.0,1.0),0.75);
+  float tooth=smoothstep(0.0,0.14,w-abs(x+0.25*d*d))*step(0.0,d)*step(abs(p.x),0.80);
+  float flesh=smoothstep(0.0,0.03,y-gum+0.02)*smoothstep(0.13,0.07,y-gum)*smoothstep(0.88,0.80,abs(p.x));
+  float lit=0.58+0.34*smoothstep(0.5,-0.6,x)+0.12*d;
+  alpha=max(tooth,flesh)*fade;
+  rgb=(mix(vec3(1.0,0.97,0.90),mid,0.14)*lit*tooth*(1.0-flesh)+mix(dark,mid,0.55-0.6*(y-gum))*flesh)*fade;
+  rgb+=mid*exp(-y*6.0)*exp(-p.x*p.x*3.0)*fade*smoothstep(0.20,0.30,t)*(1.0-smoothstep(0.35,0.7,t))*1.3;
+ } else if(kind==21){
+  // Breath: a cone that leaves the mouth at the left and fills the target.
+  float x=UV.x;
+  float front=smoothstep(0.0,0.30,t)*1.15;
+  float close=smoothstep(0.62,1.0,t);
+  float n=texture(noise_map,vec2(x*0.55-t*2.3,p.y*0.33)+seed).r;
+  float m=texture(noise_map,vec2(x*1.3-t*3.6,p.y*0.8)+seed).g;
+  float w=mix(0.07,0.88,pow(x,0.85))*(0.62+0.55*n);
+  float body=smoothstep(w,w*0.35,abs(p.y))*smoothstep(front,front-0.18,x+0.12*m);
+  body*=smoothstep(close*1.25-0.2,close*1.25,n*0.6+x*0.5)*smoothstep(1.0,0.86,x);
+  float heat=body*(1.18-0.75*x)*(0.55+0.75*m)*(1.0-0.5*close);
+  alpha=body*0.60;
+  rgb=ramp(heat)*body*1.25;
+ } else if(kind==22){
+  // Spikes: stone, ice or thorns grow from the floor and sink again.
+  float n=max(3.0,floor(size.x/64.0));
+  float grow=1.0-pow(1.0-clamp(t*4.5,0.0,1.0),3.0);
+  float sink=smoothstep(0.72,1.0,t);
+  float best=0.0;
+  float shade=0.0;
+  for(int layer=0;layer<2;layer++){
+   float shift=float(layer)*0.5;
+   float k=UV.x*n+shift;
+   float id=floor(k);
+   float h=(0.48+0.50*hash(id+float(layer)*17.0))*(1.0-0.55*sq((id+0.5-shift)/n*2.0-1.0));
+   h*=grow*(1.0-sink)*(layer==0?1.0:0.72);
+   float lean=((id+0.5-shift)/n*2.0-1.0)*-0.75+(hash(id+5.0)-0.5)*0.5;
+   float y=1.0-UV.y;
+   float x=(fract(k)-0.5)*2.0+lean*y;
+   float q=y/max(h,0.001);
+   float w=min((1.0-q)*2.6,0.92-0.22*q);
+   float inside=smoothstep(0.0,0.10,w-abs(x))*step(y,h)*step(0.001,h);
+   float cut=(hash(id+11.0)-0.5)*0.7;
+   float lit=(x<cut?0.90:0.40)+0.45*smoothstep(0.09,0.0,abs(x-cut))+0.30*smoothstep(0.72,1.0,q)-0.30*texture(noise_map,vec2(k*0.21,y*0.7)+seed).g;
+   if(inside>best||layer==1){ shade=mix(shade,lit*(layer==0?0.75:1.0),inside); best=max(best,inside); }
+  }
+  alpha=best*(1.0-smoothstep(0.86,1.0,t))*0.86;
+  rgb=ramp(shade*0.86+0.06)*alpha*1.1;
+  rgb+=mid*exp(-(1.0-UV.y)*4.5)*(1.0-abs(p.x))*0.45*(1.0-t);
+  // The base melts into the floor instead of ending in a line.
+  square=smoothstep(1.0,0.93,abs(p.x))*smoothstep(0.0,0.17,1.0-UV.y-0.10*p.x*p.x);
+ } else if(kind==23){
+  // Pillar of light falling from above.
+  float open=smoothstep(0.0,0.14,t)*(1.0-smoothstep(0.50,1.0,t));
+  float n=texture(noise_map,vec2(p.x*0.6+seed,UV.y*0.28-t*0.9)).g;
+  float w=0.60*open+0.02;
+  float beam=smoothstep(w,0.0,abs(p.x));
+  float core=smoothstep(w*0.34,0.0,abs(p.x));
+  float down=smoothstep(t*9.0,t*9.0-0.3,UV.y);
+  float v=(beam*(0.35+0.8*n)+core*0.9)*open*down*smoothstep(0.0,0.35,UV.y);
+  v+=exp(-sq((UV.y-0.93)/0.05))*smoothstep(0.95,0.0,abs(p.x))*open*0.9;
+  rgb=mix(mid,hot,clamp(v-0.35,0.0,1.0))*v*1.15;
+  square=smoothstep(1.0,0.95,UV.y)*smoothstep(1.0,0.90,abs(p.x));
+ } else if(kind==24){
+  // Sword pointing down.
+  float y=UV.y;
+  float x=abs(p.x);
+  float taper=smoothstep(1.0,0.74,y);
+  float edge=0.25*taper;
+  float steel=smoothstep(edge+0.03,edge-0.02,x)*step(0.24,y)*step(y,0.995);
+  float guard=smoothstep(0.03,0.0,abs(y-0.22)-0.022-0.012*(1.0-x))*step(x,0.80);
+  float grip=smoothstep(0.02,0.0,x-0.085)*step(0.06,y)*step(y,0.22);
+  float gem=smoothstep(0.145,0.10,length(vec2(p.x,(y-0.05)*size.y/size.x*2.0)));
+  float shape=clamp(steel+guard+grip+gem,0.0,1.0);
+  float fade=smoothstep(0.0,0.10,t)*(1.0-smoothstep(0.78,1.0,t));
+  float lit=steel*(p.x<0.0?0.98:0.68)+steel*smoothstep(0.05,0.0,x)*-0.25+guard*0.72+grip*0.30+gem;
+  float halo=exp(-max(0.0,x-edge)*7.0)*smoothstep(0.0,0.25,y)*taper;
+  alpha=shape*fade*0.97;
+  float outline=shape*smoothstep(0.55,1.0,x/max(edge,0.01))*step(0.24,y)*0.45;
+  rgb=(ramp(lit*0.92+0.04)*shape*(1.0-outline)+mid*halo*0.55)*fade;
+ } else if(kind==25){
+  // Tether: a living strand that runs from the source to the destination.
+  float x=UV.x;
+  float head=smoothstep(0.0,0.38,t)*1.05;
+  float tail=smoothstep(0.45,1.0,t)*1.05;
+  float on=smoothstep(head,head-0.04,x)*smoothstep(tail-0.04,tail,x);
+  float bend=sin(x*9.0+seed*20.0-t*7.0)*0.30*sin(x*3.1416);
+  float bend2=sin(x*12.0+seed*9.0+t*9.0)*0.36*sin(x*3.1416);
+  float a=0.055/(abs(p.y-bend)+0.035)+0.032/(abs(p.y-bend2)+0.03);
+  float bead=exp(-sq((fract(x*7.0-t*4.0)-0.5)*5.0))*exp(-sq((p.y-bend)*7.0));
+  float tip=exp(-sq((x-head)*size.x/size.y*2.4)-sq((p.y-bend)*2.6))*step(t,0.42)*2.0;
+  float v=(a*0.75+bead*1.2)*on+tip;
+  v*=smoothstep(1.0,0.5,abs(p.y));
+  rgb=mix(mid,hot,clamp(v*0.55-0.2,0.0,1.0))*v;
+  square=smoothstep(1.0,0.8,abs(p.y));
+ } else if(kind==26){
+  // Wings opening from the middle.
+  float open=1.0-pow(1.0-clamp(t*2.8,0.0,1.0),3.0);
+  float fade=smoothstep(0.0,0.08,t)*(1.0-smoothstep(0.52,1.0,t));
+  vec2 q=vec2(abs(p.x)-0.05,-(p.y-0.42));
+  float ang=atan(q.y,q.x);
+  float rad=length(q);
+  float spread=mix(1.45,-0.05,open);
+  float u=(ang-spread)/(1.50-spread+0.001);
+  float k=u*8.0;
+  float id=floor(k);
+  float len=(0.52+0.48*sin(clamp((id+0.5)/8.0,0.0,1.0)*2.6))*(0.45+0.55*open);
+  float f=fract(k)-0.5;
+  float wide=0.52*sqrt(clamp(1.0-pow(rad/max(len,0.01),4.0),0.0,1.0));
+  float feather=smoothstep(wide,wide-0.12,abs(f))*step(0.0,u)*step(u,1.0)*step(rad,len)*step(0.0,q.x+0.02);
+  float quill=smoothstep(0.07,0.0,abs(f))*0.35;
+  float lit=0.30+0.60*rad/max(len,0.01)-0.18*f+quill;
+  alpha=feather*fade*0.55;
+  rgb=(ramp(lit)*feather*1.15+mid*exp(-r*2.6)*0.35)*fade;
+ } else if(kind==27){
+  // Whirlwind.
+  float h=1.0-UV.y;
+  float w=mix(0.16,0.86,pow(h,1.25))*(0.85+0.15*sin(h*9.0+t*22.0));
+  float x=p.x+0.10*sin(h*6.0-t*17.0);
+  float s=clamp(x/w,-1.0,1.0);
+  float a=asin(s);
+  float n=texture(noise_map,vec2(a*0.30-t*2.8,h*1.1+a*0.10)+seed).g;
+  float inside=smoothstep(1.0,0.86,abs(x/w));
+  float v=smoothstep(0.42,0.88,n)*inside*(0.55+0.65*abs(s));
+  v*=smoothstep(0.0,0.15,t)*(1.0-smoothstep(0.6,1.0,t))*smoothstep(0.0,0.10,h)*smoothstep(1.0,0.72,h);
+  alpha=v*0.35;
+  rgb=mix(mid,hot,clamp(v-0.35,0.0,1.0))*v*1.35;
+ } else if(kind==28){
+  // Splash of liquid with a wet rim.
+  float a=atan(p.y,p.x);
+  float grow=1.0-pow(1.0-clamp(t*2.4,0.0,1.0),3.0);
+  float n=texture(noise_map,vec2(cos(a),sin(a))*0.20+seed).r;
+  float drip=0.22*smoothstep(0.35,1.0,t)*max(0.0,p.y)*texture(noise_map,vec2(p.x*0.7+seed,0.2)).g*3.0;
+  float R=(0.32+0.62*n*n+0.08*sin(a*7.0+seed*30.0))*grow+drip;
+  float edge=R-r;
+  float fade=1.0-smoothstep(0.55,1.0,t);
+  float body=smoothstep(0.0,0.03,edge);
+  float rim=body*smoothstep(0.11,0.02,edge);
+  float wet=smoothstep(0.72,0.86,texture(noise_map,p*0.45+seed+t*0.10).g)*body;
+  float thick=smoothstep(0.0,0.30,edge);
+  alpha=body*fade*mix(0.80,0.42,thick);
+  rgb=(mix(dark,mid,0.35+0.5*texture(noise_map,p*0.35+seed).r)*body*mix(1.0,0.5,thick)+mid*rim*0.8+hot*wet*0.65)*fade;
+ } else if(kind==29){
+  // Tongues of fire rising from the floor.
+  float h=1.0-UV.y;
+  float n=texture(noise_map,vec2(p.x*0.42+seed,h*0.36-t*1.5)).r;
+  float m=texture(noise_map,vec2(p.x*0.95-seed,h*0.75-t*2.6)).g;
+  float up=smoothstep(0.0,0.20,t)*(1.0-0.65*smoothstep(0.55,1.0,t));
+  float reach=up*(1.0-0.75*p.x*p.x)*(0.45+0.75*n);
+  float v=smoothstep(reach,reach*0.25,h+(m-0.5)*0.42)*smoothstep(1.0,0.55,abs(p.x));
+  v*=1.0-smoothstep(0.65,1.0,t);
+  float heat=v*(1.20-h*0.95)*(0.55+0.6*m);
+  alpha=v*0.55;
+  rgb=ramp(heat)*v*1.30;
+  square=smoothstep(1.0,0.90,abs(p.x))*smoothstep(0.0,0.16,h-0.10*p.x*p.x);
+ } else if(kind==30){
+  // Charged orb.
+  float breathe=1.0+0.07*sin(t*40.0);
+  float R=0.58*breathe*smoothstep(0.0,0.25,t);
+  float a=atan(p.y,p.x);
+  float n=texture(noise_map,vec2(a*0.32+t*0.9,r*0.8-t*1.4)+seed).r;
+  float ball=smoothstep(R,R*0.72,r);
+  float v=ball*(0.55+0.8*n)+exp(-sq((r-R)/0.06))*0.7+exp(-r*3.4)*0.9;
+  v*=smoothstep(0.0,0.10,t)*(1.0-smoothstep(0.82,1.0,t));
+  alpha=ball*0.45*smoothstep(0.0,0.1,t)*(1.0-smoothstep(0.82,1.0,t));
+  rgb=ramp(v*0.62)*v;
+ } else if(kind==31){
+  // The creature itself, as light: soft oval mask and dissolving edges.
+  vec2 uv=region.xy+UV*region.zw;
+  vec3 c=texture(art,uv).rgb;
+  float l=dot(c,vec3(0.30,0.59,0.11));
+  float n=texture(noise_map,p*0.35+seed).r;
+  float fade=smoothstep(0.0,0.16,t)*(1.0-smoothstep(0.58,1.0,t));
+  float oval=smoothstep(0.95,0.45,length(p*vec2(1.0,0.96))+(n-0.5)*0.35);
+  float hold=smoothstep(t*1.5-0.85,t*1.5-0.55,n);
+  alpha=oval*hold*fade*0.72;
+  rgb=(mix(c,mix(mid,hot,l)*(0.35+l),0.32)*1.35+mid*0.10)*alpha;
+  rgb+=mid*smoothstep(0.20,0.0,abs(length(p)-0.70+(n-0.5)*0.35))*fade*0.25;
+ } else if(kind==32){
+  // Wall of blocks that rises and stands.
+  float up=1.0-pow(1.0-clamp(t*5.0,0.0,1.0),3.0);
+  float y=(1.0-UV.y)/max(up,0.01);
+  vec2 g=vec2(UV.x*size.x/52.0,y*size.y/40.0);
+  float line=floor(g.y);
+  g.x+=0.5*mod(line,2.0);
+  vec2 f=fract(g)-0.5;
+  vec2 cell=floor(g);
+  float top=0.80+0.18*hash(cell.x+line*0.0);
+  float inside=step(y,top)*smoothstep(0.98,0.93,abs(p.x));
+  float joint=smoothstep(0.50,0.41,max(abs(f.x),abs(f.y)));
+  float lit=0.42+0.30*hash(cell.x*3.1+line*7.7)+0.22*(-f.y-f.x)+0.20*(texture(noise_map,g*0.17+seed).g-0.5);
+  float crumble=smoothstep(t*1.9-1.15,t*1.9-1.0,texture(noise_map,g*0.12+seed).r);
+  alpha=inside*crumble*(1.0-smoothstep(0.90,1.0,t))*0.94;
+  rgb=ramp(lit*joint+0.05)*alpha;
+  square=1.0;
+ } else if(kind==34){
+  // Living roots: thick curved tendrils with bark, highlights and thorns.
+  float grow=1.0-pow(1.0-clamp(t*3.6,0.0,1.0),2.5);
+  float back=smoothstep(0.74,1.0,t);
+  float y=1.0-UV.y;
+  float shade=0.0;
+  float cover=0.0;
+  float leaf=0.0;
+  for(int i=0;i<7;i++){
+   float f=float(i);
+   float h=(0.55+0.42*hash(f+2.0))*grow*(1.0-back);
+   float q=y/max(h,0.01);
+   float base=(f-3.0)*0.27+(hash(f)-0.5)*0.16;
+   float bend=sin(y*(4.2+2.5*hash(f+7.0))+f*2.1+t*2.0)*0.22*y+(hash(f+4.0)-0.5)*0.7*y*y-base*y*0.35;
+   float d=p.x-base-bend;
+   float w=0.115*(1.0-q*0.92)*(0.8+0.5*hash(f+9.0));
+   float ring=fract(y*11.0+f*0.37);
+   float thorn=smoothstep(0.55,0.0,ring)*0.055*(1.0-q)*step(0.12,y);
+   float side=mod(floor(y*11.0+f*0.37),2.0)*2.0-1.0;
+   float body=smoothstep(w,w-0.022,abs(d))*step(q,1.0);
+   float spine=step(0.0,d*side)*smoothstep(w+thorn,w+thorn-0.015,abs(d))*step(q,1.0)*(1.0-body);
+   float round=sqrt(max(0.0,1.0-sq(d/max(w,0.001))));
+   float bark=texture(noise_map,vec2(d*2.4+f*0.3,y*0.9)+seed).g;
+   float lit=0.10+0.50*round+0.30*round*smoothstep(0.1,-0.6,d/max(w,0.001))+0.26*(bark-0.5);
+   float now=max(body,spine);
+   shade=mix(shade,mix(lit,0.72,spine),now);
+   cover=max(cover,now);
+   leaf+=exp(-sq((y-h)*9.0)-sq((p.x-base-bend)*13.0))*grow*(1.0-back);
+  }
+  vec3 wood=mix(vec3(0.16,0.085,0.035),vec3(0.52,0.36,0.16),clamp(shade*1.25,0.0,1.0));
+  wood=mix(wood,mix(dark,mid,clamp(shade*1.3,0.0,1.0)),smoothstep(0.15,0.85,y)*0.72);
+  alpha=cover*(1.0-smoothstep(0.90,1.0,t))*0.98;
+  rgb=wood*1.25*alpha+mix(mid,hot,0.4)*leaf*0.75;
+  square=smoothstep(1.0,0.92,abs(p.x))*smoothstep(0.0,0.10,y);
+ } else if(kind==33){
+  // Burning skull.
+  vec2 q=p*1.45+vec2(0.0,0.10);
+  float head=smoothstep(0.68,0.62,length(q*vec2(1.0,1.08)));
+  float jaw=smoothstep(0.04,0.0,max(abs(q.x)-0.34,abs(q.y-0.62)-0.24));
+  float eyes=smoothstep(0.20,0.15,length((vec2(abs(q.x),q.y)-vec2(0.27,0.06))*vec2(1.0,0.9)));
+  float nose=smoothstep(0.10,0.05,length((q-vec2(0.0,0.36))*vec2(1.3,1.0)));
+  float teeth=step(0.50,q.y)*smoothstep(0.04,0.02,abs(fract(q.x*6.0)-0.5)*0.16);
+  float bone=clamp(head+jaw,0.0,1.0)*(1.0-eyes)*(1.0-nose)*(1.0-0.7*teeth);
+  float n=texture(noise_map,vec2(p.x*0.5,p.y*0.4+t*1.6)+seed).r;
+  float flame=smoothstep(0.95,0.35,length(p+vec2(0.0,0.10*n))+n*0.35);
+  float fade=smoothstep(0.0,0.12,t)*(1.0-smoothstep(0.85,1.0,t));
+  alpha=clamp(head+jaw,0.0,1.0)*fade*0.85;
+  rgb=(mix(mid,hot,0.65)*bone*(0.62+0.38*step(0.0,-q.x))+mid*flame*0.8+hot*eyes*0.55*head)*fade;
+ }
+ rgb=max(rgb,vec3(0.0));
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ rgb*=(1.0-exp(-peak*1.35))/max(peak,0.001);
+ COLOR=vec4(rgb*square*opacity,clamp(alpha*square*opacity,0.0,1.0));
+}
+"""
+
 # Shared by the hand, the flying cards and the reveal.
 const CARD_SHADER="""
 shader_type canvas_item;
@@ -283,6 +578,8 @@ var flash_rect: ColorRect
 var flash_left=0.0
 var flash_strength=0.0
 var shader: Shader
+var ability_shader: Shader
+var signs
 var card_shader: Shader
 var additive: CanvasItemMaterial
 var sprites: Array[Texture2D]=[]
@@ -309,11 +606,13 @@ func _init(view) -> void:
  shade=ColorRect.new();shade.color=Color.TRANSPARENT;shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;shade.z_index=-1;top.add_child(shade)
  flash_rect=ColorRect.new();flash_rect.color=Color.TRANSPARENT;flash_rect.mouse_filter=Control.MOUSE_FILTER_IGNORE;flash_rect.z_index=3;top.add_child(flash_rect)
  shader=Shader.new();shader.code=SHADER
+ ability_shader=Shader.new();ability_shader.code=ABILITY_SHADER
+ signs=load("res://scripts/tavern_signatures.gd").new(self)
  card_shader=Shader.new();card_shader.code=CARD_SHADER
  additive=CanvasItemMaterial.new();additive.blend_mode=CanvasItemMaterial.BLEND_MODE_ADD
  var sheet=PARTICLES.get_image()
  if sheet.is_compressed():sheet.decompress()
- for i in range(8):sprites.append(ImageTexture.create_from_image(sheet.get_region(Rect2i(i*64,0,64,64))))
+ for i in range(PARTICLES.get_width()/64):sprites.append(ImageTexture.create_from_image(sheet.get_region(Rect2i(i*64,0,64,64))))
 
 static func style_of(style: String) -> String:
  var known: String=STYLE_ALIASES.get(style,style)
@@ -338,10 +637,13 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  elif quad_count<MAX_QUADS:
   node=ColorRect.new()
   node.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  var material=ShaderMaterial.new()
-  material.shader=shader
-  material.set_shader_parameter('noise_map',NOISE)
-  node.material=material
+  var materials=[]
+  for code in [shader,ability_shader]:
+   var material=ShaderMaterial.new()
+   material.shader=code
+   material.set_shader_parameter('noise_map',NOISE)
+   materials.append(material)
+  node.set_meta('materials',materials)
   top.add_child(node)
   quad_count+=1
  elif not quads.is_empty():
@@ -350,6 +652,17 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  var parent=ground if options.get('ground',false) else top
  if node.get_parent()!=parent:node.reparent(parent,false)
  var colors: Array=PALETTES[style]
+ node.material=node.get_meta('materials')[1 if kind>=20 else 0]
+ if kind>=20:
+  node.material.set_shader_parameter('size',size)
+  if options.has('card'):
+   var card: Dictionary=v.game.cards[options.card]
+   var minion=card.kind=='minion'
+   var picture: AtlasTexture=v.slice(v.creatures if minion else v.spells,int(card.art),5 if minion else 4,5 if minion else 4)
+   var whole=picture.atlas.get_size()
+   node.material.set_shader_parameter('art',picture.atlas)
+   node.material.set_shader_parameter('region',Vector4(picture.region.position.x/whole.x,picture.region.position.y/whole.y,picture.region.size.x/whole.x,picture.region.size.y/whole.y))
+ node.scale=Vector2.ONE
  node.size=size
  node.pivot_offset=size/2
  node.position=at-size/2
@@ -394,7 +707,7 @@ func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={})
   node=emitters[next_emitter]
   next_emitter=(next_emitter+1)%MAX_EMITTERS
  var speed=float(options.get('speed',260.0))
- var solid=kind in [LEAF,ROCK,SMOKE]
+ var solid=kind in [LEAF,ROCK,SMOKE,BONE,FEATHER,DROP,SKULL,PLATE]
  node.texture=sprites[kind]
  node.material=null if solid else additive
  if node.amount!=amount:node.amount=amount
@@ -404,10 +717,10 @@ func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={})
  node.direction=options.get('direction',Vector2.UP)
  node.spread=options.get('spread',180.0)
  node.gravity=options.get('gravity',Vector2(0,420))
- node.initial_velocity_min=speed*0.35
- node.initial_velocity_max=speed
- node.damping_min=speed*0.5
- node.damping_max=speed*0.9
+ node.initial_velocity_min=minf(speed*0.35,speed)
+ node.initial_velocity_max=maxf(speed*0.35,speed)
+ node.damping_min=absf(speed)*0.5
+ node.damping_max=absf(speed)*0.9
  var scale_factor=float(options.get('scale',0.5))
  node.scale_amount_min=scale_factor*0.45
  node.scale_amount_max=scale_factor
@@ -520,55 +833,25 @@ func fly_card(action: Dictionary) -> void:
  card.hide()
  flights.append({'node':card,'action':action,'burned':false})
 
-# Called when an action is scheduled.
+# Called when an action is scheduled: from the gesture to the contact.
 func cast(action: Dictionary) -> void:
- if v.game.reduced_motion:return
+ if v.game.reduced_motion or not action.has('impact'):return
  var id: String=action.get('id','')
- var style=style_of(action.get('fx',action.get('element','wind')))
- var origin: Vector2=action.get('origin',Vector2.ZERO)
- var dest: Vector2=action.get('destination',Vector2.ZERO)
- if not action.has('impact'):return
  if action.kind=='attack':
-  if v.fx.ranged(id):
-   quad(FLARE,origin,Vector2.ONE*190,0.30,style)
-   if style!='lightning':comet(style,action,origin,dest,110.0 if v.game.cards[id].cost<7 else 180.0,{'arc':34.0,'begin':0.14})
+  signs.attack(action)
+  var uid=int(action.target.get('uid',-1))
+  if v.unit_views.has(uid):
+   signs.brace(v.unit_views[uid].unit.id,v.unit_views[uid].rect,(action.destination-action.origin).normalized(),action.impact*0.45)
   return
  if action.kind=='power':
-  if id=='solar':
-   quad(RAYS,origin,Vector2.ONE*620,0.95,'gold')
-   quad(CIRCLE,origin,Vector2.ONE*380,0.90,'gold')
-   comet('fire',action,origin,dest,300,{'arc':20.0,'begin':0.22})
-   emit(EMBER,origin,Color('ffc65c'),24,{'speed':340,'gravity':Vector2(0,-260),'life':0.7})
-  elif action.side==0:comet('fire',action,origin,dest,120)
-  else:quad(CIRCLE,dest,Vector2.ONE*230,0.8,'earth')
+  signs.spell(action)
   return
  fly_card(action)
  if action.get('card_kind','')=='minion':
-  quad(CIRCLE,dest,Vector2.ONE*250,action.impact+0.35,style)
+  signs.herald(id,action.destination,action.impact)
   if v.game.cards[id].get('legendary',false):
    quad(RAYS,Vector2(v.layout.w/2,v.layout.h*0.42),Vector2.ONE*v.layout.w*1.25,action.impact*0.95,'gold',{'delay':0.08,'behind':true})
-  return
- var side: int=action.side
- var row: float=v.layout.enemy_row if side==0 else v.layout.player_row
- match id:
-  'fireball':comet('fire',action,origin,dest,190,{'arc':150.0,'begin':0.20})
-  'meteor':
-   for point in enemy_points(side):
-    var sky=point+Vector2(randf_range(150,300),-760)
-    comet('fire',action,sky,point,230,{'arc':0.0,'begin':0.12+randf()*0.08})
-  'frost':comet('ice',action,origin,dest,170,{'arc':90.0,'begin':0.20})
-  'blizzard':quad(BLIZZARD,Vector2(v.layout.w/2,row),Vector2(v.layout.w*1.15,360),1.35,'ice',{'delay':0.18})
-  'missiles':
-   for i in range(3):quad(FLARE,origin+Vector2.from_angle(i*TAU/3-PI/2)*60-Vector2(0,90),Vector2.ONE*130,0.42,'arcane',{'delay':0.12+i*0.05})
-  'thunderstorm':quad(DUST,Vector2(v.layout.w/2,row-190),Vector2(v.layout.w*0.95,260),1.1,'dark',{'opacity':0.9})
-  'vortex':quad(VORTEX,dest,Vector2.ONE*400,1.05,'dark')
-  'healing','blessing':comet('heal' if id=='healing' else 'gold',action,origin,dest,130,{'arc':110.0,'begin':0.20})
-  'roots':comet('nature',action,origin,dest,140,{'arc':-30.0,'begin':0.20})
-  'rune_blade':quad(CIRCLE,dest,Vector2.ONE*260,0.85,'steel')
-  'pack':
-   for i in [-1,1]:quad(CIRCLE,Vector2(v.layout.w/2+i*75,v.layout.player_row if side==0 else v.layout.enemy_row),Vector2.ONE*210,0.9,'nature')
-  'barrier':quad(CIRCLE,hero_at(side),Vector2.ONE*330,0.9,'gold')
-  'wisdom','crystal':quad(CIRCLE,hero_at(side),Vector2.ONE*300,0.9,'arcane' if id=='wisdom' else 'ice')
+ else:signs.spell(action)
 
 func hero_at(side: int) -> Vector2:
  return (v.layout.player_hero if side==0 else v.layout.enemy_hero).get_center()
@@ -581,20 +864,32 @@ func enemy_points(side: int) -> Array:
  return points
 
 # Called once per rules event, with the board position already resolved.
-func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction: Vector2) -> void:
+# cause is the ability announced just before the event; victim is the card that was hit.
+func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction: Vector2,cause: Dictionary={},victim='') -> void:
  if v.game.reduced_motion:return
+ var amount=int(event.get('amount',0))
+ var blow=event.kind in ['damage','shield_break']
+ if not cause.is_empty() and signs.reach(cause.id,event.kind,cause.at,at,amount,index):
+  if blow:
+   shake(tier(amount))
+   if not victim.is_empty():signs.hurt(victim,at,amount)
+  if event.kind!='shield_break':return
+ elif blow and action.get('kind','')=='attack' and cause.get('id','') not in ['ember_spark']:
+  if event.target.side!=action.side:signs.strike(action,at,maxi(amount,2))
+  else:
+   signs.counter(action.get('defender',''),at,amount,-direction)
+   shake(1)
+  if not victim.is_empty():signs.hurt(victim,at,amount)
+  if event.kind=='damage':return
+ elif action.get('kind','') in ['card','power'] and signs.touch(action,event.kind,at,amount,index):
+  if blow and not victim.is_empty():signs.hurt(victim,at,amount)
+  if event.kind!='shield_break':return
+ elif blow and action.has('kind'):
+  blast(event.get('fx',event.get('element',action.get('fx','arcane'))),4 if action.get('id','')=='solar' else tier(amount),at,0.075*index,direction)
+  if not victim.is_empty():signs.hurt(victim,at,amount)
+  if event.kind=='damage':return
  var style=style_of(event.get('fx',event.get('element',action.get('fx',action.get('element','wind')))))
  match event.kind:
-  'damage':
-   var level=tier(int(event.amount))
-   if action.get('id','')=='solar':level=4
-   var spread=0.0 if index==0 else 0.075*index
-   if action.get('id','')=='missiles':
-    spread=0.085*index
-    var from: Vector2=action.origin-Vector2(0,90)
-    var path=at-from
-    later(spread,quad.bind(COMET,from+path*0.5,Vector2(path.length()*1.2,90),0.20,'arcane',{'rotation':path.angle()}))
-   blast(style,level,at,spread,direction)
   'heal':
    quad(BLOOM,at,Vector2.ONE*240,0.75,'heal')
    emit(CROSS,at,Color('8dffbd'),10,{'speed':120,'gravity':Vector2(0,-240),'life':0.95,'scale':0.42,'radius':46.0})
@@ -602,8 +897,6 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
    quad(SHIELD,at,Vector2.ONE*(270 if event.kind!='blocked' else 210),0.70,'gold')
    emit(STAR,at,Color('ffe08a'),10,{'speed':180,'gravity':Vector2(0,-60),'scale':0.36,'radius':40.0})
   'shield_break':
-   # The blocked blow still lands on the shield with its own element.
-   if action.get('kind','')!='':blast(style,2,at,0.0,direction)
    quad(RING,at,Vector2.ONE*300,0.40,'gold')
    emit(SHARD,at,Color('ffe29a'),16,{'speed':430,'scale':0.50,'gravity':Vector2(0,700),'life':0.65,'radius':40.0})
    shake(1)
@@ -613,9 +906,7 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
   'debuff':
    quad(BLOOM,at,Vector2.ONE*230,0.70,'nature')
    emit(LEAF,at,Color('9be35c'),12,{'speed':210,'gravity':Vector2(0,220),'scale':0.38})
-  'freeze':
-   quad(ICE,at,Vector2.ONE*260,0.85,'ice')
-   emit(SHARD,at,Color('c8f1ff'),12,{'speed':260,'scale':0.42,'gravity':Vector2(0,480)})
+  'freeze':signs.prison(at)
   'stun':
    quad(RING,at,Vector2.ONE*230,0.45,'gold')
    emit(STAR,at-Vector2(0,70),Color('ffe37a'),8,{'speed':130,'gravity':Vector2.ZERO,'scale':0.48,'life':0.9})
@@ -638,24 +929,10 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
    if v.game.cards[event.id].get('legendary',false):explode(style,4,at,Vector2.ZERO)
 
 func landed(id: String,at: Vector2) -> void:
- if v.game.reduced_motion:return
- var card: Dictionary=v.game.cards[id]
- var style=style_of(card.get('fx',card.element))
- var heavy=int(card.cost)>=5
- var size=330.0 if heavy else 230.0
- quad(DUST,at+Vector2(0,40),Vector2(size*1.35,size*0.8),0.60,'earth',{'opacity':0.85})
- quad(RING,at,Vector2.ONE*size*1.1,0.42,style)
- emit(ROCK,at+Vector2(0,50),Color(0.80,0.66,0.52),14 if heavy else 7,{'speed':330 if heavy else 210,'direction':Vector2.UP,'spread':75.0,'gravity':Vector2(0,950),'scale':0.34,'life':0.6,'radius':50.0})
- emit(DEBRIS[style],at,PALETTES[style][1],12,{'speed':240,'gravity':Vector2(0,-60),'scale':0.42,'life':0.8,'radius':36.0})
- if card.get('legendary',false):explode(style,3,at,Vector2.ZERO)
- else:shake(2 if heavy else 1)
+ if not v.game.reduced_motion:signs.arrive(id,at)
 
-func strike(action: Dictionary) -> void:
- if v.game.reduced_motion or action.get('kind','')!='attack':return
- var style=style_of(action.get('fx','steel'))
- if style=='lightning' and v.fx.ranged(action.id):
-  var path: Vector2=action.destination-action.origin
-  quad(BOLT,action.origin+path/2,Vector2(170,path.length()),0.34,style,{'rotation':path.angle()-PI/2})
+func ability(id: String,at: Vector2,side: int) -> void:
+ if not v.game.reduced_motion:signs.ability(id,at,side)
 
 # ------------------------------------------------------------------ clock
 func tick(delta: float) -> void:
@@ -698,7 +975,13 @@ func advance(delta: float) -> void:
    if ahead.distance_squared_to(at)>0.01:node.rotation=(ahead-at).angle()
    node.visible=travel>0.0 and not finished
    t=fmod(age*1.4,1.0)
-  else:node.visible=record.age>=0 and not finished
+  else:
+   node.visible=record.age>=0 and not finished
+   if record.has('from') and node.visible:
+    # Falls hit exactly on the contact; everything else travels evenly.
+    var travel=pow(clampf(record.age/record.fall,0,1),3) if record.has('fall') else clampf(t*1.15,0,1)
+    node.position=(record.from.lerp(record.to,travel)-Vector2(0,sin(travel*PI)*float(record.get('arc',0.0))))-node.size/2
+   if record.has('grow'):node.scale=Vector2.ONE*(1.0+float(record.grow)*clampf(t,0,1))
   if finished:
    node.hide()
    quads.remove_at(i)
@@ -770,7 +1053,7 @@ func advance_flights(bounds: Vector2) -> void:
 func warm_up() -> void:
  if warmed or v.game.reduced_motion:return
  warmed=true
- quad(FIRE,Vector2(4,4),Vector2(6,6),0.12,'fire',{'opacity':0.01})
+ for kind in [FIRE,29]:quad(kind,Vector2(4,4),Vector2(6,6),0.12,'fire',{'opacity':0.01})
 
 func clear() -> void:
  for record in quads:

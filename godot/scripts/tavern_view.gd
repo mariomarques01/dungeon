@@ -310,6 +310,7 @@ class UnitFace extends Node2D:
 var face_cost=-1
 var unit_faces={}
 var slides={}
+var last_spots={}
 var free_faces: Array[UnitFace]=[]
 
 func unit_face(uid: int) -> UnitFace:
@@ -738,26 +739,22 @@ func prepare() -> void:
     if action.kind!='attack' or action.get('uid',-1)!=uid:continue
     attacking=true
     var attack_time=visual_action_age(action)
-    var direction: Vector2=(action.destination-action.origin).normalized()
-    var windup=smoothstep(0.0,0.10,attack_time)*(1.0-smoothstep(0.14,0.24,attack_time))
-    var advance=smoothstep(0.16,0.38,attack_time)*(1.0-smoothstep(0.38,0.80,attack_time))
+    var u=attack_time/float(action.impact)
     if game.reduced_motion:continue
-    rect=stretch(rect,advance*0.20-windup*0.24)
-    if fx.ranged(str(info.unit.id)):
-     rect.position-=direction*(windup*14+advance*10)
-    else:
-     rect.position-=direction*windup*25
-     rect.position=rect.position.lerp(action.destination-rect.size/2,advance*0.9)
+    var windup=smoothstep(0.0,0.26,u)*(1.0-smoothstep(0.37,0.63,u))
+    var advance=smoothstep(0.42,1.0,u)*(1.0-smoothstep(1.0,2.1,u))
+    var pose: Dictionary=vfx.signs.pose(str(info.unit.id),rect,action,attack_time)
+    var body=stretch(rect,advance*0.20-windup*0.24)
+    rect=Rect2(pose.at-body.size*pose.scale/2,body.size*pose.scale)
+    opacity=pose.alpha
    var spawn={}
    var hit={}
    var ice_age=INF
-   var resonating=attacking
    for effect in particles:
     if spawn.is_empty() and effect.kind=='summon' and effect.uid==uid:spawn=effect
     if int(effect.get('target',{}).get('uid',-1))!=uid:continue
     if effect.kind=='damage' and effect.age<HIT_RECOIL_SECONDS:hit=effect
     if effect.kind=='freeze':ice_age=effect.age
-    if effect.get('response_id','')==info.unit.id and effect.age<0.65:resonating=true
    if not spawn.is_empty() and not game.reduced_motion:
     var arrival=clampf(spawn.age/0.46,0,1)
     var factor=lerpf(0.12,1.0,ease(arrival,0.35))+0.12*sin(PI*arrival)
@@ -772,9 +769,6 @@ func prepare() -> void:
     rect.position.y+=recoil*(1 if info.side==0 else -1)
    info.draw_rect=rect
    info.ice_growth=smoothstep(0.0,0.34,ice_age)
-   if resonating and not game.reduced_motion:
-    var spirit=rect.grow(14);spirit.position.y-=20+sin(clock*7)*5
-    art('spirit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),spirit,Color(element_color(game.cards[info.unit.id].element).lightened(0.5),0.35),8)
    var tint=Color(1,0.6,0.5,opacity) if showing_hit else Color(1,1,1,opacity)
    var effect=UNIT_FROZEN if fx.frozen(info.unit) else UNIT_NORMAL
    if showing_hit and hit.age<HIT_FLASH_SECONDS:effect=UNIT_FLASH
@@ -784,6 +778,8 @@ func prepare() -> void:
    art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,depth,null,effect,breathing)
    var face=unit_face(uid)
    face.z_index=depth+1
+   face.modulate.a=opacity
+   last_spots[uid]=rect.get_center()
    face.update(info,state.effective_attack(info.side,info.unit))
   if not game.reduced_motion:
    for hero in hero_views:
@@ -1064,18 +1060,26 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  var death_styles={}
  var hit_units={}
  var hits=0
- vfx.strike(action)
+ var cause={}
+ var names={}
+ for side in range(2):
+  for state in [before[side].board,game.rules.players[side].board]:
+   for unit in state:names[int(unit.uid)]=unit.id
+ if action.get('kind','')=='attack':action.defender=names.get(int(action.target.get('uid',-1)),'')
  for event in events:
   var kind=event.kind
   if kind in ['damage','heal','armor','blocked','shield_gain','shield_break','buff','debuff','freeze','stun','destroy','mana','insight','resonance','death']:
    var spot=target_center(event.get('target',{'side':event.get('side',0),'hero':true}) if kind!='death' else {'side':event.side,'uid':event.uid})
    var direction=Vector2.ZERO
    if kind in ['damage','shield_break'] and action.get('kind','')=='attack':direction=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
-   vfx.react(event,spot,action,hits,direction)
-   if kind=='damage':hits+=1
+   vfx.react(event,spot,action,hits,direction,cause,names.get(int(event.get('target',{}).get('uid',-1)),''))
+   if kind in ['damage','freeze','shield_break']:hits+=1
   if kind=='ability':
    var above=target_center({'side':event.side,'uid':event.uid})
-   if not unit_views.has(int(event.uid)):above=Vector2(layout.w/2,layout.player_row if event.side==0 else layout.enemy_row)
+   if not unit_views.has(int(event.uid)):above=last_spots.get(int(event.uid),spot_on_board(int(event.side),int(event.uid)))
+   cause={'id':event.id,'at':above}
+   hits=0
+   vfx.ability(event.id,above,int(event.side))
    add_number({'position':above-Vector2(0,58),'text':str(game.cards[event.id].ability),'color':Color('ffd77a'),'age':0.0})
   elif kind=='resonance':
    add_number({'position':Vector2(layout.w/2,layout.h*0.452+50),'text':'COMBO DE %s · %s'%[ELEMENT_NAMES[event.element].to_upper(),Rules.RESONANCE_NAMES[event.element]],'color':element_color(event.element).lightened(0.35),'age':0.0})
@@ -1126,22 +1130,23 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   elif kind=='element_resist':
    accumulate(event,target_center(event.target),Color('96dfff'))
   elif kind=='summon':
-   var side_units: Array=game.rules.players[int(event.side)].board
-   var place=Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row)
-   var column=-1
-   for i in range(side_units.size()):
-    if int(side_units[i].uid)==int(event.uid):column=i+floori((game.rules.MAX_BOARD-side_units.size())/2.0)
-   if column>=0:place=layout.slots[int(event.side)][column].get_center()
-   vfx.landed(event.id,place)
+   vfx.landed(event.id,spot_on_board(int(event.side),int(event.uid)))
    acquire_effect(particles,&"particle",{'kind':'summon','uid':event.uid,'side':event.side,'position':Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row),'color':Color('b9a0ff'),'age':0.0,'element':game.cards[event.id].element,'fx':Rules.effect_style(game.cards[event.id]),'id':event.id})
   elif kind=='death':
    for unit in before[int(event.side)].board:
     if int(unit.uid)==int(event.uid):
      var rect=unit_views[event.uid].get('draw_rect',unit_views[event.uid].rect) if unit_views.has(event.uid) else Rect2(Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row)-layout.slot_sizes[event.side]/2,layout.slot_sizes[event.side])
-     var cause=str(causes.get(int(event.uid),action_element))
+     var killer=str(causes.get(int(event.uid),action_element))
      var death_fx=str(death_styles.get(int(event.uid),action_style))
-     acquire_effect(ghosts,&"remains",{'uid':event.uid,'side':int(event.side),'id':event.id,'rect':rect,'age':0.0,'element':cause,'fx':death_fx,'hit':hit_units.has(int(event.uid))})
-     acquire_effect(particles,&"particle",{'kind':'death','position':rect.get_center(),'color':element_color(cause),'element':cause,'fx':death_fx,'age':0.0})
+     acquire_effect(ghosts,&"remains",{'uid':event.uid,'side':int(event.side),'id':event.id,'rect':rect,'age':0.0,'element':killer,'fx':death_fx,'hit':hit_units.has(int(event.uid))})
+     acquire_effect(particles,&"particle",{'kind':'death','position':rect.get_center(),'color':element_color(killer),'element':killer,'fx':death_fx,'age':0.0})
+
+# Slot of a creature that the layout has not placed yet.
+func spot_on_board(side: int,uid: int) -> Vector2:
+ var units: Array=game.rules.players[side].board
+ for i in range(units.size()):
+  if int(units[i].uid)==uid:return layout.slots[side][i+floori((game.rules.MAX_BOARD-units.size())/2.0)].get_center()
+ return Vector2(layout.w/2,layout.player_row if side==0 else layout.enemy_row)
 
 func accumulate(event: Dictionary,at: Vector2,color: Color) -> void:
  var modifier=int(event.get('modifier',0))

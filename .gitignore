@@ -2,3 +2,4 @@ godot/.godot/
 web/godot/
 site/
 artifacts/
+__pycache__/

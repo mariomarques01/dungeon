@@ -1,0 +1,681 @@
+extends RefCounted
+# What each card does on screen. The element gives colour and matter; the ability
+# gives the shape: a bite closes jaws, a breath is a cone, roots rise from the floor.
+# Built only from the pooled quads and particles of tavern_vfx.gd.
+
+const Vfx=preload("res://scripts/tavern_vfx.gd")
+enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS}
+
+# move: how the body travels. tone: palette. guard: what rises when it is attacked.
+const BOOK={
+ 'ember_spark':{'move':'hop','tone':'fire','guard':'fire'},
+ 'stoneguard':{'move':'slam','tone':'moss','guard':'stone'},
+ 'wolf':{'move':'pounce','tone':'nature','guard':'beast'},
+ 'apprentice':{'move':'cast','tone':'arcane','guard':'ward'},
+ 'drake':{'move':'breath','tone':'fire','guard':'fire'},
+ 'dryad':{'move':'cast','tone':'nature','guard':'wood'},
+ 'panther':{'move':'vanish','tone':'dark','guard':'shadow'},
+ 'beetle':{'move':'charge','tone':'gold','guard':'metal'},
+ 'firelord':{'move':'slam','tone':'fire','guard':'fire'},
+ 'frostling':{'move':'cast','tone':'ice','guard':'ice'},
+ 'treant':{'move':'root','tone':'nature','guard':'wood'},
+ 'knight':{'move':'cast','tone':'gold','guard':'metal'},
+ 'necro':{'move':'cast','tone':'dark','guard':'shadow'},
+ 'gryphon':{'move':'dive','tone':'lightning','guard':'feather'},
+ 'golem':{'move':'slam','tone':'earth','guard':'stone'},
+ 'familiar':{'move':'pounce','tone':'arcane','guard':'ward'},
+ 'serpent':{'move':'bite','tone':'venom','guard':'venom'},
+ 'dragon':{'move':'breath','tone':'amber','guard':'scale'},
+ 'archmage':{'move':'cast','tone':'star','guard':'ward'},
+ 'demon':{'move':'slam','tone':'fire','guard':'fire'},
+ 'phoenix':{'move':'dive','tone':'holyfire','guard':'feather'},
+ 'wyrm':{'move':'breath','tone':'ice','guard':'ice'},
+ 'token_skeleton':{'move':'charge','tone':'bone','guard':'bone'},
+ 'token_wolf':{'move':'pounce','tone':'spirit','guard':'spirit'},
+ 'token_pebble':{'move':'hop','tone':'earth','guard':'stone'},
+}
+var engine_ref: WeakRef
+var x: Vfx:
+ get:return engine_ref.get_ref()
+var v:
+ get:return x.v
+
+func _init(engine) -> void:
+ engine_ref=weakref(engine)
+
+static func sheet(id: String) -> Dictionary:
+ return BOOK.get(id,{'move':'pounce','tone':'arcane','guard':'ward'})
+
+func tint(tone: String,level=1) -> Color:
+ return Vfx.PALETTES[tone][level]
+
+func unit_size() -> Vector2:
+ return v.layout.slot_sizes[0]
+
+# The creature's own portrait as a translucent apparition.
+func spirit(id: String,at: Vector2,size: float,seconds: float,tone: String,options: Dictionary={}) -> void:
+ var record=options.duplicate()
+ record.merge({'card':id})
+ x.quad(SPIRIT,at,Vector2.ONE*size,seconds,tone,record)
+
+func beam(kind: int,from: Vector2,to: Vector2,thickness: float,seconds: float,tone: String,options: Dictionary={}) -> void:
+ var path=to-from
+ var record=options.duplicate()
+ record.merge({'rotation':path.angle()})
+ # The bolt runs along its height, every other strand along its width.
+ var bolt=kind==Vfx.BOLT
+ if bolt:record.rotation=path.angle()-PI/2
+ var reach=maxf(60,path.length())
+ x.quad(kind,from+path/2,Vector2(thickness,reach) if bolt else Vector2(reach,thickness),seconds,tone,record)
+
+func row_center(side: int) -> Vector2:
+ return Vector2(v.layout.w/2,v.layout.player_row if side==0 else v.layout.enemy_row)
+
+# ------------------------------------------------------------------ body motion
+# u: 0 at the gesture, 1 at the contact, up to 2 while returning.
+func pose(id: String,rect: Rect2,action: Dictionary,time: float) -> Dictionary:
+ var move: String=sheet(id).move
+ var impact: float=action.impact
+ var u=clampf(time/impact,0,2)
+ var home=rect.get_center()
+ var target: Vector2=action.destination
+ var direction: Vector2=(target-action.origin).normalized()
+ var gap=target-direction*rect.size.y*0.42
+ var back=1.0-smoothstep(1.18,1.9,u)
+ var alpha=1.0
+ var scale=1.0
+ var at=home
+ match move:
+  'pounce','hop':
+   # Crouch, leap in an arc and fall on the target.
+   var leap=clampf((u-0.30)/0.70,0,1)
+   leap*=leap
+   at=home.lerp(gap,leap if u<=1 else back)
+   if u<=1:at.y-=sin(leap*PI)*(120 if move=='pounce' else 170)
+   at-=direction*22*smoothstep(0,0.28,u)*(1-smoothstep(0.28,0.5,u))
+   scale=1.0+0.18*sin(leap*PI) if u<=1 else 1.0
+  'charge','bite':
+   # Long recoil, then a straight dash. A bite strikes later and faster.
+   var dash=pow(clampf((u-(0.55 if move=='charge' else 0.72))/(0.45 if move=='charge' else 0.28),0,1),2)
+   at=home.lerp(gap,dash if u<=1 else back)
+   at-=direction*(46 if move=='charge' else 30)*smoothstep(0,0.5,u)*(1-dash)
+   if move=='bite' and u<0.72:at.x+=sin(u*22)*9
+  'slam':
+   # Rises above the target, hangs and drops with all its weight.
+   var rise=smoothstep(0.08,0.62,u)
+   var fall=pow(clampf((u-0.72)/0.28,0,1),3)
+   var above=target-Vector2(0,rect.size.y*1.05)
+   if u<=1:
+    at=home.lerp(above,rise).lerp(gap,fall)
+    scale=1.0+0.38*rise*(1-fall)
+   else:at=home.lerp(gap,back)
+  'dive':
+   # Climbs out over the board and stoops down on the prey.
+   var climb=smoothstep(0,0.48,u)
+   var stoop=pow(clampf((u-0.52)/0.48,0,1),2)
+   var sky=home.lerp(target,0.35)-Vector2(direction.y*150+90,rect.size.y*1.5)
+   if u<=1:
+    at=home.lerp(sky,climb).lerp(gap,stoop)
+    scale=1.0+0.30*climb*(1-stoop)
+   else:at=home.lerp(gap,back)
+  'vanish':
+   # Dissolves, reappears behind the prey and returns through the shadow.
+   var behind=target+direction*rect.size.y*0.30
+   if u<0.62:
+    alpha=1.0-smoothstep(0.10,0.42,u)
+    at=home
+   elif u<=1.35:
+    alpha=smoothstep(0.66,0.90,u)
+    at=(behind-direction*40*(1-clampf((u-0.7)/0.3,0,1)))
+   else:
+    alpha=clampf(absf(u-1.55)/0.2,0,1)
+    at=behind if u<1.55 else home
+  'breath':
+   # Inhales leaning back and holds its ground while breathing.
+   var inhale=smoothstep(0,0.62,u)*(1-smoothstep(0.70,0.92,u))
+   var push=smoothstep(0.78,1.0,u)*(1-smoothstep(1.35,1.9,u))
+   at=home-direction*30*inhale+direction*34*push
+   scale=1.0+0.16*inhale+0.05*push
+  'root':
+   var press=smoothstep(0.1,0.7,u)*(1-smoothstep(1.1,1.7,u))
+   at=home+Vector2(sin(u*40)*3*press,10*press)
+  _:
+   # Casters float up and thrust towards the target at the release.
+   var lift=smoothstep(0,0.55,u)*(1-smoothstep(1.2,1.9,u))
+   at=home-Vector2(0,26*lift)+direction*26*sin(PI*clampf((u-0.7)/0.6,0,1))
+   scale=1.0+0.08*lift
+ return {'at':at,'scale':scale,'alpha':alpha}
+
+# ------------------------------------------------------------------ attack
+# Wind-up: from the gesture to the contact.
+func attack(action: Dictionary) -> void:
+ var id: String=action.id
+ var from: Vector2=action.origin
+ var to: Vector2=action.destination
+ var hit: float=action.impact
+ var tone: String=sheet(id).tone
+ var way=(to-from).normalized()
+ var size=unit_size()
+ match id:
+  'ember_spark':
+   x.emit(Vfx.STREAK,from,tint('fire'),12,{'speed':240,'life':0.35,'scale':0.6})
+   x.comet('fire',action,from,to,95,{'arc':150.0,'begin':0.10})
+  'token_pebble':x.emit(Vfx.ROCK,from,Color(0.8,0.7,0.58),6,{'speed':190,'scale':0.35})
+  'wolf','token_wolf':
+   x.emit(Vfx.SMOKE,from+Vector2(0,size.y*0.4),Color(0.5,0.42,0.32,0.5),5,{'speed':120,'scale':1.0,'gravity':Vector2(0,-30),'life':0.5})
+   spirit(id,from,size.x*2.1,hit+0.16,'spirit',{'from':from,'to':to,'arc':110.0,'grow':0.35})
+  'panther':
+   x.quad(Vfx.VORTEX,from,Vector2.ONE*size.y*1.3,0.55,'dark')
+   x.emit(Vfx.SMOKE,from,Color(0.20,0.06,0.33,0.75),10,{'speed':130,'scale':1.7,'gravity':Vector2(0,-70),'life':0.7})
+   x.quad(Vfx.VORTEX,to+way*size.y*0.3,Vector2.ONE*size.y*1.1,0.50,'dark',{'delay':hit*0.45})
+  'beetle':
+   x.emit(Vfx.STREAK,from-way*30,tint('gold'),16,{'speed':420,'direction':-way,'spread':24.0,'gravity':Vector2.ZERO,'life':0.4,'delay':hit*0.5})
+   x.quad(Vfx.FLARE,from+way*size.y*0.35,Vector2.ONE*150,hit,'gold')
+  'knight':
+   # A sword of light forms above the target and falls on the contact.
+   x.quad(PILLAR,to-Vector2(0,150),Vector2(260,560),0.75,'gold',{'opacity':0.42})
+   x.quad(BLADE,to,Vector2(190,430),hit+0.34,'gold',{'from':to-Vector2(0,430),'to':to-Vector2(0,120),'fall':hit})
+  'demon':
+   x.quad(Vfx.CIRCLE,to,Vector2.ONE*300,hit+0.4,'fire',{'ground':true})
+   x.quad(BLADE,to,Vector2(260,560),hit+0.36,'fire',{'from':to-Vector2(0,560),'to':to-Vector2(0,150),'fall':hit})
+   x.emit(Vfx.EMBER,to,tint('fire'),16,{'speed':210,'gravity':Vector2(0,-420),'radius':90.0,'life':0.6})
+  'golem','stoneguard':
+   # The shadow under the falling body announces the weight.
+   x.quad(Vfx.CIRCLE,to,Vector2(260,200),hit,'earth',{'ground':true})
+   x.emit(Vfx.ROCK,from+Vector2(0,size.y*0.4),Color(0.72,0.64,0.55),10,{'speed':260,'direction':Vector2.UP,'spread':40.0,'gravity':Vector2(0,900),'scale':0.4,'radius':46.0})
+  'firelord':
+   x.emit(Vfx.EMBER,from,tint('fire'),20,{'speed':240,'gravity':Vector2(0,-300),'scale':0.5})
+   x.quad(Vfx.CRACKS,to,Vector2.ONE*260,hit+0.7,'fire',{'ground':true})
+  'treant':
+   # The ground opens in a line from the tree to the victim.
+   for i in range(4):
+    x.quad(ROOTS,from.lerp(to,0.25+i*0.18)+Vector2(0,10),Vector2(150,140+i*20),0.62,'nature',{'delay':hit*(0.2+i*0.17)})
+  'dryad':
+   beam(TETHER,from,to,120,hit+0.42,'nature')
+  'gryphon':
+   x.quad(WINGS,from,Vector2(size.x*3.2,size.y*1.7),hit*1.1,'lightning')
+   x.emit(Vfx.FEATHER,from,Color('ffe3ac'),12,{'speed':230,'gravity':Vector2(0,120),'scale':0.5,'life':1.0})
+  'phoenix':
+   x.quad(WINGS,from,Vector2(size.x*3.8,size.y*2.1),hit*1.2,'holyfire',{'from':from,'to':to,'arc':230.0})
+   x.emit(Vfx.FEATHER,from,Color('ffc66e'),14,{'speed':210,'gravity':Vector2(0,60),'scale':0.5,'life':1.0})
+  'serpent':
+   x.emit(Vfx.DROP,from+way*40,tint('venom'),10,{'speed':170,'direction':way,'spread':50.0,'gravity':Vector2(0,480),'scale':0.40})
+  'drake':
+   x.quad(ORB,from+way*size.y*0.30,Vector2.ONE*120,hit,'fire')
+   beam(CONE,from+way*size.y*0.25,to+way*30,190,0.52,'fire',{'delay':hit*0.72})
+  'dragon','wyrm':
+   # A head of flame or frost rises behind the dragon and breathes over the victim.
+   var width=430.0 if id=='dragon' else 400.0
+   spirit(id,from,size.y*2.3,hit+0.75,tone,{'grow':0.18})
+   x.quad(ORB,from+way*size.y*0.35,Vector2.ONE*190,hit,tone)
+   beam(CONE,from+way*size.y*0.20,to+way*size.y*0.55,width,0.85,tone,{'delay':hit*0.72})
+   x.emit(Vfx.EMBER if id=='dragon' else Vfx.SHARD,from+way*50,tint(tone),30,{'speed':900,'direction':way,'spread':22.0,'gravity':Vector2.ZERO,'life':0.55,'scale':0.6,'delay':hit*0.75})
+  'frostling':
+   x.quad(ORB,from-Vector2(0,60),Vector2.ONE*120,hit*0.7,'ice')
+   for i in [-1,0,1]:x.comet('ice',action,from+Vector2(i*46,-60),to+Vector2(i*12,0),110,{'arc':20.0,'begin':0.12+0.03*absf(i)})
+  'necro':
+   x.quad(Vfx.CIRCLE,from,Vector2.ONE*230,hit+0.2,'dark')
+   x.quad(SKULL,from,Vector2.ONE*170,hit+0.10,'dark',{'from':from-Vector2(0,40),'to':to,'arc':70.0,'grow':0.6})
+  'apprentice':
+   x.quad(Vfx.CIRCLE,from,Vector2.ONE*200,hit+0.15,'arcane')
+   x.comet('arcane',action,from,to,130,{'arc':60.0,'begin':0.12})
+   x.emit(Vfx.RUNE,from,tint('arcane'),8,{'speed':140,'gravity':Vector2(0,-160),'scale':0.45})
+  'archmage':
+   # Three stars converge from the sky.
+   x.quad(Vfx.CIRCLE,to-Vector2(0,210),Vector2(330,130),hit+0.35,'star')
+   for i in [-1,0,1]:x.comet('star',action,to+Vector2(i*150,-330-absf(i)*50),to+Vector2(i*10,0),130,{'arc':0.0,'begin':0.08+0.04*(i+1)})
+  'familiar':
+   x.quad(TORNADO,from,Vector2(150,210),hit,'arcane')
+  'token_skeleton':x.emit(Vfx.BONE,from,Color('f1e7cf'),5,{'speed':130,'scale':0.32})
+
+# Contact. main is false for victims reached by the ability instead of the blow.
+func strike(action: Dictionary,at: Vector2,amount: int) -> void:
+ var id: String=action.id
+ var way: Vector2=(action.destination-action.origin).normalized()
+ var level=Vfx.tier(amount)
+ var tone: String=sheet(id).tone
+ var power=0.85+0.18*level
+ var turn=way.angle()+PI/2
+ var size=unit_size()
+ match id:
+  'wolf','token_wolf':
+   x.quad(JAWS,at,Vector2.ONE*270*power,0.46,'bite' if id=='wolf' else 'spirit')
+   x.quad(Vfx.CLAWS,at,Vector2.ONE*250*power,0.50,'bite' if id=='wolf' else 'spirit',{'delay':0.10,'rotation':0.25})
+   x.emit(Vfx.DROP,at,Color('d0162c') if id=='wolf' else tint('spirit'),9,{'speed':300,'gravity':Vector2(0,760),'scale':0.30})
+  'panther':
+   x.quad(Vfx.CLAWS,at,Vector2.ONE*300*power,0.50,'dark')
+   x.quad(Vfx.CLAWS,at,Vector2.ONE*300*power,0.50,'dark',{'delay':0.07,'rotation':PI/2})
+   x.emit(Vfx.SMOKE,at,Color(0.22,0.06,0.36,0.7),9,{'speed':190,'scale':1.7,'gravity':Vector2(0,-40)})
+  'serpent':
+   x.quad(JAWS,at,Vector2.ONE*280*power,0.44,'venom')
+   x.quad(SPLASH,at,Vector2.ONE*320*power,0.85,'venom',{'delay':0.08})
+   x.emit(Vfx.DROP,at,tint('venom'),18,{'speed':360,'gravity':Vector2(0,820),'scale':0.42,'life':0.8})
+   x.emit(Vfx.SKULL,at,tint('venom',0),4,{'speed':90,'gravity':Vector2(0,-190),'scale':0.55,'life':1.0,'delay':0.12})
+  'knight':
+   x.quad(Vfx.RAYS,at,Vector2.ONE*360*power,0.60,'gold')
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*280,1.3,'gold',{'ground':true})
+   x.emit(Vfx.STREAK,at,tint('gold',0),20,{'speed':620,'life':0.40,'scale':0.75})
+  'demon':
+   for i in [-1,0,1]:x.quad(FLAMES,at+Vector2(i*85,-50),Vector2(160,300-absf(i)*70),0.80,'fire',{'delay':0.05+0.06*absf(i)})
+   x.quad(Vfx.FIRE,at,Vector2.ONE*420,0.85,'fire')
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*460,2.0,'fire',{'ground':true})
+   x.emit(Vfx.SKULL,at,tint('fire'),5,{'speed':210,'gravity':Vector2(0,-260),'scale':0.65,'life':1.0})
+  'golem','stoneguard':
+   var big=id=='golem'
+   x.quad(Vfx.DUST,at+Vector2(0,30),Vector2(520,330) if big else Vector2(320,210),0.80,'earth')
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*(520 if big else 300),2.0,'earth',{'ground':true})
+   x.quad(Vfx.RING,at,Vector2(620,380) if big else Vector2(330,210),0.48,'earth')
+   x.quad(SPIKES,at+Vector2(0,20),Vector2(300,150) if big else Vector2(190,95),0.80,'earth',{'delay':0.03})
+   x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),26 if big else 14,{'speed':620 if big else 400,'direction':Vector2.UP,'spread':80.0,'gravity':Vector2(0,1200),'scale':0.62,'life':0.85})
+   if not big:x.emit(Vfx.LEAF,at,tint('nature'),10,{'speed':240,'gravity':Vector2(0,180),'scale':0.4})
+  'firelord':
+   # The floor erupts below the victim.
+   x.quad(FLAMES,at-Vector2(0,90),Vector2(300,440),0.90,'fire')
+   x.quad(Vfx.FIRE,at,Vector2.ONE*330,0.7,'fire')
+   x.emit(Vfx.EMBER,at,tint('fire'),30,{'speed':620,'direction':Vector2.UP,'spread':32.0,'gravity':Vector2(0,620),'scale':0.65,'life':0.9})
+  'ember_spark','drake','dragon':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*(150+70*level),0.45+0.1*level,'amber' if id=='dragon' else 'fire')
+   x.emit(Vfx.EMBER,at,tint('fire'),10+6*level,{'speed':300,'gravity':Vector2(0,-160),'scale':0.5,'life':0.8})
+   if id!='ember_spark':x.quad(FLAMES,at-Vector2(0,30),Vector2(230,230) if id=='drake' else Vector2(380,320),0.95,tone,{'delay':0.06})
+   if id=='dragon':x.quad(Vfx.CRACKS,at,Vector2.ONE*430,2.0,'fire',{'ground':true})
+  'wyrm','frostling':
+   x.quad(SPIKES,at-Vector2(0,20),Vector2(330,300) if id=='wyrm' else Vector2(210,220),1.05,'ice')
+   x.quad(Vfx.ICE,at,Vector2.ONE*(380 if id=='wyrm' else 250),0.75,'ice')
+   x.emit(Vfx.SHARD,at,tint('ice'),24 if id=='wyrm' else 14,{'speed':460,'gravity':Vector2(0,700),'scale':0.60})
+  'treant':
+   x.quad(ROOTS,at-Vector2(0,60),Vector2(320,370),1.15,'nature')
+   x.quad(Vfx.DUST,at+Vector2(0,60),Vector2(330,170),0.65,'earth')
+   x.emit(Vfx.LEAF,at,tint('nature'),18,{'speed':300,'gravity':Vector2(0,220),'scale':0.45,'life':1.0})
+  'dryad':
+   x.quad(Vfx.SLASH,at,Vector2.ONE*250,0.40,'nature',{'rotation':turn-0.7})
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*230,0.75,'blossom')
+   x.emit(Vfx.LEAF,at,tint('blossom'),14,{'speed':240,'gravity':Vector2(0,150),'scale':0.38,'life':1.0})
+  'gryphon':
+   x.quad(Vfx.CLAWS,at,Vector2.ONE*280*power,0.45,'steel',{'rotation':turn})
+   x.quad(Vfx.BOLT,at-Vector2(0,250),Vector2(230,540),0.44,'lightning')
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*300,0.55,'lightning')
+   x.emit(Vfx.FEATHER,at,Color('ffe3ac'),12,{'speed':280,'gravity':Vector2(0,140),'scale':0.5,'life':1.1})
+  'phoenix':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*390,0.70,'holyfire')
+   x.quad(WINGS,at,Vector2(430,300),0.65,'holyfire')
+   x.emit(Vfx.FEATHER,at,Color('ffcf7d'),18,{'speed':320,'gravity':Vector2(0,70),'scale':0.5,'life':1.1})
+  'beetle':
+   # The horn throws the victim up in a fan of sparks.
+   x.quad(Vfx.SLASH,at,Vector2.ONE*310,0.40,'gold',{'rotation':turn})
+   x.quad(Vfx.FLARE,at,Vector2.ONE*330,0.28,'gold')
+   x.emit(Vfx.STREAK,at,tint('gold',0),24,{'speed':760,'direction':way,'spread':42.0,'gravity':Vector2(0,500),'life':0.45,'scale':0.8})
+   x.emit(Vfx.PLATE,at,tint('gold'),6,{'speed':330,'gravity':Vector2(0,900),'scale':0.36})
+  'necro':
+   x.quad(Vfx.VORTEX,at,Vector2.ONE*330,0.75,'dark')
+   x.emit(Vfx.SKULL,at,tint('dark',0),7,{'speed':170,'gravity':Vector2(0,-240),'scale':0.6,'life':1.0})
+   beam(TETHER,at,action.origin,80,0.6,'dark',{'delay':0.05})
+  'apprentice','archmage':
+   var star=id=='archmage'
+   for i in range(3 if star else 1):x.quad(Vfx.ARCANE,at+Vector2((i-1)*46 if star else 0,-absf(i-1)*20 if star else 0),Vector2.ONE*(260 if star else 240),0.55,tone,{'delay':0.07*i})
+   x.emit(Vfx.RUNE,at,tint(tone),12 if star else 8,{'speed':260,'gravity':Vector2(0,-80),'scale':0.5,'life':0.9})
+   if star:x.quad(PILLAR,at-Vector2(0,190),Vector2(170,560),0.60,'star')
+  'familiar':
+   # Two blades of wind, one after the other.
+   x.quad(Vfx.SLASH,at,Vector2.ONE*280,0.36,'arcane',{'rotation':-0.8})
+   x.quad(Vfx.SLASH,at,Vector2.ONE*280,0.36,'arcane',{'rotation':0.8+PI,'delay':0.10})
+   x.emit(Vfx.STAR,at,tint('arcane'),10,{'speed':260,'gravity':Vector2.ZERO,'scale':0.4})
+  'token_skeleton':
+   x.quad(Vfx.SLASH,at,Vector2.ONE*230,0.36,'steel',{'rotation':turn-0.6})
+   x.emit(Vfx.BONE,at,Color('f1e7cf'),7,{'speed':260,'gravity':Vector2(0,800),'scale':0.36})
+  _:
+   x.quad(Vfx.DUST,at,Vector2.ONE*220,0.55,'earth')
+   x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),9,{'speed':300,'gravity':Vector2(0,900),'scale':0.4})
+ if level>=2:x.quad(Vfx.RING,at,Vector2.ONE*(230+80*level),0.32+0.06*level,tone)
+ x.shake(level)
+ if level>=3:x.flash(tint(tone).lerp(Color.WHITE,0.35),0.18 if level==3 else 0.34)
+
+# ------------------------------------------------------------------ defence
+# Rises before the blow, on the side it comes from.
+func brace(id: String,rect: Rect2,way: Vector2,delay: float) -> void:
+ var at=rect.get_center()-way*rect.size.y*0.36
+ var width=rect.size.x*1.65
+ match sheet(id).guard:
+  'stone':x.quad(SPIKES,at-Vector2(0,15),Vector2(width,150),0.75,'moss' if id=='stoneguard' else 'earth',{'delay':delay})
+  'wood':x.quad(ROOTS,at-Vector2(0,20),Vector2(width*1.1,190),0.80,'nature',{'delay':delay})
+  'ice':x.quad(SPIKES,at-Vector2(0,20),Vector2(width,150),0.75,'ice',{'delay':delay})
+  'metal','scale':x.quad(Vfx.SHIELD,at,Vector2(width,width*0.85),0.65,'gold' if id!='dragon' else 'amber',{'delay':delay})
+  'ward':x.quad(Vfx.CIRCLE,at,Vector2(width,width*0.9),0.70,'star' if id=='archmage' else 'arcane',{'delay':delay})
+  'fire':x.quad(FLAMES,at-Vector2(0,30),Vector2(width,170),0.65,'fire',{'delay':delay})
+  'shadow':x.quad(Vfx.VORTEX,at,Vector2.ONE*width,0.65,'dark',{'delay':delay})
+  'feather':x.quad(WINGS,rect.get_center(),Vector2(width*1.5,rect.size.y*1.2),0.65,'holyfire' if id=='phoenix' else 'steel',{'delay':delay})
+  'venom':x.quad(SPLASH,at,Vector2.ONE*width*0.9,0.65,'venom',{'delay':delay})
+  'spirit','bone':x.quad(Vfx.RING,at,Vector2.ONE*width,0.45,sheet(id).tone,{'delay':delay})
+  'beast':x.quad(Vfx.FLARE,rect.get_center()-Vector2(0,rect.size.y*0.15),Vector2.ONE*width,0.35,'nature',{'delay':delay})
+
+# What flies off the body when it is hit.
+func hurt(id: String,at: Vector2,amount: int) -> void:
+ var n=5+mini(amount,9)
+ match sheet(id).guard:
+  'stone':x.emit(Vfx.ROCK,at,Color(0.72,0.66,0.58),n,{'speed':380,'gravity':Vector2(0,1000),'scale':0.45})
+  'wood':x.emit(Vfx.LEAF,at,tint('nature'),n+3,{'speed':260,'gravity':Vector2(0,260),'scale':0.42})
+  'ice':x.emit(Vfx.SHARD,at,tint('ice'),n+2,{'speed':380,'gravity':Vector2(0,800),'scale':0.52})
+  'metal','scale':x.emit(Vfx.PLATE,at,tint('gold'),n,{'speed':340,'gravity':Vector2(0,950),'scale':0.36})
+  'ward':x.emit(Vfx.RUNE,at,tint('arcane'),n,{'speed':220,'gravity':Vector2(0,-90),'scale':0.42})
+  'fire':x.emit(Vfx.EMBER,at,tint('fire'),n+4,{'speed':300,'gravity':Vector2(0,-140),'scale':0.5})
+  'shadow':x.emit(Vfx.SMOKE,at,Color(0.22,0.06,0.36,0.65),n,{'speed':170,'gravity':Vector2(0,-50),'scale':1.4})
+  'feather':x.emit(Vfx.FEATHER,at,Color('ffdca0'),n+2,{'speed':260,'gravity':Vector2(0,150),'scale':0.46,'life':1.0})
+  'venom':x.emit(Vfx.DROP,at,tint('venom'),n+2,{'speed':310,'gravity':Vector2(0,850),'scale':0.38})
+  'bone':x.emit(Vfx.BONE,at,Color('f1e7cf'),n,{'speed':280,'gravity':Vector2(0,850),'scale':0.36})
+  'beast':x.emit(Vfx.DROP,at,Color('c9182c'),n,{'speed':300,'gravity':Vector2(0,800),'scale':0.26})
+  _:x.emit(Vfx.STAR,at,tint('spirit'),n,{'speed':240,'gravity':Vector2.ZERO,'scale':0.40})
+
+# The defender strikes back with a short version of its own weapon.
+func counter(id: String,at: Vector2,amount: int,way: Vector2) -> void:
+ var size=170.0+18.0*mini(amount,9)
+ match sheet(id).move:
+  'pounce':x.quad(Vfx.CLAWS if id!='familiar' else Vfx.SLASH,at,Vector2.ONE*size,0.42,'arcane' if id=='familiar' else 'bite' if id=='wolf' else 'spirit')
+  'vanish':x.quad(Vfx.CLAWS,at,Vector2.ONE*size,0.42,'dark')
+  'bite':x.quad(JAWS,at,Vector2.ONE*size,0.42,'venom')
+  'charge':x.quad(Vfx.SLASH,at,Vector2.ONE*size,0.36,sheet(id).tone if id!='token_skeleton' else 'steel',{'rotation':way.angle()+PI/2})
+  'slam':
+   x.quad(Vfx.DUST if id in ['golem','stoneguard'] else Vfx.FIRE,at,Vector2.ONE*size*1.2,0.55,'earth' if id in ['golem','stoneguard'] else 'fire')
+  'breath':x.quad(FLAMES if id!='wyrm' else Vfx.ICE,at,Vector2.ONE*size*1.1,0.60,sheet(id).tone)
+  'root':x.quad(ROOTS,at,Vector2.ONE*size,0.75,'nature')
+  'dive':x.quad(Vfx.CLAWS,at,Vector2.ONE*size,0.42,'steel' if id=='gryphon' else 'holyfire')
+  _:
+   if id=='knight':x.quad(Vfx.SLASH,at,Vector2.ONE*size,0.36,'gold',{'rotation':way.angle()+PI/2})
+   else:x.quad(Vfx.ICE if id=='frostling' else Vfx.BLOOM if id=='dryad' else Vfx.VORTEX if id=='necro' else Vfx.ARCANE,at,Vector2.ONE*size,0.55,sheet(id).tone)
+
+# ------------------------------------------------------------------ arrival
+# While the card is in the air: the place where it will land gets ready.
+func herald(id: String,at: Vector2,impact: float) -> void:
+ var size=unit_size()
+ match id:
+  'treant','dryad','stoneguard':x.quad(ROOTS,at+Vector2(0,size.y*0.25),Vector2(size.x*1.6,size.y*0.7),impact+0.5,'nature',{'delay':impact*0.25})
+  'panther','necro':x.quad(Vfx.VORTEX,at,Vector2.ONE*size.y*1.5,impact+0.45,'dark')
+  'demon':
+   x.quad(Vfx.CIRCLE,at,Vector2.ONE*440,impact+0.4,'fire',{'ground':true})
+   x.quad(FLAMES,at-Vector2(0,40),Vector2(330,320),impact+0.3,'fire',{'delay':impact*0.3})
+  'frostling','wyrm':x.quad(Vfx.CIRCLE,at,Vector2.ONE*(260 if id=='frostling' else 420),impact+0.3,'ice',{'ground':true})
+  'knight','phoenix':x.quad(PILLAR,at-Vector2(0,240),Vector2(230,780),impact+0.5,'gold' if id=='knight' else 'holyfire')
+  'gryphon':x.quad(TORNADO,at-Vector2(0,60),Vector2(270,360),impact+0.35,'lightning')
+  'familiar':
+   for i in [-1,1]:x.quad(TORNADO,at+Vector2(i*50,-20),Vector2(120,210),impact+0.3,'arcane')
+  'serpent':x.quad(SPLASH,at+Vector2(0,30),Vector2(300,220),impact+0.7,'venom',{'delay':impact*0.2,'ground':true})
+  'wolf','token_wolf':x.quad(Vfx.FLARE,at-Vector2(0,120),Vector2.ONE*260,impact+0.2,'spirit')
+  'golem':x.quad(Vfx.CRACKS,at,Vector2.ONE*330,impact+0.9,'earth',{'ground':true,'delay':impact*0.4})
+  _:x.quad(Vfx.CIRCLE,at,Vector2.ONE*250,impact+0.30,sheet(id).tone)
+
+func arrive(id: String,at: Vector2) -> void:
+ var card: Dictionary=v.game.cards[id]
+ var tone: String=sheet(id).tone
+ var size=unit_size()
+ var heavy=int(card.cost)>=5
+ x.quad(Vfx.DUST,at+Vector2(0,size.y*0.35),Vector2(size.x*(3.3 if heavy else 2.2),size.y*0.75),0.60,'earth',{'opacity':0.85})
+ match id:
+  'wolf','token_wolf':
+   # Howl: rings leave the raised muzzle.
+   spirit(id,at-Vector2(0,40),size.y*1.55,0.95,'spirit',{'grow':0.25})
+   for i in range(3):x.quad(Vfx.RING,at-Vector2(0,60),Vector2.ONE*(260+90*i),0.55,'spirit' if id=='token_wolf' else 'nature',{'delay':0.13*i})
+  'panther':
+   x.quad(Vfx.FLARE,at-Vector2(0,30),Vector2.ONE*260,0.45,'dark')
+   x.emit(Vfx.SMOKE,at,Color(0.20,0.06,0.33,0.75),14,{'speed':210,'scale':2.0,'gravity':Vector2(0,-60),'life':0.95})
+  'ember_spark':
+   x.quad(FLAMES,at-Vector2(0,20),Vector2(190,230),0.70,'fire')
+   x.emit(Vfx.STREAK,at,tint('fire',0),16,{'speed':420,'life':0.45})
+  'stoneguard':
+   x.quad(SPIKES,at,Vector2(size.x*1.9,size.y*0.95),0.95,'moss')
+   x.emit(Vfx.ROCK,at,Color(0.7,0.68,0.6),12,{'speed':330,'gravity':Vector2(0,1000),'scale':0.45})
+   x.emit(Vfx.LEAF,at,tint('nature'),12,{'speed':230,'gravity':Vector2(0,140),'scale':0.4,'life':1.1})
+  'beetle':
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*size.y*1.35,0.75,'gold')
+   x.emit(Vfx.PLATE,at,tint('gold'),10,{'speed':300,'gravity':Vector2(0,800),'scale':0.40})
+  'golem':
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*560,2.2,'earth',{'ground':true})
+   x.quad(SPIKES,at+Vector2(0,20),Vector2(360,170),0.90,'earth')
+   x.quad(Vfx.RING,at,Vector2(720,430),0.55,'earth')
+   x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),28,{'speed':680,'direction':Vector2.UP,'spread':75.0,'gravity':Vector2(0,1300),'scale':0.65,'life':0.95})
+  'treant','dryad':
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*(420 if id=='treant' else 330),0.95,'nature' if id=='treant' else 'blossom')
+   x.emit(Vfx.LEAF,at,tint('nature' if id=='treant' else 'blossom'),22,{'speed':300,'gravity':Vector2(0,110),'scale':0.45,'life':1.3})
+  'knight':
+   x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.80,'gold')
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*290,0.75,'gold')
+  'necro':
+   x.emit(Vfx.SKULL,at,tint('dark',0),9,{'speed':190,'gravity':Vector2(0,-240),'scale':0.7,'life':1.2})
+   x.emit(Vfx.BONE,at,Color('f1e7cf'),12,{'speed':380,'direction':Vector2.UP,'spread':60.0,'gravity':Vector2(0,900),'scale':0.42})
+  'gryphon':
+   x.quad(WINGS,at,Vector2(size.x*4.0,size.y*2.0),0.85,'steel')
+   x.quad(Vfx.BOLT,at-Vector2(0,280),Vector2(250,620),0.46,'lightning')
+   x.emit(Vfx.FEATHER,at,Color('ffe3ac'),20,{'speed':330,'gravity':Vector2(0,110),'scale':0.52,'life':1.4})
+  'familiar':
+   for i in [-1,1]:x.quad(Vfx.SLASH,at,Vector2.ONE*270,0.45,'arcane',{'rotation':i*0.9,'delay':0.08*(i+1)})
+   x.emit(Vfx.STAR,at,tint('arcane'),12,{'speed':240,'gravity':Vector2(0,-40),'scale':0.42})
+  'serpent':
+   x.quad(SPLASH,at+Vector2(0,20),Vector2(400,300),0.95,'venom')
+   x.emit(Vfx.DROP,at,tint('venom'),18,{'speed':340,'gravity':Vector2(0,800),'scale':0.42})
+  'frostling','wyrm':
+   x.quad(SPIKES,at,Vector2(size.x*(3.6 if id=='wyrm' else 2.2),size.y*(1.5 if id=='wyrm' else 1.1)),1.15,'ice')
+   x.quad(Vfx.ICE,at,Vector2.ONE*(520 if id=='wyrm' else 310),0.85,'ice')
+   x.emit(Vfx.SHARD,at,tint('ice'),18,{'speed':420,'gravity':Vector2(0,640),'scale':0.58})
+  'phoenix':
+   x.quad(WINGS,at-Vector2(0,20),Vector2(size.x*5.2,size.y*2.6),1.20,'holyfire')
+   x.quad(FLAMES,at-Vector2(0,50),Vector2(320,360),1.0,'holyfire')
+   x.emit(Vfx.FEATHER,at,Color('ffcf7d'),28,{'speed':380,'gravity':Vector2(0,60),'scale':0.55,'life':1.5})
+  'demon':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*520,0.95,'fire')
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*600,2.4,'fire',{'ground':true})
+   x.emit(Vfx.EMBER,at,tint('fire'),34,{'speed':560,'gravity':Vector2(0,-160),'scale':0.65,'life':1.1})
+  'firelord','drake','dragon':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*(280 if id=='drake' else 420),0.75,tone)
+   if id!='firelord':x.quad(WINGS,at,Vector2(size.x*(3.4 if id=='drake' else 5.4),size.y*(1.6 if id=='drake' else 2.5)),0.95,tone)
+   x.emit(Vfx.EMBER,at,tint('fire'),20,{'speed':380,'gravity':Vector2(0,-120),'scale':0.55})
+  'apprentice','archmage':
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*(270 if id=='apprentice' else 440),0.80,tone)
+   x.emit(Vfx.RUNE,at,tint(tone),12 if id=='apprentice' else 20,{'speed':230,'gravity':Vector2(0,-110),'scale':0.52,'life':1.1})
+   if id=='archmage':x.quad(PILLAR,at-Vector2(0,250),Vector2(260,800),0.95,'star')
+  'token_skeleton':x.emit(Vfx.BONE,at+Vector2(0,40),Color('f1e7cf'),9,{'speed':330,'direction':Vector2.UP,'spread':50.0,'gravity':Vector2(0,900),'scale':0.38})
+  _:x.quad(Vfx.RING,at,Vector2.ONE*250,0.42,tone)
+ x.shake(4 if card.get('legendary',false) else 3 if id=='golem' else 2 if heavy else 1)
+ if card.get('legendary',false):x.flash(tint(tone).lerp(Color.WHITE,0.4),0.38)
+
+# ------------------------------------------------------------------ abilities
+# One call when the ability is announced: the gesture that explains it.
+func ability(id: String,at: Vector2,side: int) -> void:
+ var foes=row_center(1-side)
+ var hero=x.hero_at(side)
+ match id:
+  'ember_spark':x.quad(Vfx.FIRE,at,Vector2.ONE*300,0.60,'fire')
+  'stoneguard':
+   # The shell breaks and its pieces become the hero's armour.
+   x.emit(Vfx.PLATE,at,Color(0.72,0.74,0.62),10,{'speed':300,'gravity':Vector2(0,500),'scale':0.42})
+   beam(TETHER,at,hero,90,0.70,'moss',{'delay':0.08})
+  'wolf':
+   x.quad(FLAMES,at-Vector2(0,30),Vector2(220,260),0.85,'bite')
+   spirit(id,at,unit_size().y*1.7,0.85,'bite',{'grow':0.35})
+  'drake':x.quad(ORB,at-Vector2(0,30),Vector2.ONE*130,0.25,'fire')
+  'dryad':
+   beam(TETHER,at,hero,110,0.85,'nature')
+   x.quad(Vfx.BLOOM,hero,Vector2.ONE*300,0.95,'blossom',{'delay':0.20})
+  'panther':spirit(id,at,unit_size().y*1.5,0.55,'dark',{'grow':0.3})
+  'beetle':
+   # Rage: the red core shows through the broken shell.
+   x.quad(FLAMES,at-Vector2(0,40),Vector2(230,280),1.0,'bite')
+   x.emit(Vfx.PLATE,at,tint('gold'),12,{'speed':380,'gravity':Vector2(0,800),'scale':0.42})
+  'firelord','demon':
+   # A tide of fire runs along the whole enemy row.
+   for i in range(5):
+    x.quad(FLAMES,Vector2(v.layout.slots[1-side][i].get_center().x,foes.y-40),Vector2(230,260 if id=='firelord' else 380),0.95,'fire',{'delay':0.055*i})
+  'frostling','wyrm':pass # The frozen victims draw the ice prisons.
+  'treant':
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*300,0.95,'nature')
+   x.emit(Vfx.CROSS,at,tint('heal'),9,{'speed':110,'gravity':Vector2(0,-240),'scale':0.42,'life':1.0,'radius':44.0})
+  'knight':x.quad(Vfx.RAYS,at,Vector2.ONE*330,0.65,'gold')
+  'necro':x.emit(Vfx.SKULL,at,tint('dark',0),10,{'speed':210,'gravity':Vector2(0,-260),'scale':0.7,'life':1.2})
+  'gryphon':x.quad(Vfx.DUST,foes-Vector2(0,170),Vector2(v.layout.w*0.9,210),0.85,'dark')
+  'golem':pass # Stars and shock wave come with the stun.
+  'dragon':
+   var far=x.hero_at(1-side)
+   var way=(far-at).normalized()
+   spirit(id,at,unit_size().y*2.6,1.15,'amber',{'grow':0.2})
+   beam(CONE,at+way*40,far+way*80,v.layout.w*1.05,1.10,'amber')
+   x.flash(tint('amber'),0.30)
+   x.shake(4)
+  'archmage':
+   var bar: Rect2=v.energy_bar()
+   if side==0:beam(TETHER,at,bar.get_center(),70,0.70,'star')
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*230,0.55,'star')
+  'phoenix':
+   x.quad(PILLAR,at-Vector2(0,230),Vector2(260,760),1.1,'holyfire')
+   x.quad(WINGS,at,Vector2(560,380),1.1,'holyfire',{'delay':0.10})
+   x.emit(Vfx.FEATHER,at,Color('ffcf7d'),22,{'speed':310,'gravity':Vector2(0,-60),'scale':0.55,'life':1.4})
+
+# An effect that an ability caused on somebody.
+func reach(id: String,kind: String,from: Vector2,to: Vector2,amount: int,index: int) -> bool:
+ var delay=0.05*index
+ match [id,kind]:
+  ['drake','damage'],['ember_spark','damage']:
+   beam(CONE if id=='drake' else TETHER,from,to,170 if id=='drake' else 90,0.45,'fire')
+   x.quad(Vfx.FIRE,to,Vector2.ONE*240,0.55,'fire',{'delay':0.14})
+  ['gryphon','damage']:
+   # Lightning jumps from the first victim to the others.
+   beam(Vfx.BOLT,from,to,150,0.40,'lightning',{'delay':delay})
+   x.quad(Vfx.BOLT,to-Vector2(0,190),Vector2(170,420),0.40,'lightning',{'delay':0.06+delay})
+   x.quad(Vfx.ARCANE,to,Vector2.ONE*220,0.45,'lightning',{'delay':0.08+delay})
+  ['firelord','damage'],['demon','damage'],['dragon','damage']:
+   x.quad(Vfx.FIRE,to,Vector2.ONE*(250 if id=='firelord' else 320),0.65,'amber' if id=='dragon' else 'fire',{'delay':0.08+delay})
+   x.emit(Vfx.EMBER,to,tint('fire'),12,{'speed':300,'gravity':Vector2(0,-200),'scale':0.5,'delay':0.08+delay})
+  ['frostling','freeze'],['wyrm','freeze']:
+   if id=='frostling':beam(TETHER,from,to,110,0.55,'ice')
+   elif index==0:x.quad(Vfx.BLIZZARD,Vector2(v.layout.w/2,to.y),Vector2(v.layout.w*1.15,380),1.5,'ice')
+   prison(to,0.10+delay)
+  ['knight','shield_gain']:
+   beam(TETHER,from,to,100,0.60,'gold')
+   x.quad(PILLAR,to-Vector2(0,190),Vector2(180,620),0.80,'gold',{'delay':0.12})
+   x.quad(Vfx.SHIELD,to,Vector2.ONE*290,0.85,'gold',{'delay':0.18})
+  ['golem','stun']:
+   x.quad(Vfx.RING,to,Vector2(420,250),0.50,'gold')
+   x.emit(Vfx.STAR,to-Vector2(0,unit_size().y*0.45),Color('ffe37a'),10,{'speed':150,'gravity':Vector2.ZERO,'scale':0.55,'life':1.1})
+  _:return false
+ return true
+
+func prison(at: Vector2,delay=0.0) -> void:
+ # Crystals climb around the body and lock over it.
+ x.quad(SPIKES,at-Vector2(0,unit_size().y*0.12),Vector2(unit_size().x*2.0,unit_size().y*1.55),1.35,'ice',{'delay':delay})
+ x.emit(Vfx.SHARD,at,tint('ice'),12,{'speed':240,'gravity':Vector2(0,420),'scale':0.45,'delay':delay+0.1})
+
+# ------------------------------------------------------------------ spells
+func spell(action: Dictionary) -> void:
+ var id: String=action.id
+ var side: int=action.side
+ var from: Vector2=action.origin
+ var to: Vector2=action.destination
+ var hit: float=action.impact
+ var foes=row_center(1-side)
+ var hero=x.hero_at(side)
+ match id:
+  'fireball':
+   x.quad(ORB,from-Vector2(0,120),Vector2.ONE*170,0.20,'fire')
+   x.comet('fire',action,from,to,230,{'arc':150.0,'begin':0.12})
+  'meteor':
+   for point in x.enemy_points(side):
+    x.quad(Vfx.CIRCLE,point,Vector2(210,170),hit,'fire',{'ground':true})
+    x.comet('fire',action,point+Vector2(randf_range(150,300),-760),point,260,{'arc':0.0,'begin':0.08+randf()*0.08})
+  'bolt':
+   x.quad(Vfx.DUST,to-Vector2(0,270),Vector2(330,160),0.75,'dark')
+   x.quad(Vfx.FLARE,to-Vector2(0,250),Vector2.ONE*200,hit,'lightning')
+  'thunderstorm':x.quad(Vfx.DUST,foes-Vector2(0,200),Vector2(v.layout.w*1.05,300),1.4,'dark')
+  'frost':
+   x.quad(Vfx.CIRCLE,to,Vector2.ONE*260,hit+0.2,'ice',{'ground':true})
+   x.emit(Vfx.SHARD,to,tint('ice'),14,{'speed':-260,'gravity':Vector2.ZERO,'radius':120.0,'life':hit,'scale':0.45})
+  'blizzard':x.quad(Vfx.BLIZZARD,foes,Vector2(v.layout.w*1.2,420),1.8,'ice',{'delay':0.05})
+  'missiles':
+   for i in range(3):x.quad(ORB,from+Vector2((i-1)*75,-130-20*absf(i-1)),Vector2.ONE*110,hit+0.04+i*0.085,'arcane',{'delay':0.05*i})
+  'healing':beam(TETHER,from-Vector2(0,60),to,130,hit+0.5,'nature')
+  'blessing':
+   x.quad(PILLAR,to-Vector2(0,260),Vector2(280,860),1.25,'gold')
+   x.quad(WINGS,to-Vector2(0,20),Vector2(560,380),1.05,'gold',{'delay':hit*0.6})
+  'roots':
+   for i in range(3):x.quad(ROOTS,to+Vector2((i-1)*70,55),Vector2(110,110+30*(i%2)),hit+0.4,'nature',{'delay':0.06*i})
+  'pack':
+   # The moon rises and two spectral wolves run in.
+   x.quad(ORB,row_center(side)-Vector2(0,190),Vector2.ONE*190,hit+0.7,'spirit')
+   for i in [-1,1]:spirit('token_wolf',from,220,hit+0.10,'spirit',{'from':from+Vector2(i*160,120),'to':row_center(side)+Vector2(i*75,0),'arc':130.0})
+  'barrier':
+   for i in range(3):x.quad(Vfx.SHIELD,hero,Vector2.ONE*(230+90*i),hit+0.55,'gold',{'delay':0.09*i})
+  'vortex':x.quad(Vfx.VORTEX,to,Vector2.ONE*560,1.05,'dark')
+  'rune_blade':
+   spirit(id,to-Vector2(0,210),300,hit+0.45,'gold',{'from':to-Vector2(0,230),'to':to-Vector2(0,60),'fall':hit})
+   x.quad(BLADE,to,Vector2(180,420),hit+0.45,'gold',{'from':to-Vector2(0,370),'to':to-Vector2(0,90),'fall':hit})
+  'wisdom':
+   spirit(id,hero-Vector2(0,170),330,1.25,'arcane',{'grow':0.15})
+   x.emit(Vfx.RUNE,hero-Vector2(0,150),tint('arcane'),12,{'speed':190,'gravity':Vector2(0,-60),'scale':0.55,'life':1.1})
+  'crystal':spirit(id,hero-Vector2(0,170),280,hit+0.18,'ice',{'grow':0.2})
+  'solar':
+   x.quad(Vfx.RAYS,from,Vector2.ONE*680,0.95,'gold')
+   x.quad(ORB,from-Vector2(0,150),Vector2.ONE*300,hit,'fire')
+   x.comet('fire',action,from-Vector2(0,150),to,360,{'arc':20.0,'begin':0.16})
+   x.emit(Vfx.EMBER,from,Color('ffc65c'),24,{'speed':340,'gravity':Vector2(0,-260),'life':0.7})
+  'power':x.comet('fire',action,from,to,140,{'arc':60.0,'begin':0.05})
+  _:x.quad(Vfx.CIRCLE,to,Vector2.ONE*230,0.8,'earth')
+
+# Effect of a spell on each victim or ally. Returns false when nothing specific exists.
+func touch(action: Dictionary,kind: String,at: Vector2,amount: int,index: int) -> bool:
+ var id: String=action.get('id','')
+ var side: int=action.get('side',0)
+ var delay=0.08*index
+ match [id,kind]:
+  ['bolt','damage'],['bolt','shield_break'],['thunderstorm','damage'],['thunderstorm','shield_break']:
+   var tall=560.0 if id=='bolt' else 700.0
+   for i in range(2):x.quad(Vfx.BOLT,at+Vector2((i*2-1)*12,-tall/2+14),Vector2(260,tall),0.42,'lightning',{'delay':delay+0.09*i})
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*300,0.55,'lightning',{'delay':delay})
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*300,1.5,'lightning',{'ground':true,'delay':delay})
+   x.emit(Vfx.STREAK,at,tint('lightning',0),16,{'speed':560,'life':0.4,'scale':0.75,'delay':delay})
+   x.shake(2 if id=='bolt' else 3)
+   if index==0:x.flash(tint('lightning'),0.34)
+  ['frost','damage'],['frost','shield_break'],['blizzard','damage'],['blizzard','shield_break']:
+   x.quad(Vfx.ICE,at,Vector2.ONE*300,0.75,'ice',{'delay':delay})
+   if index==0:x.shake(2)
+  ['frost','freeze'],['blizzard','freeze']:prison(at,0.03*index)
+  ['missiles','damage'],['missiles','shield_break']:
+   var start: Vector2=action.origin+Vector2((index-1)*75,-130-20*absf(index-1))
+   var path=at-start
+   x.quad(Vfx.COMET,start+path*0.5,Vector2(path.length()*1.15,110),0.20,'arcane',{'rotation':path.angle(),'delay':delay})
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*230,0.50,'arcane',{'delay':delay+0.08})
+   x.emit(Vfx.SHARD,at,tint('arcane'),9,{'speed':330,'scale':0.45,'delay':delay+0.08})
+   x.shake(1)
+  ['healing','heal']:
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*340,1.10,'blossom')
+   x.quad(PILLAR,at-Vector2(0,120),Vector2(190,520),0.95,'nature')
+   x.emit(Vfx.LEAF,at,tint('nature'),14,{'speed':200,'gravity':Vector2(0,-150),'scale':0.42,'life':1.2})
+   x.emit(Vfx.CROSS,at,tint('heal'),10,{'speed':120,'gravity':Vector2(0,-260),'scale':0.45,'life':1.0,'radius':46.0})
+  ['blessing','buff']:
+   x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.95,'gold')
+   x.emit(Vfx.FEATHER,at-Vector2(0,120),Color('fff3c8'),18,{'speed':170,'gravity':Vector2(0,120),'scale':0.5,'life':1.5,'radius':80.0})
+  ['rune_blade','buff']:
+   x.quad(Vfx.RAYS,at,Vector2.ONE*350,0.70,'gold')
+   x.quad(Vfx.SLASH,at,Vector2.ONE*300,0.45,'gold',{'rotation':-0.6})
+   x.emit(Vfx.RUNE,at,tint('gold'),9,{'speed':230,'gravity':Vector2(0,-160),'scale':0.55,'life':1.0})
+   x.shake(1)
+  ['roots','debuff']:
+   # Thorns close around the creature and hold it.
+   x.quad(ROOTS,at-Vector2(0,20),Vector2(unit_size().x*2.3,unit_size().y*1.45),1.35,'nature')
+   x.emit(Vfx.LEAF,at,tint('nature'),16,{'speed':260,'gravity':Vector2(0,200),'scale':0.42})
+   x.shake(2)
+  ['roots','stun']:x.emit(Vfx.STAR,at-Vector2(0,70),Color('ffe37a'),8,{'speed':130,'gravity':Vector2.ZERO,'scale':0.48,'life':0.9})
+  ['barrier','armor']:
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*430,1.10,'gold')
+   x.quad(Vfx.FLARE,at,Vector2.ONE*380,0.35,'gold')
+   x.emit(Vfx.PLATE,at,tint('gold'),10,{'speed':-240,'gravity':Vector2.ZERO,'radius':130.0,'scale':0.42,'life':0.5})
+   x.shake(1)
+  ['vortex','destroy']:
+   x.quad(Vfx.RING,at,Vector2.ONE*560,0.55,'dark',{'delay':0.12})
+   x.emit(Vfx.SMOKE,at,Color(0.20,0.06,0.33,0.75),14,{'speed':-190,'gravity':Vector2.ZERO,'radius':150.0,'scale':1.7,'life':0.55})
+   x.emit(Vfx.SKULL,at,tint('dark',0),6,{'speed':200,'gravity':Vector2(0,-200),'scale':0.6,'life':1.1,'delay':0.25})
+   x.shake(3)
+   x.flash(tint('dark',2),0.35)
+  ['wisdom','insight']:
+   # Light runs from the book to the cards in the hand.
+   if side==0:
+    for hand in v.hand_views:
+     beam(TETHER,at-Vector2(0,120),hand.base_rect.get_center(),80,0.70,'arcane',{'delay':0.05*hand.index})
+  ['crystal','mana'],['archmage','mana']:
+   x.emit(Vfx.SHARD,at-Vector2(0,150),tint('ice'),16,{'speed':330,'gravity':Vector2(0,520),'scale':0.5})
+   if side==0:beam(TETHER,at-Vector2(0,150),v.energy_bar().get_center(),80,0.65,'ice')
+  _:return false
+ return true

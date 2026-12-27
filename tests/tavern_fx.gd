@@ -129,6 +129,7 @@ func run() -> void:
  check_haptic_routes()
  check_status_feedback(game)
  check_environment(game)
+ check_signatures(game)
  if game.view.element_hint('wind')!='Vento  ▲ Água  ▼ Terra' or game.view.element_color('water')==game.view.element_color('wind'):
   push_error('Inspect must show the canonical element, matchup names and color');failures+=1
  # Run the review loop through normal card scheduling, including random targets.
@@ -363,3 +364,32 @@ func check_environment(game) -> void:
  if room.offset!=Vector2.ZERO or room.room_light!=Color.WHITE or room.motes.emitting or room.smoke[0].emitting:
   push_error('Reduced motion must neutralize scenery motion and flashes');failures+=1
  game.reduced_motion=false
+
+
+# Every card owns its choreography and its sounds, started on the gesture.
+func check_signatures(game) -> void:
+ var streams: Dictionary=game.audio_engine.streams
+ var book: Dictionary=game.view.vfx.signs.BOOK
+ for id in game.cards:
+  var card: Dictionary=game.cards[id]
+  if card.kind=='trap':continue
+  var needed=['in_','atk_','def_'] if card.kind=='minion' else ['sp_']
+  if card.kind=='minion' and not card.get('token',false) and (card.has('battlecry') or card.has('deathrattle') or card.has('on_attack') or card.has('on_kill') or card.has('on_break') or card.has('on_spell')):needed.append('abl_')
+  for kind in needed:
+   if not streams.has(kind+id):push_error('Missing sound '+kind+id);failures+=1
+  if card.kind=='minion' and not book.has(id):push_error('Missing choreography '+id);failures+=1
+  # The recorded contact must fit inside the clip.
+  var lead='atk_' if card.kind=='minion' else 'sp_'
+  var contact: float=game.ATTACK_IMPACT if card.kind=='minion' else game.CAST_IMPACT
+  if streams.has(lead+id) and streams[lead+id].get_length()<contact+0.15:push_error('Clip ends before the contact: '+id);failures+=1
+ game.start_match()
+ game.reduced_motion=false
+ game.audio_engine.set_enabled(true)
+ var attacker=game.rules.spawn(0,'wolf')
+ game.view.prepare()
+ game.audio_engine.history.clear()
+ game.request_attack(attacker.uid,{'side':1,'hero':true})
+ if not game.audio_engine.history.any(func(e):return e.kind=='atk_wolf'):
+  push_error('The attack must sound on the gesture, not after the rules resolve');failures+=1
+ game.audio_engine.set_enabled(false)
+ game.active_actions.clear()
