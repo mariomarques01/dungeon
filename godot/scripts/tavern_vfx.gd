@@ -832,6 +832,7 @@ func fly_card(action: Dictionary) -> void:
  card.queue_redraw()
  card.hide()
  flights.append({'node':card,'action':action,'burned':false})
+ signs.emerge(action.id,card,action)
 
 # Called when an action is scheduled: from the gesture to the contact.
 func cast(action: Dictionary) -> void:
@@ -981,13 +982,44 @@ func advance(delta: float) -> void:
     # Falls hit exactly on the contact; everything else travels evenly.
     var travel=pow(clampf(record.age/record.fall,0,1),3) if record.has('fall') else clampf(t*1.15,0,1)
     node.position=(record.from.lerp(record.to,travel)-Vector2(0,sin(travel*PI)*float(record.get('arc',0.0))))-node.size/2
-   if record.has('grow'):node.scale=Vector2.ONE*(1.0+float(record.grow)*clampf(t,0,1))
+   if record.has('follow'):
+    var card: Node2D=record.follow
+    # The flight shows its card one step after the first frame.
+    var gone: bool=record.action_end.resolved or (record.age>0.10 and not card.visible)
+    if gone:finished=true
+    var lift=Vector2(0,float(record.get('rise',0.0))*clampf(t,0,1))
+    node.position=card.position+(Vector2(record.offset)+lift)*card.scale.y-node.size/2
+    node.rotation=card.rotation
+    node.visible=node.visible and not gone
+    node.scale=Vector2(maxf(0.08,card.scale.x),card.scale.y)*(1.0+float(record.get('grow',0.0))*clampf(t,0,1))
+   elif record.has('grow'):node.scale=Vector2.ONE*(1.0+float(record.grow)*clampf(t,0,1))
   if finished:
    node.hide()
    quads.remove_at(i)
    free_quads.append(node)
   elif node.visible:node.material.set_shader_parameter('t',clampf(t,0,1))
  advance_flights(bounds)
+ leak_held_card(delta)
+
+# While a card is held or raised, traces of its ability escape from the picture.
+const LEAK_SECONDS=0.17
+var leak_wait=0.0
+func leak_held_card(delta: float) -> void:
+ var id=''
+ var rect: Rect2
+ if v.game.drag.get('kind','')=='card':
+  id=v.game.drag.id
+  rect=v.held_card_rect()
+ elif v.game.selected_card>=0 and v.game.selected_card<v.hand_views.size():
+  id=v.hand_views[v.game.selected_card].id
+  rect=v.hand_views[v.game.selected_card].rect
+ if id.is_empty() or not top.visible:
+  leak_wait=0.0
+  return
+ leak_wait-=delta
+ if leak_wait>0:return
+ leak_wait=LEAK_SECONDS
+ signs.leak(id,rect,3)
 
 func arc_point(record: Dictionary,t: float) -> Vector2:
  return record.from.lerp(record.to,t)-Vector2(0,sin(t*PI)*float(record.arc))

@@ -71,6 +71,38 @@ func beam(kind: int,from: Vector2,to: Vector2,thickness: float,seconds: float,to
 func row_center(side: int) -> Vector2:
  return Vector2(v.layout.w/2,v.layout.player_row if side==0 else v.layout.enemy_row)
 
+# ------------------------------------------------------------------ the card in the hand
+# A little of the ability escapes from the card: [sprite, tone, rise].
+const LEAK={
+ 'ember_spark':[Vfx.STREAK,'fire',-230],'stoneguard':[Vfx.ROCK,'moss',190],'wolf':[Vfx.STAR,'spirit',-70],'apprentice':[Vfx.RUNE,'arcane',-120],
+ 'drake':[Vfx.EMBER,'fire',-190],'dryad':[Vfx.LEAF,'blossom',-60],'panther':[Vfx.SMOKE,'dark',-90],'beetle':[Vfx.PLATE,'gold',170],
+ 'firelord':[Vfx.EMBER,'fire',-230],'frostling':[Vfx.SHARD,'ice',120],'treant':[Vfx.LEAF,'nature',80],'knight':[Vfx.STAR,'gold',-130],
+ 'necro':[Vfx.SKULL,'dark',-120],'gryphon':[Vfx.FEATHER,'steel',70],'golem':[Vfx.ROCK,'earth',240],'familiar':[Vfx.STAR,'arcane',-50],
+ 'serpent':[Vfx.DROP,'venom',300],'dragon':[Vfx.EMBER,'amber',-230],'archmage':[Vfx.STAR,'star',-110],'demon':[Vfx.EMBER,'fire',-260],
+ 'phoenix':[Vfx.FEATHER,'holyfire',-60],'wyrm':[Vfx.SHARD,'ice',90],
+ 'fireball':[Vfx.EMBER,'fire',-230],'meteor':[Vfx.EMBER,'fire',-200],'bolt':[Vfx.STREAK,'lightning',0],'thunderstorm':[Vfx.STREAK,'lightning',60],
+ 'healing':[Vfx.CROSS,'heal',-150],'frost':[Vfx.SHARD,'ice',110],'blizzard':[Vfx.SHARD,'ice',60],'barrier':[Vfx.STAR,'gold',-60],
+ 'missiles':[Vfx.STREAK,'arcane',-90],'wisdom':[Vfx.RUNE,'arcane',-120],'roots':[Vfx.LEAF,'nature',90],'blessing':[Vfx.FEATHER,'gold',-60],
+ 'vortex':[Vfx.SMOKE,'dark',-40],'pack':[Vfx.STAR,'spirit',-80],'rune_blade':[Vfx.STREAK,'gold',-60],'crystal':[Vfx.SHARD,'ice',-90],
+}
+
+func leak(id: String,rect: Rect2,count: int) -> void:
+ if not LEAK.has(id):return
+ var kind: int=LEAK[id][0]
+ var color=tint(LEAK[id][1])
+ color=Color(color.lightened(0.25),0.85)
+ if kind==Vfx.SMOKE:color=Color(tint(LEAK[id][1],2).lightened(0.10),0.50)
+ # From the picture, not from the text: the rule stays readable.
+ var window=Rect2(rect.position+rect.size*Vector2(0.14,0.10),rect.size*Vector2(0.72,0.38))
+ x.emit(kind,window.get_center(),color,count,{'speed':95,'gravity':Vector2(0,LEAK[id][2]),'scale':(0.42 if kind!=Vfx.SMOKE else 1.3)*clampf(rect.size.x/200.0,0.5,1.2),'life':0.95,'radius':window.size.x*0.42})
+
+# The picture steps out of the card on its way to the board, and the ability seal lights up.
+func emerge(id: String,card: Node2D,action: Dictionary) -> void:
+ var tone: String=LEAK[id][1] if LEAK.has(id) else 'arcane'
+ var minion=v.game.cards[id].kind=='minion'
+ spirit(id,card.position,270,0.95,tone,{'follow':card,'offset':Vector2(0,-74),'rise':-46.0,'grow':0.42,'opacity':0.85,'action_end':action,'delay':0.05})
+ x.quad(Vfx.FLARE,card.position,Vector2.ONE*150,0.55,tone,{'follow':card,'offset':Vector2(0,150),'opacity':0.75,'action_end':action,'delay':0.04 if minion else 0.0})
+
 # ------------------------------------------------------------------ body motion
 # u: 0 at the gesture, 1 at the contact, up to 2 while returning.
 func pose(id: String,rect: Rect2,action: Dictionary,time: float) -> Dictionary:

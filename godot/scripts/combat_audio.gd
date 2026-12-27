@@ -33,7 +33,7 @@ func _init(owner) -> void:
   for kind in ['in_','atk_','def_','abl_','sp_']:
    var path='res://tavern_assets/premium/cards/'+kind+id+'.ogg'
    if ResourceLoader.exists(path):streams[kind+id]=load(path)
- for name in ['sp_solar','sp_power','pick','play','ready']:streams[name]=load('res://tavern_assets/premium/cards/'+name+'.ogg')
+ for name in ['sp_solar','sp_power','lift','grab','play','ready','shimmer']:streams[name]=load('res://tavern_assets/premium/cards/'+name+'.ogg')
  music=AudioStreamPlayer.new()
  music.stream=load("res://assets/v2/audio/dungeon-score.ogg")
  music.stream.loop=true
@@ -91,13 +91,10 @@ func play(kind: String, volume = -3.0, pitch = 1.0,context: Dictionary={}) -> vo
 # Started on the gesture; the contact is recorded inside the clip.
 func act(action: Dictionary) -> void:
  if action.kind=='attack':
-  play('pick',-6.0)
   play('atk_'+action.id,0.0,randf_range(0.97,1.03),{'card':action.id,'event':'attack'})
  elif action.get('card_kind','')=='minion':
-  play('card_soft',-6.0)
-  play('play',-2.0)
+  play('play',-3.0)
  else:
-  play('card_soft',-6.0)
   play('sp_'+action.id,0.0,1.0,{'card':action.id,'event':'spell'})
 
 func hit(style: String,tier: int,context: Dictionary={}) -> void:

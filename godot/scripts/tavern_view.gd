@@ -1624,13 +1624,15 @@ func paint_next_card(player: Dictionary) -> void:
   canvas.draw_style_box(style(Color.TRANSPARENT,element_color(card.element),int(card_radius(rect)),3),rect)
   ui_icon('cost',rect.position+Vector2(6,6),rect.size.x*0.50)
   outlined(str(game.rules.card_cost(0,next_id)),Rect2(rect.position+Vector2(6,6)-Vector2(20,14),Vector2(40,28)),int(rect.size.x*0.28))
- outlined('PRÓXIMA',Rect2(rect.position.x-20,rect.position.y-pad-23,rect.size.x+40,20),17,GOLD)
- outlined('%d no baralho'%player.deck.size(),Rect2(rect.position.x-30,rect.end.y+pad+2,rect.size.x+60,20),15,PAPER)
+ # One line below: above, it would touch the creatures on short screens.
+ outlined('PRÓXIMA · %d'%player.deck.size(),Rect2(rect.position.x-30,rect.end.y+pad+3,rect.size.x+60,21),17,GOLD)
 
 func combo_rect() -> Rect2:
  var bar=energy_bar()
- var size=clampf(bar.position.x-16,48,84)
- return Rect2(Vector2(bar.position.x-size-7,bar.get_center().y-size*0.62),Vector2.ONE*size)
+ # Between the hand and the edge of the screen, with room for the label.
+ var room=layout.h-(layout.h*0.948)
+ var size=clampf(minf(bar.position.x-18,room-13),40,72)
+ return Rect2(Vector2(bar.position.x-size-9,layout.h-size-13),Vector2.ONE*size)
 
 func paint_combo(player: Dictionary) -> void:
  var rect=combo_rect()
@@ -1647,7 +1649,7 @@ func paint_combo(player: Dictionary) -> void:
   var beat=0.5 if game.reduced_motion else 0.5+0.5*sin(clock*5)
   canvas.draw_arc(center,radius+3,0,TAU,40,Color(color,0.35+0.5*beat),5,true)
   ui_icon(player.chain,center,radius*(1.65+0.08*beat))
- outlined('COMBO',Rect2(rect.position.x-8,rect.end.y-radius*0.18,rect.size.x+16,18),15,GOLD)
+ outlined('COMBO',Rect2(rect.position.x-10,rect.end.y-6,rect.size.x+20,17),14,GOLD)
 
 func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
  canvas.draw_circle(center,radius+2,Color('312317'));canvas.draw_circle(center,radius,color);canvas.draw_arc(center,radius,0,TAU,36,Color('e8d7a6'),2)
@@ -1672,8 +1674,7 @@ func paint_battle() -> void:
  var plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
  var name_size=int(minf(plate.size.x*0.155,plate.size.y*0.34))
  paint_next_card(state.players[0])
- outlined('PODER',Rect2(layout.power.position+Vector2(-20,-25),Vector2(layout.power.size.x+40,20)),17,GOLD)
- outlined('1 de dano',Rect2(layout.power.position+Vector2(-30,layout.power.size.y+4),Vector2(layout.power.size.x+60,20)),15,PAPER)
+ outlined('PODER · 1 DANO',Rect2(layout.power.position+Vector2(-34,layout.power.size.y+5),Vector2(layout.power.size.x+68,21)),17,GOLD)
  if game.tutorial_visible and game.selected_card<0 and game.drag.is_empty() and game.panel.is_empty():
   var guide=Rect2(layout.w*0.09,layout.h*0.414,layout.w*0.82,minf(42,layout.h*0.052))
   canvas.draw_style_box(style(INK,GOLD,6,1),guide)

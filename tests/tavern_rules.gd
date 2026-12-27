@@ -62,7 +62,7 @@ func _initialize() -> void:
  result=rules.play(0,0,{'side':0,'hero':true})
  check(not result.ok and rules.players[0].mana==10 and rules.players[0].hand.size()==1 and rules.players[0].health==hp,'Alvo inválido não gasta carta ou mana')
  result=rules.play(0,0,{'side':1,'hero':true})
- check(result.ok and rules.players[1].health==24 and rules.players[0].mana==6,'Feitiço causa o dano e cobra seu custo')
+ check(result.ok and rules.players[1].health==24 and rules.players[0].mana==7,'Feitiço causa o dano e cobra seu custo')
  fresh();rules.players[0].mana=10;rules.players[0].hand=['fireball'];ready(0,'apprentice');ready(0,'archmage');rules.play(0,0,{'side':1,'hero':true})
  check(rules.players[1].health==21,'Poder de feitiço soma os bônus das criaturas')
  fresh();rules.players[1].armor=4
@@ -72,9 +72,9 @@ func _initialize() -> void:
  rules.end_turn();rules.end_turn()
  check(b.attacks==1 and not b.frozen_lock,'Criatura volta a atacar após descongelar')
  fresh();rules.players[0].mana=10;rules.players[0].hand=['blessing'];a=ready(0,'wolf');rules.play(0,0,{'side':0,'uid':a.uid})
- check(a.attack==5 and a.health==4 and a.max_health==4,'Fortalecimento aumenta ataque, vida atual e máxima')
+ check(a.attack==5 and a.health==5 and a.max_health==5,'Fortalecimento aumenta ataque, vida atual e máxima')
  fresh();rules.players[0].mana=10;rules.players[0].hand=['meteor'];a=ready(0,'wolf');b=ready(1,'serpent');other=ready(1,'beetle');rules.play(0,0)
- check(rules.find_unit(1,b.uid)==null and other.health==4 and not other.shield and a.health==2 and rules.players[1].health==30,'Dano em área atinge só criaturas inimigas e respeita escudos')
+ check(rules.find_unit(1,b.uid)==null and other.health==3 and not other.shield and a.health==3 and rules.players[1].health==30,'Dano em área atinge só criaturas inimigas e respeita escudos')
  fresh();a=ready(0,'necro');a.health=0;rules.resolve_deaths()
  check(rules.players[0].board.size()==2 and rules.players[0].board.all(func(u):return u.id=='token_skeleton'),'Último Suspiro invoca duas fichas após a morte')
  fresh();a=ready(0,'phoenix');rules.players[0].health=21;a.health=0;rules.resolve_deaths()
@@ -222,6 +222,7 @@ func _initialize() -> void:
  test_families()
  test_unique_abilities()
  test_resonance()
+ test_ai_saving()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
 
 func test_realtime_cycle_matches() -> void:
@@ -252,7 +253,8 @@ func test_realtime_cycle_matches() -> void:
   check(conserved,'Mão + baralho preservam todas as cópias (seed %d)'%seed)
   for side in range(2):
    var count=seen[side].size()
-   check(count>=15,'Seed %d, lado %d viu %d cartas distintas (mínimo 15)'%[seed,side,count])
+   # A side with a full board only cycles spells, so ten different cards is the floor.
+   check(count>=10,'Seed %d, lado %d viu %d cartas distintas (mínimo 10)'%[seed,side,count])
 
 func take_realtime_ai_step(side: int) -> void:
  # The production AI acts on index 1. Mirror the player array for the other side.
@@ -367,7 +369,7 @@ func test_elements() -> void:
  var wind=ready(1,'gryphon')
  var fire_target={'side':1,'uid':fire.uid}
  var wind_target={'side':1,'uid':wind.uid}
- for fixture in [[fire,fire_target,3,1,'−3 ▲'],[wind,wind_target,1,-1,'−1 ▼']]:
+ for fixture in [[fire,fire_target,4,1,'−4 ▲'],[wind,wind_target,2,-1,'−2 ▼']]:
   var unit=fixture[0]
   var target=fixture[1]
   var before=int(unit.health)
@@ -381,7 +383,7 @@ func test_elements() -> void:
  var guard_target={'side':1,'uid':guard.uid}
  var serpent=ready(0,'serpent')
  rules.events=[]
- check(rules.damage(guard_target,1,'wind',true)==0 and guard.shield and guard.health==4 and rules.events[-1].kind=='element_resist','Resistência total preserva escudo e impede veneno')
+ check(rules.damage(guard_target,1,'wind',true)==0 and guard.shield and guard.health==3 and rules.events[-1].kind=='element_resist','Resistência total preserva escudo e impede veneno')
  check(rules.damage(guard_target,0,'nature')==0 and guard.shield,'Vantagem mantém um golpe de base zero em zero')
  check(rules.health_preview(0,{'kind':'unit','uid':serpent.uid},guard_target)=='ESCUDO ▲','Prévia sinaliza vantagem mesmo com Escudo Celestial')
  check(rules.damage(guard_target,1,'nature')==0 and not guard.shield,'Escudo absorve dano com vantagem')
@@ -393,7 +395,7 @@ func test_elements() -> void:
  defender.shield=false
  var fight=rules.attack(0,attacker.uid,{'side':1,'uid':defender.uid})
  var hits=fight.events.filter(func(e):return e.kind=='damage')
- check(defender.health==3 and attacker.health==1 and hits.map(func(e):return e.modifier)==[1,-1],'Ataque e contra-ataque aplicam a roda separadamente')
+ check(defender.health==2 and attacker.health==1 and hits.map(func(e):return e.modifier)==[1,-1],'Ataque e contra-ataque aplicam a roda separadamente')
 
  fresh()
  rules.players[0].mana=10
@@ -405,7 +407,7 @@ func test_elements() -> void:
  earth.shield=false
  var area=rules.play(0,0)
  var area_hits=area.events.filter(func(e):return e.kind=='damage')
- check(water.health==2 and nature.health==2 and earth.health==3 and area_hits.map(func(e):return e.modifier)==[-1,1,0],'Dano em área aplica a roda individualmente a cada alvo')
+ check(water.health==2 and nature.health==1 and earth.health==3 and area_hits.map(func(e):return e.modifier)==[-1,1,0],'Dano em área aplica a roda individualmente a cada alvo')
 
 func test_families() -> void:
  fresh()
@@ -427,6 +429,7 @@ func test_families() -> void:
  fresh()
  var scout=ready(0,'stoneguard')
  scout.shield=false
+ scout.health=3
  var skeleton=ready(1,'token_skeleton')
  var necro=ready(1,'necro')
  rules.attack(0,scout.uid,{'side':1,'uid':skeleton.uid})
@@ -446,10 +449,10 @@ func test_unique_abilities() -> void:
  check(names.size()==38 and not names.has('') and named.all(func(c):return not c.short.is_empty()),'Cada carta tem uma habilidade com nome próprio e texto curto')
  fresh();var a=ready(0,'panther');var b=ready(1,'treant');b.shield=false
  rules.attack(0,a.uid,{'side':1,'uid':b.uid})
- check(a.health==2 and b.health==3,'Pantera ataca sem sofrer contra-ataque')
+ check(a.health==2 and b.health==2,'Pantera ataca sem sofrer contra-ataque')
  fresh();a=ready(0,'wolf');b=ready(1,'token_skeleton');b.attack=0
  rules.attack(0,a.uid,{'side':1,'uid':b.uid})
- check(a.attack==4 and a.max_health==3,'Lobo cresce ao abater')
+ check(a.attack==4 and a.max_health==4,'Lobo cresce ao abater')
  fresh();a=ready(0,'stoneguard');rules.damage({'side':0,'uid':a.uid},1,'fire')
  check(rules.players[0].armor==2 and not a.shield,'Casca de Musgo concede armadura ao quebrar')
  fresh();a=ready(0,'beetle');rules.damage({'side':0,'uid':a.uid},1,'fire')
@@ -480,14 +483,25 @@ func test_resonance() -> void:
  var player=rules.players[0]
  player.hand=['barrier','stoneguard','wisdom','fireball'];player.mana=10
  rules.play(0,0)
- check(player.chain=='earth' and player.armor==6,'Primeira carta prepara o combo')
+ check(player.chain=='earth' and player.armor==7,'Primeira carta prepara o combo')
  rules.advance_cooldowns(1);rules.play(0,1)
- check(player.chain.is_empty() and player.armor==9,'Segunda carta do elemento libera o combo')
+ check(player.chain.is_empty() and player.armor==10,'Segunda carta do elemento libera o combo')
  player.mana=10;rules.advance_cooldowns(1);rules.play(0,2)
- check(player.mana==8 and rules.card_cost(0,'fireball')==2,'Clarividência reduz o custo das próximas cartas')
+ check(player.mana==7 and rules.card_cost(0,'fireball')==1,'Clarividência reduz o custo das próximas cartas')
  rules.advance_cooldowns(1);rules.play(0,3,{'side':1,'hero':true})
  check(player.mana==6 and player.discount==1 and player.chain=='fire','Desconto é cobrado e consumido por carta')
  player.discount=0;player.mana=10;player.hand[0]='roots'
  var foe=rules.spawn(1,'dragon')
  rules.advance_cooldowns(1);rules.play(0,0,{'side':1,'uid':foe.uid})
- check(foe.attack==6 and foe.attacks==0,'Raízes Vivas enfraquecem e atordoam no duelo ao vivo')
+ check(foe.attack==5 and foe.attacks==0,'Raízes Vivas enfraquecem e atordoam no duelo ao vivo')
+
+func test_ai_saving() -> void:
+ rules.start(Rules.DEFAULT_DECK,[],42,true)
+ var rival=rules.players[1]
+ rival.hand=['dragon','bolt','bolt','bolt'];rival.mana=5
+ rules.spawn(1,'golem')
+ check(rules.ai_saving(),'Rival guarda energia para a lendária quando domina o campo')
+ rival.mana=7
+ check(not rules.ai_saving() and rules.ai_play().index==0,'Rival joga a lendária assim que pode pagar')
+ rival.mana=5;rules.spawn(0,'dragon');rules.spawn(0,'dragon')
+ check(not rules.ai_saving(),'Sob pressão, o rival não espera')

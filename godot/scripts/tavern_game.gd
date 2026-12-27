@@ -487,10 +487,10 @@ func advance_battle(delta: float) -> void:
   energy_elapsed=fmod(energy_elapsed,ENERGY_SECONDS)
  if player.mana>=player.max_mana:
   energy_elapsed=0.0
-  if charging:audio_engine.play('energy_full',-5.0)
+  if charging:audio_engine.play('shimmer',-6.0)
  var player_ready=rules.advance_cooldowns(delta)
  if player_ready and not reduced_motion:
-  audio_engine.play('ui',-20,1.45,{'event':'cooldown_ready'})
+  audio_engine.play('ready',-8.0,1.0,{'event':'cooldown_ready'})
  var rival=rules.players[1]
  rival_energy+=delta
  rival.mana=mini(10,rival.mana+floori(rival_energy/ENERGY_SECONDS))
@@ -767,7 +767,7 @@ func pointer_down() -> void:
  var index=hand_at(pointer)
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
-  audio_engine.play('pick',-3.0)
+  audio_engine.play('lift',-3.0,randf_range(0.95,1.06))
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
  if selected_card>=0:
@@ -799,8 +799,7 @@ func pointer_move() -> void:
    if not ready.ok:notify(ready.reason);press={};return
    tutorial_visible=false
   drag=press.duplicate(true)
-  if drag.kind=='card':audio_engine.play('card_soft',-8.0)
-  else:audio_engine.play('ready',-6.0)
+  if drag.kind!='card':audio_engine.play('grab',-3.0,randf_range(0.95,1.05))
   selected_card=-1;selected_attacker=-1
 
 func pointer_up() -> void:
@@ -837,7 +836,7 @@ func pointer_up() -> void:
    tutorial_visible=false
    if ready.ok:
     selected_attacker=int(held.uid)
-    audio_engine.play('ready',-4.0)
+    audio_engine.play('grab',-3.0,randf_range(0.95,1.05))
     notify('Toque em um alvo destacado.')
    else:
     selected_attacker=-1
@@ -897,7 +896,7 @@ func activate_button(id: String) -> void:
    if not result.ok:notify(result.reason);return
    tutorial_visible=false
    selected_card=-1;hover_card=-1
-   audio_engine.play('card_soft',-15.0)
+   audio_engine.play('lift',-5.0,0.9)
    notify('Nova carta: '+str(cards[result.id].name))
   'solar':request_solar()
   'combo':notify('Combo: jogue 2 cartas seguidas do mesmo elemento.')
@@ -1154,7 +1153,7 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
    'ability':sound='abl_'+str(event.id);gain=0.0
    'stun':sound='hit_earth' if source!='golem' else ''
    'death':sound='death_soft'
-   'mana':sound='energy_full'
+   'mana':sound='shimmer' if source!='crystal' else ''
    'resonance':sound='resonance';gain=0.0
    'summon':
     summoned=true
@@ -1180,6 +1179,7 @@ func rival_action() -> void:
  if not plan.is_empty():
   request_attack(plan.uid,plan.target,1)
   return
+ if rules.ai_saving():return
  plan=rules.ai_play(target_locked,card_locked)
  if not plan.is_empty():
   request_play(plan.index,plan.target,-1,Vector2.ZERO,1)

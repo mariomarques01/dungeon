@@ -43,11 +43,13 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  assert(!(await state()).buttons.some(button=>button.id==='arena'),'Taverna must be the only game mode');
  await click('settings');await click('motion');assert((await state()).profile.reduced_motion);await click('motion');await click('close');
  await shot('home');await click('collection');await shot('collection');let library=await state();let entry=library.collection.find(c=>library.profile.deck.includes(c.id));let q=point(library,{x:entry.action.x+entry.action.w/2,y:entry.action.y+entry.action.h/2});await page.mouse.click(q.x,q.y);await advance(100);assert.equal((await state()).profile.deck.length,29);q=point(await state(),{x:entry.rect.x+entry.rect.w/2,y:entry.rect.y+70});await page.mouse.click(q.x,q.y);await advance(100);assert.equal((await state()).profile.deck.length,30);await click('home');await click('start');await mine();await advance(500);await shot('opening');
- let s=await state();let index=s.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost===1);assert(index>=0);
+ let s=await state();let index=s.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost<=2);assert(index>=0);
+ // The opening creature may cost two: wait for its energy.
+ const openingCost=cards[s.players[0].hand[index]].cost;await advanceUntil(s=>s.players[0].mana>=openingCost);s=await state();
  let before=JSON.parse(JSON.stringify(s));const cheap=s.players[0].hand[index];assert.equal(s.players[0].hand.length,4);
  await drag(cardPoint(s,index),{x:20,y:250},'invalid-drag');s=await state();assert.deepEqual(s.players[0].hand.slice(0,before.players[0].hand.length),before.players[0].hand);assert.equal(s.players[0].play_delay,0);assert(s.players[0].mana>=1);assert.equal(s.players[0].board.length,0);
  index=s.players[0].hand.indexOf(cheap);await drag(cardPoint(s,index),center(s.drop),'summoning-drag');s=await state();
- assert(s.players[0].mana>=0);assert.equal(s.players[0].board.length,1);assert.equal(s.players[0].hand[index],before.nextCard);assert.equal(s.players[0].deck[0],cheap);assert.equal(s.nextCard,before.players[0].deck.at(-2));assert(s.players[0].play_delay>0);assert.equal(s.players[0].board[0].attacks,1);assert.equal(s.players[0].board[0].delay,0);assert.equal(s.players[0].board[0].entry_lock,0);assert(s.audioHistory.some(e=>e.kind==='card_soft'));assert(!s.audioHistory.some(e=>e.kind==='charge'));assert(s.effectHistory.some(e=>e.phase==='cast'&&e.id===cheap));await shot('summoned');
+ assert(s.players[0].mana>=0);assert.equal(s.players[0].board.length,1);assert.equal(s.players[0].hand[index],before.nextCard);assert.equal(s.players[0].deck[0],cheap);assert.equal(s.nextCard,before.players[0].deck.at(-2));assert(s.players[0].play_delay>0);assert.equal(s.players[0].board[0].attacks,1);assert.equal(s.players[0].board[0].delay,0);assert.equal(s.players[0].board[0].entry_lock,0);assert(s.audioHistory.some(e=>e.kind==='lift'));assert(!s.audioHistory.some(e=>e.kind==='charge'));assert(s.effectHistory.some(e=>e.phase==='cast'&&e.id===cheap));await shot('summoned');
  let own=s.players[0].board[0],view=s.unitViews.find(u=>u.uid===own.uid);before=JSON.parse(JSON.stringify(s));
  await drag(center(view.rect),center(s.heroes[1]));s=await state();
  const rivalLife=p=>p.health+p.armor;
@@ -131,7 +133,8 @@ const out=process.env.SCREENSHOT_DIR||path.resolve('artifacts/tavern');fs.mkdirS
  await mobile.goto(url.href,{waitUntil:'networkidle',timeout:120000});await mobile.waitForFunction(()=>window.__dungeonState);
  await mobile.clock.pauseAt(new Date(await mobile.evaluate(()=>Date.now()+1000)));
  let m=await mobile.evaluate(()=>window.__dungeonState);let b=m.buttons.find(b=>b.id==='start');let p=point(m,center(b.rect));await mobile.touchscreen.tap(p.x,p.y);await advance(100,mobile);await mobile.waitForFunction(()=>window.__dungeonState.screen==='battle');await advance(500,mobile);m=await mobile.evaluate(()=>window.__dungeonState);
- index=m.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost===1);assert(index>=0);
+ index=m.players[0].hand.findIndex(id=>cards[id].kind==='minion'&&cards[id].cost<=2);assert(index>=0);
+ for(let wait=0;wait<60&&m.players[0].mana<cards[m.players[0].hand[index]].cost;wait++){await advance(100,mobile);m=await mobile.evaluate(()=>window.__dungeonState)}
  const mobileCard=m.players[0].hand[index], mobileNext=m.nextCard;const start=point(m,cardPoint(m,index)),end=point(m,center(m.drop));const cdp=await mobile.context().newCDPSession(mobile);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start.x,y:start.y}]});
  for(let step=1;step<=18;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+(end.x-start.x)*step/18,y:start.y+(end.y-start.y)*step/18}]});await advance(20,mobile)}
