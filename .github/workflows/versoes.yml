@@ -1,0 +1,59 @@
+name: Gerar versões Android e PC
+# Só roda quando alguém clica em "Run workflow". Não publica em loja nenhuma:
+# os arquivos ficam disponíveis para baixar na página da execução.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar Godot e modelos de exportação
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable"
+          curl -fsSL --retry 3 "${base}_linux.x86_64.zip" -o /tmp/godot.zip & first=$!
+          curl -fsSL --retry 3 "${base}_export_templates.tpz" -o /tmp/templates.zip & second=$!
+          wait $first; wait $second
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          target="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$target"
+          unzip -qj /tmp/templates.zip 'templates/android_*' 'templates/windows_*x86_64*' 'templates/linux_*x86_64' templates/version.txt -d "$target"
+      - name: Preparar o Android de teste
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          keytool -genkeypair -v -keystore "$HOME/debug.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -validity 9999 -dname "CN=Android Debug,O=Android,C=US"
+          printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' \
+            "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+            "export/android/android_sdk_path = \"$ANDROID_HOME\"" \
+            "export/android/debug_keystore = \"$HOME/debug.keystore\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' > "$HOME/.config/godot/editor_settings-4.4.tres"
+      - name: Gerar os jogos
+        run: |
+          mkdir -p build/windows build/linux
+          godot --headless --path godot --editor --import
+          for test in tavern_rules tavern_actions tavern_fx tavern_cloud; do
+            godot --headless --path godot --script "$GITHUB_WORKSPACE/tests/$test.gd"
+          done
+          godot --headless --path godot --export-debug Android ../build/duelo-das-lendas-teste.apk
+          godot --headless --path godot --export-release Windows ../build/windows/DueloDasLendas.exe
+          godot --headless --path godot --export-release Linux ../build/linux/DueloDasLendas.x86_64
+          test -s build/duelo-das-lendas-teste.apk
+          test -s build/windows/DueloDasLendas.exe
+          test -s build/linux/DueloDasLendas.x86_64
+      - uses: actions/upload-artifact@v4
+        with: {name: android-teste, path: build/duelo-das-lendas-teste.apk}
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: build/windows}
+      - uses: actions/upload-artifact@v4
+        with: {name: linux, path: build/linux}

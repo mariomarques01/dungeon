@@ -5,7 +5,7 @@ extends RefCounted
 
 const Vfx=preload("res://scripts/tavern_vfx.gd")
 const Recipes=preload("res://scripts/tavern_recipes.gd")
-enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS,DOME,SHOCK,CLASH,CLEAVE}
+enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS,DOME,SHOCK,CLASH,CLEAVE,AXE}
 
 # move: how the body travels. tone: palette. guard: what rises when it is attacked.
 const BOOK={
@@ -34,6 +34,9 @@ const BOOK={
  'token_skeleton':{'move':'charge','tone':'bone','guard':'bone'},
  'token_wolf':{'move':'pounce','tone':'spirit','guard':'spirit'},
  'token_pebble':{'move':'hop','tone':'earth','guard':'stone'},
+ 'saboteur':{'move':'hop','tone':'lightning','guard':'metal'},
+ 'sentinel':{'move':'charge','tone':'ice','guard':'metal'},
+ 'warlord':{'move':'slam','tone':'bite','guard':'beast'},
 }
 var engine_ref: WeakRef
 var x: Vfx:
@@ -81,6 +84,7 @@ const LEAK={
  'necro':[Vfx.SKULL,'dark',-120],'gryphon':[Vfx.FEATHER,'steel',70],'golem':[Vfx.ROCK,'earth',240],'familiar':[Vfx.STAR,'arcane',-50],
  'serpent':[Vfx.DROP,'venom',300],'dragon':[Vfx.EMBER,'amber',-230],'archmage':[Vfx.STAR,'star',-110],'demon':[Vfx.EMBER,'fire',-260],
  'phoenix':[Vfx.FEATHER,'holyfire',-60],'wyrm':[Vfx.SHARD,'ice',90],
+ 'saboteur':[Vfx.PLATE,'lightning',260],'sentinel':[Vfx.DROP,'ice',240],'warlord':[Vfx.EMBER,'bite',-170],
  'fireball':[Vfx.EMBER,'fire',-230],'meteor':[Vfx.EMBER,'fire',-200],'bolt':[Vfx.STREAK,'lightning',0],'thunderstorm':[Vfx.STREAK,'lightning',60],
  'healing':[Vfx.CROSS,'heal',-150],'frost':[Vfx.SHARD,'ice',110],'blizzard':[Vfx.SHARD,'ice',60],'barrier':[Vfx.STAR,'gold',-60],
  'missiles':[Vfx.STREAK,'arcane',-90],'wisdom':[Vfx.RUNE,'arcane',-120],'roots':[Vfx.LEAF,'nature',90],'blessing':[Vfx.FEATHER,'gold',-60],
@@ -272,6 +276,18 @@ func attack(action: Dictionary) -> void:
   'familiar':
    x.quad(TORNADO,from,Vector2(150,210),hit,'arcane')
   'token_skeleton':x.emit(Vfx.BONE,from,Color('f1e7cf'),5,{'speed':130,'scale':0.32})
+  'saboteur':
+   # A bomb with a lit fuse is thrown ahead of the goblin.
+   x.quad(ORB,from,Vector2.ONE*90,hit+0.04,'lightning',{'from':from,'to':to,'arc':190.0})
+   x.emit(Vfx.PLATE,from,tint('gold'),6,{'speed':210,'gravity':Vector2(0,700),'scale':0.30})
+  'sentinel':
+   # The shield goes in front and pushes a wave.
+   x.quad(Vfx.SHIELD,from,Vector2.ONE*230,hit+0.10,'ice',{'from':from+way*40,'to':to-way*40})
+   x.quad(SPLASH,from.lerp(to,0.55),Vector2(260,170),0.60,'ice',{'delay':hit*0.55,'ground':true})
+  'warlord':
+   # The axe turns over the head before the fall.
+   x.quad(AXE,from-Vector2(0,90),Vector2.ONE*250,hit+0.05,'steel',{'from':from-Vector2(0,60),'to':to-Vector2(0,130),'rotation':0.5})
+   x.emit(Vfx.SMOKE,from,Color(0.50,0.16,0.10,0.55),6,{'speed':150,'scale':1.4,'gravity':Vector2(0,-60)})
 
 # Contact. main is false for victims reached by the ability instead of the blow.
 func strike(action: Dictionary,at: Vector2,amount: int) -> void:
@@ -368,6 +384,20 @@ func strike(action: Dictionary,at: Vector2,amount: int) -> void:
   'token_skeleton':
    x.quad(Vfx.SLASH,at,Vector2.ONE*230,0.36,'steel',{'rotation':turn-0.6})
    x.emit(Vfx.BONE,at,Color('f1e7cf'),7,{'speed':260,'gravity':Vector2(0,800),'scale':0.36})
+  'saboteur':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*230*power,0.42,'lightning')
+   x.quad(Vfx.BOLT,at-Vector2(60,70),Vector2(120,260),0.34,'lightning',{'rotation':-0.9})
+   x.quad(Vfx.BOLT,at-Vector2(-60,70),Vector2(120,260),0.34,'lightning',{'rotation':0.9,'delay':0.05})
+   x.emit(Vfx.PLATE,at,tint('gold'),12,{'speed':420,'gravity':Vector2(0,900),'scale':0.34})
+  'sentinel':
+   x.quad(Vfx.SHIELD,at-way*size.y*0.25,Vector2.ONE*300*power,0.45,'gold')
+   x.quad(SPLASH,at,Vector2.ONE*340*power,0.80,'ice',{'delay':0.05})
+   x.emit(Vfx.DROP,at,tint('ice'),20,{'speed':420,'direction':way,'spread':60.0,'gravity':Vector2(0,820),'scale':0.42})
+  'warlord':
+   x.quad(AXE,at-Vector2(0,50),Vector2.ONE*360*power,0.55,'steel',{'rotation':0.35})
+   x.quad(Vfx.SLASH,at,Vector2.ONE*360*power,0.42,'bite',{'rotation':turn-0.5})
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*340,1.6,'earth',{'ground':true})
+   x.emit(Vfx.DROP,at,Color('d0162c'),12,{'speed':380,'gravity':Vector2(0,820),'scale':0.34})
   _:
    x.quad(Vfx.DUST,at,Vector2.ONE*220,0.55,'earth')
    x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),9,{'speed':300,'gravity':Vector2(0,900),'scale':0.4})
@@ -521,6 +551,20 @@ func arrive(id: String,at: Vector2) -> void:
  x.quad(Vfx.DUST,at+Vector2(0,size.y*0.35),Vector2(size.x*(3.3 if heavy else 2.2),size.y*0.75),0.60,'earth',{'opacity':0.85})
  accent('arrive',id,at)
  match id:
+  'saboteur':
+   # Drops from above with a bag of parts and a short circuit.
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*260,0.45,'lightning')
+   x.emit(Vfx.PLATE,at-Vector2(0,60),tint('gold'),12,{'speed':300,'direction':Vector2.UP,'spread':70.0,'gravity':Vector2(0,900),'scale':0.36})
+  'sentinel':
+   # A wave breaks on the raised shield.
+   x.quad(SPLASH,at+Vector2(0,30),Vector2(size.x*3.4,size.y*1.4),0.95,'ice')
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*size.y*1.3,0.85,'gold',{'delay':0.08})
+   x.emit(Vfx.DROP,at,tint('ice'),18,{'speed':380,'direction':Vector2.UP,'spread':60.0,'gravity':Vector2(0,850),'scale':0.42})
+  'warlord':
+   # The axe opens the floor and the war paint burns behind it.
+   x.quad(CLEAVE,at,Vector2(size.y*2.2,size.y*0.9),0.50,'bite',{'rotation':-1.1})
+   x.quad(Vfx.CRACKS,at,Vector2.ONE*size.y*2.0,1.8,'earth',{'ground':true,'delay':0.10})
+   x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),16,{'speed':460,'direction':Vector2.UP,'spread':60.0,'gravity':Vector2(0,1100),'scale':0.50})
   'wolf','token_wolf':
    # Howl: rings leave the raised muzzle.
    spirit(id,at-Vector2(0,40),size.y*1.55,0.95,'spirit',{'grow':0.25})
@@ -595,6 +639,22 @@ func ability(id: String,at: Vector2,side: int) -> void:
  var hero=x.hero_at(side)
  accent('ability',id,at)
  match id:
+  'saboteur':
+   x.quad(TORNADO,at,Vector2(130,200),0.50,'lightning')
+   x.quad(Vfx.BOLT,at-Vector2(0,120),Vector2(150,300),0.40,'lightning')
+   x.emit(Vfx.PLATE,at,tint('gold'),8,{'speed':260,'gravity':Vector2(0,700),'scale':0.32})
+  'sentinel':
+   # One shield for each creature of the row, side by side.
+   for unit in v.unit_views.values():
+    if unit.side==side:x.quad(Vfx.SHIELD,unit.rect.get_center(),Vector2.ONE*unit_size().y*1.15,0.80,'ice',{'delay':0.05})
+   x.quad(SHOCK,at,Vector2.ONE*330,0.50,'ice',{'rotation':-PI/2 if side==0 else PI/2,'mode':index_of(id)})
+   beam(TETHER,at,hero,100,0.70,'ice',{'delay':0.10})
+  'warlord':
+   # The cry leaves in three rings of dust and red light.
+   for i in range(3):x.quad(Vfx.RING,at-Vector2(0,30),Vector2.ONE*(260+150*i),0.45+0.08*i,'bite',{'delay':0.08*i})
+   x.quad(CONE,at-Vector2(0,120),Vector2(280,230),0.55,'bite',{'rotation':-PI/2})
+   x.quad(Vfx.DUST,at+Vector2(0,60),Vector2(520,210),0.70,'earth')
+   x.shake(2)
   'ember_spark':x.quad(Vfx.FIRE,at,Vector2.ONE*300,0.60,'fire')
   'stoneguard':
    # The shell breaks and its pieces become the hero's armour.
@@ -664,9 +724,22 @@ func ability(id: String,at: Vector2,side: int) -> void:
    x.emit(Vfx.FEATHER,at,Color('ffcf7d'),22,{'speed':310,'gravity':Vector2(0,-60),'scale':0.55,'life':1.4})
 
 # An effect that an ability caused on somebody.
+func size_of_row() -> float:
+ return unit_size().x*1.5
+
 func reach(id: String,kind: String,from: Vector2,to: Vector2,amount: int,index: int) -> bool:
  var delay=0.05*index
  match [id,kind]:
+  ['saboteur','sap']:
+   # The energy leaves the rival in a loose current.
+   var source: Vector2=v.energy_bar().get_center() if to.y>from.y else to
+   beam(Vfx.BOLT,from,source,120,0.42,'lightning')
+   x.quad(Vfx.ARCANE,source,Vector2.ONE*230,0.50,'lightning',{'delay':0.10})
+   x.emit(Vfx.STREAK,source,tint('lightning',0),14,{'speed':420,'gravity':Vector2(0,300),'life':0.45,'scale':0.6})
+  ['warlord','buff']:
+   beam(Vfx.SLASH,from,to,150,0.36,'bite',{'delay':delay})
+   x.quad(FLAMES,to-Vector2(0,20),Vector2(size_of_row(),190),0.70,'bite',{'delay':0.08+delay})
+   x.emit(Vfx.EMBER,to,tint('bite'),8,{'speed':210,'gravity':Vector2(0,-260),'scale':0.45})
   ['drake','damage'],['ember_spark','damage']:
    beam(CONE if id=='drake' else TETHER,from,to,170 if id=='drake' else 90,0.45,'fire')
    x.quad(Vfx.FIRE,to,Vector2.ONE*240,0.55,'fire',{'delay':0.14})

@@ -92,15 +92,47 @@ const OPPONENTS=[
  {'name':'Malgruk','portrait':'necro','element':'Sombras','min':150,'cards':['necro','vortex','phoenix'],'tip':'Considere as fichas invocadas antes de derrotar o necromante.'},
 ]
 
+# Campaign: three roads of four duels against the known rivals, each with its own
+# condition. level: AI. armor, energy and board are what the rival starts with.
+const CAMPAIGN=[
+ {'name':'Portão em Brasas','foe':0,'level':0,'twist':'Duelo sem condições especiais.','coins':40,'chest':0},
+ {'name':'Trilha dos Lobos','foe':1,'level':0,'board':['token_wolf'],'twist':'Um Lobo Espectral já espera em campo.','coins':40,'chest':0},
+ {'name':'Pedreira Antiga','foe':2,'level':0,'armor':6,'twist':'Granito começa com 6 de armadura.','coins':50,'chest':0},
+ {'name':'Oficina do Vento','foe':3,'level':1,'board':['saboteur'],'cards':['saboteur'],'twist':'Zéfira traz os Goblins Sabotadores.','coins':60,'chest':1,'card':'saboteur'},
+ {'name':'Costa Congelada','foe':4,'level':1,'armor':4,'twist':'Névia começa com 4 de armadura.','coins':60,'chest':0},
+ {'name':'Cemitério Submerso','foe':5,'level':1,'board':['token_skeleton','token_skeleton'],'twist':'Dois Esqueletos guardam o caminho.','coins':60,'chest':0},
+ {'name':'Muralha de Musgo','foe':1,'level':1,'board':['stoneguard'],'armor':5,'twist':'Um Guardião de Musgo e 5 de armadura.','coins':70,'chest':1},
+ {'name':'Farol da Falange','foe':4,'level':1,'board':['sentinel'],'cards':['sentinel'],'energy':2,'twist':'Névia comanda as Sentinelas do Farol.','coins':80,'chest':1,'card':'sentinel'},
+ {'name':'Forja do Dragão','foe':0,'level':2,'energy':2,'cards':['dragon'],'twist':'Brasa começa com 2 de energia a mais.','coins':80,'chest':1},
+ {'name':'Olho da Tormenta','foe':3,'level':2,'board':['familiar'],'twist':'Um Familiar Arcano já está em campo.','coins':90,'chest':1},
+ {'name':'Acampamento da Horda','foe':1,'level':2,'board':['warlord'],'cards':['warlord'],'twist':'O Senhor da Horda lidera o ataque.','coins':100,'chest':1,'card':'warlord'},
+ {'name':'Trono de Malgruk','foe':5,'level':2,'armor':10,'board':['token_skeleton'],'cards':['demon'],'energy':2,'twist':'10 de armadura, um Esqueleto e 2 de energia a mais.','coins':200,'chest':2},
+]
+const CAMPAIGN_ROADS=['Estrada das Brasas','Costa das Marés','Coração da Tormenta']
+
+func campaign_deck(stage: int) -> Array:
+ var plan: Dictionary=CAMPAIGN[stage]
+ return rival_deck(int(plan.foe),plan.get('cards',[]))
+
+# After start(): the rival receives the advantage announced on the campaign screen.
+func prepare_stage(stage: int) -> void:
+ var plan: Dictionary=CAMPAIGN[stage]
+ var held=events
+ events=[]
+ players[1].armor+=int(plan.get('armor',0))
+ players[1].mana=mini(10,int(players[1].mana)+int(plan.get('energy',0)))
+ for id in plan.get('board',[]):spawn(1,id)
+ events=held
+
 func opponent_index(trophies: int) -> int:
  for i in range(OPPONENTS.size()-1,-1,-1):
   if trophies>=OPPONENTS[i].min:return i
  return 0
 
-func rival_deck(opponent: int=-1) -> Array:
+func rival_deck(opponent: int=-1,extra: Array=[]) -> Array:
  var deck=DEFAULT_DECK.duplicate()
  if opponent>=0 and opponent<OPPONENTS.size():
-  var themed: Array=OPPONENTS[opponent].cards
+  var themed: Array=OPPONENTS[opponent].cards+extra.filter(func(id):return not OPPONENTS[opponent].cards.has(id))
   var slot=4
   for id in themed:
    var limit=1 if cards[id].get('legendary',false) else 2
@@ -386,6 +418,20 @@ func battlecry(side: int,ability: String) -> void:
    if not board.is_empty(): freeze_unit(1-side,int(board[random.randi_range(0,board.size()-1)].uid))
   'frost_all':
    for unit in players[1-side].board: freeze_unit(1-side,int(unit.uid))
+  'sap':
+   if players[1-side].mana>0:
+    players[1-side].mana-=1
+    events.append({'kind':'sap','side':1-side,'target':{'side':1-side,'hero':true},'amount':1})
+  'phalanx':
+   var ranks: int=2*players[side].board.filter(func(u):return u.health>0).size()
+   players[side].armor+=ranks
+   events.append({'kind':'armor','side':side,'amount':ranks})
+  'warcry':
+   # The newest unit is the one that shouts.
+   for unit in players[side].board:
+    if unit.uid==next_uid-1 or unit.health<=0:continue
+    unit.attack+=1
+    events.append({'kind':'buff','target':{'side':side,'uid':unit.uid},'amount':1})
 
 func cast(side: int,c: Dictionary,target: Dictionary) -> void:
  var power=spellpower(side)

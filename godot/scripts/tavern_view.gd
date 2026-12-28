@@ -40,14 +40,23 @@ const HOME_ART=preload("res://tavern_assets/menu/home.jpg")
 const HOME_PORTAL=preload("res://tavern_assets/menu/portal.jpg")
 const HOME_BUTTONS=[
  ['start','Jogar Duelo',Rect2(227,485,505,131)],
- ['collection','Coleção de Cartas',Rect2(254,629,452,96)],
- ['rewards','Recompensas',Rect2(255,736,450,80)],
- ['missions','Missões',Rect2(256,829,448,81)],
- ['shop','Loja',Rect2(254,920,453,82)],
- ['settings','Configurações',Rect2(255,1011,451,83)],
+ ['campaign','Campanha',Rect2(254,625,454,80)],
+ ['collection','Coleção de Cartas',Rect2(254,707,454,80)],
+ ['rewards','Recompensas',Rect2(254,790,454,80)],
+ ['missions','Missões',Rect2(254,872,454,80)],
+ ['shop','Loja',Rect2(254,955,454,80)],
+ ['settings','Configurações',Rect2(254,1037,454,80)],
 ]
 # Only the sky, the gap above the menu and the floor absorb extra height.
-const HOME_STRETCH_BANDS=[Vector2(32,98),Vector2(436,481),Vector2(1101,1239)]
+const HOME_STRETCH_BANDS=[Vector2(32,98),Vector2(436,481),Vector2(1121,1239)]
+# Title, text and the height of the text. The full list with links is in tavern_assets/licenses.txt.
+const CREDITS=[
+ ['Música','“Dark Descent”, de Matthew Pablo (matthewpablo.com). Licença CC BY 3.0. Convertida e com volume ajustado.',62.0],
+ ['Efeitos sonoros','“8 RPG Battle Magic SFX”, de leohpaz. Licença CC BY 4.0. Cortados, afinados e misturados. “80 CC0 RPG SFX”, de rubberduck, e “Freeze Spell”, de artisticdude. Domínio público (CC0).',106.0],
+ ['Ilustrações','Pinturas criadas com ferramentas de inteligência artificial e editadas para o jogo.',62.0],
+ ['Letras','Noto Serif e Noto Sans (licença SIL OFL 1.1) e DejaVu.',40.0],
+ ['Motor','Feito com Godot Engine, de Juan Linietsky, Ariel Manzur e colaboradores. Licença MIT.',62.0],
+]
 const HOME_PANELS={'rewards':'Recompensas','missions':'Missões','shop':'Loja'}
 const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Rules=preload("res://scripts/tavern_rules.gd")
@@ -211,6 +220,7 @@ const CARD_RATIO=0.67
 const UNIT_NORMAL=0
 const UNIT_FLASH=1
 const UNIT_FROZEN=2
+const CREATURES_EXTRA=preload("res://tavern_assets/creatures_extra.png")
 var creatures: Texture2D
 var spells: Texture2D
 var atlas_cache={}
@@ -563,6 +573,8 @@ func _init(owner) -> void:
  """
 
 func slice(texture: Texture2D,index: int,columns: int,rows: int) -> AtlasTexture:
+ # Paintings 25 and up are on the second sheet, in one line.
+ if texture==creatures and index>=25:return slice(CREATURES_EXTRA,index-25,3,1)
  if not atlas_cache.has(texture):atlas_cache[texture]={}
  var cache: Dictionary=atlas_cache[texture]
  var key=Vector3i(index,columns,rows)
@@ -832,7 +844,7 @@ func prepare() -> void:
   button('mute',Rect2(rect.position+Vector2(45,105),Vector2(rect.size.x-90,55)),'SOM LIGADO' if game.sound_on else 'SOM DESLIGADO')
   button('speed',Rect2(rect.position+Vector2(45,169),Vector2(rect.size.x-90,55)),'VELOCIDADE DAS ANIMAÇÕES\n×'+str(game.speed))
   button('motion',Rect2(rect.position+Vector2(45,297),Vector2(rect.size.x-90,55)),'REDUZIR MOVIMENTO · '+('SIM' if game.reduced_motion else 'NÃO'))
-  button('credits',Rect2(rect.position+Vector2(45,233),Vector2(rect.size.x-90,55)),'CRÉDITOS DE ÁUDIO')
+  button('credits',Rect2(rect.position+Vector2(45,233),Vector2(rect.size.x-90,55)),'CRÉDITOS E LICENÇAS')
   button('theme',Rect2(rect.position+Vector2(45,361),Vector2(rect.size.x-90,55)),'TEMA · '+ArenaRoom.THEMES[game.arena_theme].name.to_upper())
   if game.screen=='home':
    button('difficulty',Rect2(rect.position+Vector2(45,425),Vector2(rect.size.x-90,55)),'IA · '+game.rules.AI_LEVELS[game.difficulty].name)
@@ -842,7 +854,19 @@ func prepare() -> void:
    button('tilt',Rect2(rect.position+Vector2(45,tilt_y),Vector2(rect.size.x-90,55)),label,not game.reduced_motion)
   if game.screen=='home' and OS.has_feature('web'):
    button('backup',Rect2(rect.position+Vector2(45,553 if game.tilt_available else 489),Vector2(rect.size.x-90,55)),'COPIAR OU RESTAURAR PERFIL')
+  if game.screen=='home' and game.cloud.available():
+   button('cloud',Rect2(rect.position+Vector2(45,489+64*(int(game.tilt_available)+int(OS.has_feature('web')))),Vector2(rect.size.x-90,55)),'PROGRESSO NA NUVEM' if game.cloud.signed_in() else 'SALVAR NA NUVEM',true,not game.cloud.conflict.is_empty())
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
+ if game.panel=='campaign':
+  var rect=panel_rect()
+  button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
+  button('road_previous',Rect2(rect.position+Vector2(28,82),Vector2(64,50)),'‹',game.campaign_road>0)
+  button('road_next',Rect2(rect.position+Vector2(rect.size.x-92,82),Vector2(64,50)),'›',game.campaign_road<Rules.CAMPAIGN_ROADS.size()-1)
+  for row in range(4):
+   var stage: int=game.campaign_road*4+row
+   var cleared: int=game.profile.campaign
+   var label='REPETIR' if stage<cleared else 'DUELAR' if stage==cleared else 'FECHADO'
+   button('stage_'+str(stage),Rect2(campaign_row(row).position+Vector2(campaign_row(row).size.x-136,38),Vector2(122,54)),label,stage<=cleared,stage==cleared)
  if game.panel in HOME_PANELS:
   var rect=panel_rect()
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
@@ -861,7 +885,9 @@ func prepare() -> void:
  if game.panel=='chest_reveal':
   var rect=panel_rect()
   button('close_chest',Rect2(rect.position+Vector2(55,355),Vector2(rect.size.x-110,55)),'CONTINUAR',game.reduced_motion or game.chest_time>=0.65,true)
- if game.panel=='credits': button('close',Rect2(panel_rect().position+Vector2(panel_rect().size.x-58,14),Vector2(42,42)),'×')
+ if game.panel=='credits':
+  button('licenses',Rect2(panel_rect().position+Vector2(45,560),Vector2(panel_rect().size.x-90,55)),'LICENÇAS COMPLETAS')
+  button('close',Rect2(panel_rect().position+Vector2(panel_rect().size.x-58,14),Vector2(42,42)),'×')
  if game.panel=='pause':
   var r=panel_rect()
   button('resume',Rect2(r.position+Vector2(55,105),Vector2(r.size.x-110,60)),'CONTINUAR',true,true)
@@ -871,7 +897,7 @@ func prepare() -> void:
   # Taps wait for the buttons to appear, so a last battle tap does not skip the screen.
   var open=game.reduced_motion or result_time>=RESULT_BUTTONS_AT
   if plates.has('chest'):button('chests',plates.chest.rect,'BAÚ '+game.CHEST_NAMES[game.chest_reward].to_upper()+' · VER RECOMPENSAS',open)
-  button('home',plates.home.rect,'VOLTAR AO INÍCIO',open,true)
+  button('home',plates.home.rect,'VOLTAR À CAMPANHA' if game.campaign_stage>=0 else 'VOLTAR AO INÍCIO',open,true)
  for key in nodes.keys():
   if used.has(key):continue
   var stale: TextureRect=nodes[key]
@@ -889,7 +915,7 @@ func draw_remains(g: Dictionary) -> void:
  for part in range(9):
   var cache_key=str(game.cards[g.id].art)+':'+str(part)
   if not fragment_cache.has(cache_key):
-   var piece=AtlasTexture.new();piece.atlas=creatures
+   var piece=AtlasTexture.new();piece.atlas=base.atlas
    piece.region=Rect2(base.region.position+Vector2(part%3,part/3)*base.region.size/3,base.region.size/3)
    fragment_cache[cache_key]=piece
   var cell=Vector2(part%3,part/3)
@@ -1051,10 +1077,46 @@ func paint_collection_background(layer: CanvasItem) -> void:
   layer.draw_texture_rect_region(COLLECTION_LIBRARY,Rect2(Vector2.ZERO,size),source)
   layer.draw_rect(Rect2(Vector2.ZERO,size),Color(0.05,0.025,0.06,0.40))
 
+func campaign_row(row: int) -> Rect2:
+ var rect=panel_rect()
+ return Rect2(rect.position+Vector2(24,146+row*138),Vector2(rect.size.x-48,130))
+
+# The four duels of a road: the rival, the condition of the duel and what it gives.
+func paint_campaign(rect: Rect2) -> void:
+ text('Campanha',Rect2(rect.position+Vector2(70,20),Vector2(rect.size.x-140,44)),30,GOLD,true,true)
+ text(Rules.CAMPAIGN_ROADS[game.campaign_road],Rect2(rect.position+Vector2(96,86),Vector2(rect.size.x-192,30)),24,PAPER,true,true)
+ text('%d de %d vitórias'%[game.profile.campaign,Rules.CAMPAIGN.size()],Rect2(rect.position+Vector2(96,114),Vector2(rect.size.x-192,24)),17,Color('cdb68c'),true)
+ for row in range(4):
+  var stage: int=game.campaign_road*4+row
+  var plan: Dictionary=Rules.CAMPAIGN[stage]
+  var foe: Dictionary=Rules.OPPONENTS[plan.foe]
+  var box=campaign_row(row)
+  var done: bool=stage<game.profile.campaign
+  var open: bool=stage==game.profile.campaign
+  canvas.draw_style_box(style(Color('3a2530') if open else Color('2b1b26') if done else Color('1c1420'),GOLD if open else Color('6b4a22'),14,3 if open else 2),box)
+  var face=Rect2(box.position+Vector2(14,14),Vector2(102,102))
+  canvas.draw_texture_rect(slice(creatures,int(game.cards[foe.portrait].art),5,5),face,false,Color.WHITE if done or open else Color(0.24,0.21,0.30))
+  canvas.draw_rect(face,GOLD if done or open else Color('5b4a55'),false,3)
+  if done:
+   # A seal marks the road already won.
+   var seal=face.end-Vector2(14,14)
+   canvas.draw_circle(seal,17,Color('2f7d3a'),true,-1,true)
+   canvas.draw_arc(seal,17,0,TAU,32,GOLD,2.5,true)
+   canvas.draw_polyline(PackedVector2Array([seal+Vector2(-7,0),seal+Vector2(-2,6),seal+Vector2(8,-6)]),Color.WHITE,3.5,true)
+  var wide=box.size.x-130-150
+  var ink=PAPER if done or open else Color('8d8090')
+  text('%d. %s'%[stage+1,plan.name],Rect2(box.position+Vector2(130,10),Vector2(wide,28)),21,ink,false,true)
+  wrapped(plan.twist if foe.name in plan.twist else '%s. %s'%[foe.name,plan.twist],Rect2(box.position+Vector2(130,40),Vector2(wide,48)),16,ink)
+  var prize='Concluído' if done else '+%d moedas · baú %s'%[plan.coins,game.CHEST_NAMES[plan.chest].to_lower()]
+  if not done and plan.has('card'):prize='Carta '+str(game.cards[plan.card].name)+' · +%d moedas'%plan.coins
+  text(prize,Rect2(box.position+Vector2(130,98),Vector2(wide,24)),16,Color('8fd59a') if done else GOLD if open else Color('8d7a55'))
+
 func panel_rect() -> Rect2:
+ if game.panel=='campaign':return Rect2(Vector2(layout.w/2-330,layout.h/2-360),Vector2(660,720))
  if game.panel=='pause':return Rect2(Vector2(layout.w/2-240,layout.h/2-148),Vector2(480,296))
  var height=520.0
- if game.panel=='settings':height=(568.0+(64.0 if OS.has_feature('web') and game.tilt_available else 0.0)) if game.screen=='home' else 504.0
+ if game.panel=='settings':height=(504.0+64.0*(int(OS.has_feature('web'))+int(game.tilt_available)+int(game.cloud.available()))) if game.screen=='home' else 504.0
+ if game.panel=='credits':height=640.0
  if game.panel in HOME_PANELS:height=320.0
  if game.panel in ['shop','rewards','chest_reveal','missions']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
@@ -1110,7 +1172,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  if action.get('kind','')=='attack':action.defender=names.get(int(action.target.get('uid',-1)),'')
  for event in events:
   var kind=event.kind
-  if kind in ['damage','heal','armor','blocked','shield_gain','shield_break','buff','debuff','freeze','stun','destroy','mana','insight','resonance','death']:
+  if kind in ['damage','heal','armor','blocked','shield_gain','shield_break','buff','debuff','freeze','stun','destroy','mana','sap','insight','resonance','death']:
    var spot=target_center(event.get('target',{'side':event.get('side',0),'hero':true}) if kind!='death' else {'side':event.side,'uid':event.uid})
    var direction=Vector2.ZERO
    if kind in ['damage','shield_break','blocked'] and action.get('kind','')=='attack':direction=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
@@ -1156,13 +1218,13 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
    var spot: Vector2=target_center(event.target)
    var stacked=floats.filter(func(number):return number.get('state_of',-1)==int(event.target.uid) and number.age<0.5).size()
    add_number({'position':spot+Vector2(0,56+stacked*30),'text':word[0],'color':word[1],'age':0.0,'state_of':int(event.target.uid)})
-  if kind in ['damage','heal','buff','debuff','blocked','shield_break','freeze','destroy','armor','draw','mana']:
+  if kind in ['damage','heal','buff','debuff','blocked','shield_break','freeze','destroy','armor','draw','mana','sap']:
    var at=target_center(event.get('target',{'side':event.get('side',0),'hero':true}))
    var color=Color('ffe29b') if kind in ['armor','blocked','shield_break'] else Color('ff615d') if kind=='damage' else Color('8cffbe') if kind in ['heal','buff'] else Color('96dfff')
    if kind in ['damage','heal']:
     accumulate(event,at,color)
    elif not event.get('target',{}).has('uid'):
-    var label='+'+str(event.get('amount',0))+' ARMADURA' if kind=='armor' else 'DESTRUÍDO' if kind=='destroy' else '+ ENERGIA' if kind=='mana' else 'COMPRA' if kind=='draw' else '+'+str(event.get('amount',0)) if kind=='buff' else 'ESCUDO ROMPIDO' if kind=='shield_break' else 'GELO' if kind=='freeze' else '−'+str(event.get('amount',0)) if kind=='debuff' else 'BLOQUEOU '+str(event.get('amount',0))
+    var label='+'+str(event.get('amount',0))+' ARMADURA' if kind=='armor' else 'DESTRUÍDO' if kind=='destroy' else '+ ENERGIA' if kind=='mana' else '−1 ENERGIA' if kind=='sap' else 'COMPRA' if kind=='draw' else '+'+str(event.get('amount',0)) if kind=='buff' else 'ESCUDO ROMPIDO' if kind=='shield_break' else 'GELO' if kind=='freeze' else '−'+str(event.get('amount',0)) if kind=='debuff' else 'BLOQUEOU '+str(event.get('amount',0))
     add_number({'position':at,'text':label,'color':color,'age':0.0,'element':element,'id':action.get('id','')})
    var particle={'kind':kind,'amount':event.get('amount',0),'position':at,'target':event.get('target',{}).duplicate(),'color':color,'age':0.0,'element':element,'id':action.get('id','')}
    particle.fx=visual
@@ -1889,7 +1951,7 @@ func paint_battle() -> void:
  var portrait_rect=Rect2(plate.position,Vector2(portrait_size,portrait_size))
  rounded_card_picture(slice(creatures,portrait_index,5,5),portrait_rect,6,Color.WHITE)
  var name_rect=Rect2(plate.position+Vector2(portrait_size+4,0),Vector2(plate.size.x-portrait_size-4,plate.size.y))
- text(opponent.name,name_rect,name_size,GOLD,true,true)
+ text(opponent.name,name_rect,mini(name_size,int(fitting_size(opponent.name,name_rect.size)*0.90)),GOLD,true,true)
  name_rect.position.y+=name_size*1.2
  text(opponent.element+' · dica',name_rect,maxi(10,int(name_size*0.65)),PAPER,true)
  for hero in hero_views:
@@ -2347,8 +2409,8 @@ func paint_result() -> void:
     result_number(str(int(game.profile.trophies)),art_info.total,plate,source,Color('ffe08a'),46)
    'rewards':
     var count=1.0 if game.reduced_motion else smoothstep(0,0.55,time-0.72)
-    var coins=50 if outcome=='win' else 10 if outcome=='draw' else 5
-    var xp=35 if outcome=='win' else 12 if outcome=='draw' else 8
+    var coins: int=game.result_coins
+    var xp: int=game.result_xp
     result_number('+%d'%roundi(coins*count),art_info.coins,plate,source,Color('ffe791'),58)
     result_number('+%d'%roundi(xp*count),art_info.xp,plate,source,Color('ffe791'),58)
    'chest':
@@ -2392,6 +2454,7 @@ func paint_panel() -> void:
  panel_frame(rect)
  if game.panel=='pause':text('Partida pausada',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),30,PAPER,true,true)
  elif game.panel=='settings':text('Configurações',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),30,PAPER,true,true)
+ elif game.panel=='campaign':paint_campaign(rect)
  elif game.panel in HOME_PANELS:
   var heading=Rect2(rect.position+Vector2(35,35),Vector2(rect.size.x-100,52))
   text(HOME_PANELS[game.panel],heading,30,GOLD,true,true)
@@ -2413,17 +2476,22 @@ func paint_panel() -> void:
     row.position.y+=26
     text('Baú '+game.CHEST_NAMES[game.DAILY_CHESTS[index]],row,17,PAPER)
  elif game.panel=='chest_reveal':
-  text('Conteúdo do baú',Rect2(rect.position+Vector2(25,32),Vector2(rect.size.x-50,40)),30,GOLD,true,true)
+  var lone: bool=game.chest_cards.size()==1
+  text('Carta da campanha' if lone else 'Conteúdo do baú',Rect2(rect.position+Vector2(25,32),Vector2(rect.size.x-50,40)),30,GOLD,true,true)
   for i in range(game.chest_cards.size()):
    var reward=game.chest_cards[i]
    var progress=1.0 if game.reduced_motion else smoothstep(0.0,0.3,game.chest_time-i*0.16)
-   var card_rect=Rect2(rect.position+Vector2(48+i*161,105+(1-progress)*18),Vector2(142,195))
+   var card_rect=Rect2(rect.position+Vector2(209 if lone else 48+i*161,105+(1-progress)*18),Vector2(142,195))
    if progress>0:
     paint_card(reward.id,card_rect,0,Color(1,1,1,progress))
    var label='+%d moedas'%reward.coins if reward.coins>0 else 'NOVA CARTA'
-   if progress>=0.99:text(label,Rect2(rect.position+Vector2(44+i*161,313),Vector2(150,32)),18,GOLD,true,true)
+   if progress>=0.99:text(label,Rect2(rect.position+Vector2(205 if lone else 44+i*161,313),Vector2(150,32)),18,GOLD,true,true)
  elif game.panel=='credits':
-  text('Créditos de áudio',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),28,PAPER,true,true)
-  wrapped('Dark Descent — Matthew Pablo, matthewpablo.com. CC BY 3.0. Música convertida e normalizada.\n\nEfeitos elementais — leohpaz, CC BY 4.0. Impactos e criaturas — rubberduck e artisticdude, CC0.\n\nFontes, links e alterações estão descritos no projeto.'.replace('\n',' '),Rect2(rect.position+Vector2(45,110),Vector2(rect.size.x-90,340)),21,PAPER)
+  text('Créditos',Rect2(rect.position+Vector2(25,30),Vector2(rect.size.x-50,45)),30,GOLD,true,true)
+  var y=92.0
+  for item in CREDITS:
+   text(item[0],Rect2(rect.position+Vector2(45,y),Vector2(rect.size.x-90,26)),19,Color('ffd77a'),false,true)
+   wrapped(item[1],Rect2(rect.position+Vector2(45,y+27),Vector2(rect.size.x-90,item[2])),17,PAPER)
+   y+=27+item[2]
  for button_info in buttons:
   if button_info.id in game.PANEL_BUTTONS[game.panel]:paint_button(button_info)

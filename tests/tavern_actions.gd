@@ -220,6 +220,58 @@ func run() -> void:
  legacy.profile.deck[0]='trap_spring'
  legacy.profile.unlocked_cards.append('trap_spring')
  check(game.import_profile(JSON.stringify(legacy)) and game.profile==original,'Importing an old trap preserves the deck, collection and progression')
+ # Campaign: ordered stages, one time prizes and no trophies.
+ var before_road: Dictionary=game.profile.duplicate(true)
+ for bad in [-1,2.5,99,'x']:
+  var wrong: Dictionary=JSON.parse_string(backup)
+  wrong.profile.campaign=bad
+  check(not game.import_profile(JSON.stringify(wrong)) and game.profile==before_road,'Invalid campaign progress leaves profile untouched')
+ var older: Dictionary=JSON.parse_string(backup)
+ older.profile.erase('campaign')
+ check(game.import_profile(JSON.stringify(older)) and game.profile.campaign==0,'A copy made before the campaign starts it from the first duel')
+ game.activate_button('home')
+ game.activate_button('campaign')
+ check(game.panel=='campaign' and game.campaign_road==0,'Campaign must open on the current road')
+ game.activate_button('stage_1')
+ check(game.screen=='home','A closed stage must not start')
+ game.profile.campaign=3
+ game.profile.unlocked_cards.erase('saboteur')
+ game.activate_button('stage_3')
+ check(game.screen=='battle' and game.campaign_stage==3 and game.rules.players[1].board.size()==1,'The stage starts with its own condition')
+ var trophies:int=game.profile.trophies
+ var purse:int=game.profile.coins
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ game.check_result()
+ check(game.profile.campaign==4 and game.profile.trophies==trophies and game.profile.coins==purse+110 and game.card_unlocked('saboteur'),'First victory pays the stage prize once and unlocks its card')
+ game.activate_button('home')
+ check(game.panel=='chest_reveal' and game.chest_cards[0].id=='saboteur','The card won must be shown')
+ game.activate_button('close_chest')
+ check(game.panel=='campaign' and game.campaign_road==1 and game.campaign_stage==-1,'The map returns on the next road')
+ purse=game.profile.coins
+ game.start_match(3)
+ game.rules.players[1].health=0
+ game.rules.check_end()
+ game.check_result()
+ check(game.profile.campaign==4 and game.profile.coins==purse+50,'Replaying a stage pays only the common prize')
+ game.activate_button('home')
+ game.start_match(4)
+ game.rules.players[0].health=0
+ game.rules.check_end()
+ game.check_result()
+ check(game.profile.campaign==4 and game.profile.trophies==trophies,'A defeat keeps the road and the trophies')
+ # The back gesture of a phone walks the screens one step at a time.
+ game.activate_button('home')
+ game.panel=''
+ game.start_match();game.go_back()
+ check(game.panel=='pause','Back in a duel must pause, never leave')
+ game.go_back()
+ check(game.panel.is_empty() and game.screen=='battle','Back again resumes')
+ game.activate_button('home');game.panel='credits';game.go_back()
+ check(game.panel=='settings','Back from the credits returns to the settings')
+ game.go_back();game.activate_button('collection');game.go_back()
+ check(game.screen=='home','Back from the collection returns home')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

@@ -22,9 +22,13 @@ Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no f
 
 Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
 
+### Campanha
+
+**Campanha** no menu reúne 12 duelos em três caminhos. Cada duelo tem um rival e uma condição própria, como armadura extra ou criaturas já em campo. A primeira vitória paga o prêmio do duelo; três deles dão uma carta nova: Goblin Sabotador, Sentinela do Farol e Senhor da Horda. A campanha não altera troféus. Os duelos ficam em `CAMPAIGN`, em `godot/scripts/tavern_rules.gd`.
+
 ### Habilidades únicas e combo
 
-Cada uma das 38 cartas tem uma habilidade com nome próprio, escrita na própria carta. Exemplos: **Bote das Sombras** (Pantera ataca sem contra-ataque), **Punho Sísmico** (Colosso atordoa o alvo), **Rasante Trovejante** (Grifo fere as outras criaturas), **Renascer** (Fênix volta uma vez com 2 de vida). As regras ficam em `on_attack`, `on_kill`, `on_break`, `on_spell`, `battlecry` e `deathrattle` no `cards.json`.
+Cada uma das 41 cartas tem uma habilidade com nome próprio, escrita na própria carta. Exemplos: **Bote das Sombras** (Pantera ataca sem contra-ataque), **Punho Sísmico** (Colosso atordoa o alvo), **Rasante Trovejante** (Grifo fere as outras criaturas), **Renascer** (Fênix volta uma vez com 2 de vida). As regras ficam em `on_attack`, `on_kill`, `on_break`, `on_spell`, `battlecry` e `deathrattle` no `cards.json`.
 
 **Efeitos únicos.** Chegada, ataque, impacto, defesa, revide, golpe final, escudo e habilidade são próprios de cada carta (`godot/scripts/tavern_recipes.gd` e `tavern_signatures.gd`). `tests/tavern_fx.gd` compara as formas, sem olhar a cor, e falha se duas cartas repetirem o mesmo efeito.
 
@@ -32,7 +36,7 @@ Cada uma das 38 cartas tem uma habilidade com nome próprio, escrita na própria
 
 **Controles rápidos:** toque duas vezes em uma carta para jogá-la. Uma carta solta durante o intervalo de 1 s entre jogadas espera e entra sozinha. Soltar perto de um alvo válido conta como acerto.
 
-O conjunto tem **38 cartas colecionáveis**: 22 criaturas e 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
+O conjunto tem **41 cartas colecionáveis**: 25 criaturas e 16 feitiços, além de três fichas de invocação. Há Escudo Celestial, Fúria dos Ventos, Veneno, Roubo de Vida, efeitos ao entrar e efeitos ao morrer. Ataques entre criaturas causam dano simultâneo. Feitiços de alvo, dano em área, cura, armadura, congelamento, compra e fortalecimento têm regras próprias.
 
 Ao carregar um perfil antigo com armadilhas, o jogo preenche as vagas com cartas iniciais, preserva as cartas válidas e mantém um baralho de 30 cartas.
 
@@ -46,9 +50,9 @@ As referências de Hearthstone orientaram a composição e o gênero. As artes, 
 
 ## Progresso e áudio
 
-Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O perfil usa `dungeon_tavern_v3`. A migração também se aplica ao restaurar uma cópia de segurança.
+Vitórias, derrotas, moedas, XP e baralho são salvos neste navegador. O perfil usa `dungeon_tavern_v3`. O salvamento na nuvem está pronto e desligado: veja `docs/nuvem.md`. A migração também se aplica ao restaurar uma cópia de segurança.
 
-Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle de velocidade. Créditos em Configurações → Créditos de áudio e `godot/assets/v2/audio/CREDITS.txt`.
+Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle de velocidade. Créditos em Configurações → Créditos e licenças, `docs/licencas.md` e `godot/assets/v2/audio/CREDITS.txt`.
 
 Cada carta tem coreografia e sons próprios. O elemento dá cor e matéria; a habilidade dá a forma. `godot/scripts/tavern_signatures.gd` define como a criatura se move, o que surge na invocação, no ataque, na defesa e quando a habilidade dispara.
 
@@ -83,6 +87,8 @@ godot --headless --path godot --export-release Web ../web/godot/index.html
 python3 -m http.server 8766 --directory web
 ```
 
+As versões de Android, Windows e Linux usam os outros perfis de exportação. O caminho até as lojas está em `docs/venda.md`.
+
 ## Verificação no navegador
 
 Com Chromium disponível:
@@ -102,7 +108,7 @@ As texturas usam compressão com qualidade 0,78. `scripts/optimize_web.py` separ
 
 Os efeitos ficam em `godot/scripts/tavern_vfx.gd`: um único shader desenha explosões, raios, gelo, vórtices, garras e escudos, com nós e partículas reutilizados. O dano define a potência (1–2, 3–4, 5–7, 8+), que controla tamanho, tremor, clarão e som. `tavern_fx.gd` mantém os estados das criaturas. Cada feitiço tem sua sequência: meteoros em área, raios ramificados, nevasca, projéteis de gelo, mísseis, raízes, cura, bênção, lâmina, vórtice, invocação de lobos, compra e cristal de mana. Criaturas possuem entradas por família, avanço/recuo, reação ao dano e morte; escudos, bloqueios, armadura e congelamento têm efeitos próprios. O áudio de manuseio é uma gravação curta e discreta de papel, com eventos separados para invocação e impacto.
 
-`godot --headless --path godot --script "$PWD/tests/tavern_fx.gd"` exercita as 41 sequências de cartas e fichas com alvos legais e confirma que cada ação conclui e libera a interação. O teste do navegador também verifica o som de papel e a ausência do antigo som genérico de carga.
+`godot --headless --path godot --script "$PWD/tests/tavern_fx.gd"` exercita as 44 sequências de cartas e fichas com alvos legais e confirma que cada ação conclui e libera a interação. O teste do navegador também verifica o som de papel e a ausência do antigo som genérico de carga.
 
 Ao escolher uma carta, a elevação é suave e o elemento aparece fora da moldura, incluindo uma manifestação acima dela. Ao arrastar, a carta mantém sua aura e deixa um rastro da mesma cor; criaturas exibem um círculo no ponto de chegada. A aura acompanha quem ataca e reaparece no defensor ao receber dano ou bloquear. Conjuradores permanecem em posição enquanto lançam o ataque; criaturas corpo a corpo avançam até o alvo. O teste das 38 cartas também exercita os ataques das criaturas.
 
