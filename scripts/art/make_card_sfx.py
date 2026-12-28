@@ -175,10 +175,28 @@ C = {
  'token_wolf': (add(howl(1.0, 460), ghost(.9)), strike(ghost(.34), add(bite(), ghost(.5)), .6), add(yelp(.22, 700), ghost(.3)), None),
  'token_pebble': (stones(.5, 1.3), strike(stones(.2, 1.7), stones(.5, 1.1), .5, .1), stones(.35, 1.5), None),
 }
-for cid, parts in C.items():
-    for kind, x in zip(('in', 'atk', 'def', 'abl'), parts):
-        if x is not None:
-            master(kind + '_' + cid, x, {'in': -10.5, 'atk': -9.5, 'def': -13.0, 'abl': -10.5}[kind])
+# Later cards sit in their own table and are generated last, so the earlier files do not change.
+def later():
+    return {
+     'saboteur': (seq(.9, (0, .8, thud(.2, 280)), (.02, 1, metal(.4, 1250)), (.14, .8, yelp(.2, 820)), (.2, .5, metal(.3, 1700))),
+                  strike(add(yelp(.24, 900), norm(crackle(.34, 190, 2500, 11000))), add(zap(.5), deep(.5), metal(.4, 1400)), .7), add(yelp(.2, 1050), metal(.3, 1500)),
+                  seq(1.0, (0, 1, zap(.5)), (.1, .9, norm(sweep(.6, 900, 70, 5) * env(.6, .002, .2))), (.05, .6, metal(.4, 1900)))),
+     'sentinel': (add(metal(.8, 470), wet(.7), norm(moving(white(.9), 900, 3200, .8) * np.hanning(int(.9 * SR)))),
+                  strike(add(norm(moving(white(.34), 500, 2600, .9) * np.linspace(.1, 1, int(.34 * SR))), metal(.2, 760)), add(metal(.7, 430), wet(.6), thud(.3, 150)), .8), add(metal(.45, 540), wet(.4)),
+                  seq(1.2, (0, 1, metal(.6, 440)), (.09, .9, metal(.6, 494)), (.18, .9, metal(.7, 587)), (.1, .7, choir((147, 220, 294), 1.0)))),
+     'warlord': (add(roar(.9, 74), thud(.5, 120), metal(.4, 380)), strike(add(growl(.34, 90), swing(.34, 300, 5200)), add(blade(.6), deep(.7), rec('bite_hit', .7)), .9), add(growl(.35, 105), thud(.25, 170)),
+                 seq(1.4, (0, 1.1, roar(1.1, 82)), (.05, .8, howl(.9, 190)), (.0, .8, deep(.7)))),
+    }
+
+
+def make_creatures(table):
+    for cid, parts in table.items():
+        for kind, x in zip(('in', 'atk', 'def', 'abl'), parts):
+            if x is not None:
+                master(kind + '_' + cid, x, {'in': -10.5, 'atk': -9.5, 'def': -13.0, 'abl': -10.5}[kind])
+
+
+make_creatures(C)
 
 # ------------------------------------------------------------- spells
 SP = {
@@ -215,3 +233,4 @@ soft('grab', seq(.18, (0, 1, norm(sweep(.16, 150, 85, 14) * env(.16, .004, .03))
 soft('ready', paper(.16, 1500, 6500, .45), .22)
 soft('shimmer', norm(moving(white(.45), 3200, 8800, 1.6) * np.hanning(int(.45 * SR))), .40)
 master('play', seq(.3, (0, 1, rec('card_soft', .7)), (0, .9, swing(.26, 400, 4200))), -12)
+make_creatures(later())

@@ -672,6 +672,13 @@ void fragment(){
    line=smoothstep(0.30,0.05,abs(tongue-0.5-0.35*sin(r*7.0)))*smoothstep(0.20,0.45,r);
    cell=vec2(cos(floor(curl)),sin(floor(curl)))*0.5;
    body=0.12+0.25*tongue*r;
+  } else if(drawing>9.5){
+   // Round shields side by side, each with its boss.
+   vec2 z=q*2.2;z.x+=0.5*mod(floor(z.y),2.0);
+   vec2 o=fract(z)-0.5;float d=length(o);
+   line=exp(-sq((d-0.43)/0.035))+smoothstep(0.13,0.09,d)+0.5*smoothstep(0.03,0.0,min(abs(o.x),abs(o.y)))*step(d,0.43);
+   cell=floor(z)/2.2;
+   body=0.10+0.22*step(d,0.43);
   } else if(drawing>8.5){
    // Layers of the ground, folded.
    float fold=q.y*5.5+0.9*abs(fract(q.x*1.6+0.5)-0.5)*4.0;
@@ -751,7 +758,8 @@ void fragment(){
   float long_=mod(floor((a+twist+0.35)/sec),2.0);
   float star=exp(-across*34.0)*exp(-rq*(2.3+2.6*long_));
   if(kin>2.5&&kin<3.5)star*=0.35+1.1*step(0.5,fract(rq*7.0-t*3.0));
-  if(kin>3.5)star=exp(-abs(across-0.10*rq)*40.0)*exp(-rq*(2.0+2.0*long_));
+  if(kin>4.5)star=star*0.7+0.55*exp(-sq((rq-0.30-0.22*cos((a+0.35)*arms))/0.035));
+  else if(kin>3.5)star=exp(-abs(across-0.10*rq)*40.0)*exp(-rq*(2.0+2.0*long_));
   float spark=step(0.58,hash(floor(a*9.0)))*exp(-sq((fract(a*9.0)-0.5)*5.0))*exp(-sq((r-t*1.5-0.10)/0.10));
   float v=(star*1.8+exp(-r*r*26.0)*2.0)*out_+spark*(1.0-t)*1.1;
   rgb=mix(mid,hot,clamp(v*0.7,0.0,1.0))*v*1.25;
@@ -771,6 +779,23 @@ void fragment(){
   float v=((edge*1.3+core*1.6+glow_*0.55)*on+tip)*fade;
   alpha=smoothstep(w+0.01,w-0.01,y)*on*fade*smoothstep(0.14,0.30,t)*0.90;
   rgb=mix(mid,hot,clamp(v*0.7,0.0,1.0))*v*1.2;
+ } else if(kind==39){
+  // War axe: it comes turning and stops with the edge on the target.
+  float spin=-2.6*(1.0-smoothstep(0.0,0.36,t));
+  vec2 b=mat2(vec2(cos(spin),-sin(spin)),vec2(sin(spin),cos(spin)))*p;
+  float ax=abs(b.x);
+  float head=max(length(vec2(ax-0.12,b.y+0.40))-0.44,max(0.33-length(vec2(ax-0.17,b.y+0.95)),0.33-length(vec2(ax-0.17,b.y-0.15))));
+  float steel=smoothstep(0.015,-0.015,head);
+  float bevel=smoothstep(-0.11,-0.09,head);
+  float shaft=smoothstep(0.012,-0.012,ax-0.045)*step(-0.86,b.y)*step(b.y,0.90);
+  float wrap=shaft*step(0.45,b.y)*step(0.5,fract(b.y*13.0));
+  float knob=smoothstep(0.02,-0.02,length(b-vec2(0.0,0.90))-0.075)+smoothstep(0.02,-0.02,length(b-vec2(0.0,-0.40))-0.10);
+  float shape=clamp(steel+shaft+knob,0.0,1.0);
+  float fade=smoothstep(0.0,0.08,t)*(1.0-smoothstep(0.72,1.0,t));
+  float lit=steel*(0.42+0.52*bevel+0.10*step(0.0,b.x))*(1.0-0.55*shaft)+shaft*0.26+wrap*0.20+knob*0.60;
+  float arc=exp(-sq((length(p-vec2(0.0,0.05))-0.72)/0.13))*smoothstep(0.02,0.16,t)*(1.0-smoothstep(0.30,0.55,t));
+  alpha=shape*fade*0.97;
+  rgb=ramp(clamp(lit,0.0,1.0))*shape*fade+mid*arc*(1.0-shape)*0.9;
  }
  rgb=max(rgb,vec3(0.0));
  float peak=max(rgb.r,max(rgb.g,rgb.b));

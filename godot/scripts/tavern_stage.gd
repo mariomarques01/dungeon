@@ -55,6 +55,9 @@ const ABILITIES={
  'golem':{'tone':'earth','wave':1.4,'air':QUAKE,'fall':'stone'},
  'knight':{'from':4,'tone':'gold','torch':FLARE,'air':SHAFTS},
  'treant':{'from':1,'tone':'nature','air':VINES},
+ 'saboteur':{'tone':'lightning','torch':OUT,'wave':0.4},
+ 'sentinel':{'tone':'ice','wave':0.9},
+ 'warlord':{'tone':'bite','torch':FLARE,'wave':1.2},
 }
 # Matter that ends another when both meet on the same spot.
 const QUENCH={SCORCH:[FROST,GROWTH,PUDDLE],FROST:[SCORCH,PUDDLE],GROWTH:[SCORCH,CRACK]}

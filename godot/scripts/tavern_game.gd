@@ -5,7 +5,7 @@ const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume','surrender'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2']}
+const PANEL_BUTTONS={'pause':['resume','surrender'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2'],'campaign':['close','road_previous','road_next','stage_0','stage_1','stage_2','stage_3','stage_4','stage_5','stage_6','stage_7','stage_8','stage_9','stage_10','stage_11']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -210,6 +210,12 @@ const CHEST_NAMES=['Comum','Raro','Épico']
 const CHEST_PRICES=[100,200,350]
 const DUPLICATE_COINS=[15,25,40]
 var opponent_id=0
+# Stage of the campaign being played, -1 in a free duel.
+var campaign_stage=-1
+var campaign_road=0
+var campaign_card=''
+var result_coins=0
+var result_xp=0
 var trophy_change=0
 var chest_reward=-1
 var chest_cards: Array=[]
@@ -314,6 +320,8 @@ func import_profile(raw: String) -> bool:
  if not backup is Dictionary or backup.get('format')!='dungeon-tavern' or backup.get('version')!=1:return false
  var data: Variant=backup.get('profile')
  if not data is Dictionary:return false
+ # Absent in copies made before the campaign.
+ if data.has('campaign') and (not valid_backup_count(data.campaign) or data.campaign>Rules.CAMPAIGN.size()):return false
  for key in ['coins','xp','wins','losses','trophies']:
   if not valid_backup_count(data.get(key)):return false
  var unlocked: Variant=data.get('unlocked_cards')
@@ -413,6 +421,8 @@ func apply_profile(data: Variant) -> void:
   for key in ['coins','xp','wins','losses']:profile[key]=maxi(0,int(data.get(key,0)))
  profile.difficulty=difficulty
  profile.arena_theme=ArenaRoom.THEMES[arena_theme].id
+ var road: Variant=data.get('campaign',0) if data is Dictionary else 0
+ profile.campaign=clampi(int(road),0,Rules.CAMPAIGN.size()) if road is int or road is float else 0
 
  var saved_chests: Variant=data.get('chests') if data is Dictionary else null
  profile.chests=[0,0,0]
@@ -971,8 +981,18 @@ func activate_button(id: String) -> void:
  if panel=='rewards' and id.begins_with('open_'):
   open_chest(int(id.get_slice('_',1)))
   return
+ if panel=='campaign' and id.begins_with('stage_'):
+  var stage=int(id.get_slice('_',1))
+  if stage<=profile.campaign:start_match(stage)
+  return
  match id:
   'pause':set_match_paused(true)
+  'campaign':
+   if screen=='home':
+    campaign_road=mini(int(profile.campaign)/4,Rules.CAMPAIGN_ROADS.size()-1)
+    panel='campaign'
+  'road_previous':campaign_road=maxi(0,campaign_road-1)
+  'road_next':campaign_road=mini(Rules.CAMPAIGN_ROADS.size()-1,campaign_road+1)
   'resume':set_match_paused(false)
   'surrender':surrender()
   'emotes':
@@ -996,7 +1016,14 @@ func activate_button(id: String) -> void:
   'combo':notify('Combo: jogue 2 cartas seguidas do mesmo elemento.')
   'start':start_match()
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
-  'home':screen='home';panel='';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
+  'home':
+   panel='campaign' if campaign_stage>=0 else ''
+   if campaign_stage>=0:campaign_road=mini(int(profile.campaign)/4,Rules.CAMPAIGN_ROADS.size()-1) if rules.outcome=='win' else campaign_stage/4
+   campaign_stage=-1
+   if not campaign_card.is_empty():
+    # The card won on the road is shown before the map.
+    chest_cards=[{'id':campaign_card,'coins':0}];chest_time=0.0;chest_return=panel;panel='chest_reveal';campaign_card=''
+   screen='home';inspect_id='';match_serial+=1;active_actions.clear();audio_engine.stop_music()
   'opponent_tip':notify(rules.OPPONENTS[opponent_id].tip)
   'backup':
    if screen=='home' and OS.has_feature('web'):show_backup()
@@ -1042,10 +1069,12 @@ func cycle_card(id: String) -> void:
 
 var tutorial_visible=false
 
-func start_match() -> void:
+func start_match(stage: int=-1) -> void:
  if not rules.valid_deck(profile.deck,profile.unlocked_cards):
   notify('Monte um baralho de 30 cartas liberadas antes de duelar.')
   return
+ campaign_stage=stage
+ campaign_card=''
  chest_reward=-1
  trophy_change=0
  duel_elements=0
@@ -1056,10 +1085,17 @@ func start_match() -> void:
  energy_elapsed=0.0; rival_elapsed=0.0;rival_energy=0.0
  rules.ai_level=difficulty
  opponent_id=rules.opponent_index(int(profile.trophies))
- rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
+ if stage>=0:
+  var plan: Dictionary=Rules.CAMPAIGN[stage]
+  opponent_id=int(plan.foe)
+  rules.ai_level=int(plan.level)
+  rules.start(profile.deck,rules.campaign_deck(stage),qa_seed,true)
+  rules.prepare_stage(stage)
+ else:rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
  view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={}
  view.vfx.warm_up()
  audio_engine.start_music();toast_time=0
+ if stage>=0:notify(Rules.CAMPAIGN[stage].twist)
  tutorial_visible=not profile.intro_seen
  if tutorial_visible:
   profile.intro_seen=true
@@ -1327,20 +1363,35 @@ func check_result() -> void:
   daily_progress(0,1)
   if rules.outcome=='win' and (duel_elements & (1<<int(profile.daily.element)))!=0:
    daily_progress(1,1)
-  profile.coins+=50 if rules.outcome=='win' else 10 if rules.outcome=='draw' else 5
-  profile.xp+=35 if rules.outcome=='win' else 12 if rules.outcome=='draw' else 8
+  result_coins=50 if rules.outcome=='win' else 10 if rules.outcome=='draw' else 5
+  result_xp=35 if rules.outcome=='win' else 12 if rules.outcome=='draw' else 8
   var trophies_before: int=int(profile.trophies)
   if rules.outcome=='win':
    profile.wins+=1
-   profile.trophies+=15
    chest_reward=victory_chest(int(rules.players[0].health))
+   if campaign_stage<0:profile.trophies+=15
+   elif campaign_stage==int(profile.campaign):
+    var plan: Dictionary=Rules.CAMPAIGN[campaign_stage]
+    profile.campaign=campaign_stage+1
+    result_coins+=int(plan.coins)
+    chest_reward=maxi(chest_reward,int(plan.chest))
+    if plan.has('card'):
+     # A card already found in a chest is paid as a rare duplicate.
+     if card_unlocked(plan.card):result_coins+=DUPLICATE_COINS[2]
+     else:
+      profile.unlocked_cards.append(plan.card)
+      profile.unlocked_cards.sort()
+      campaign_card=plan.card
    profile.chests[chest_reward]+=1
    vibrate([45,45,85])
   if rules.outcome=='lose':
    profile.losses+=1
-   profile.trophies=maxi(0,int(profile.trophies)-10)
+   if campaign_stage<0:profile.trophies=maxi(0,int(profile.trophies)-10)
   trophy_change=int(profile.trophies)-trophies_before
+  profile.coins+=result_coins
+  profile.xp+=result_xp
   save_profile()
+ toast_time=0
  panel='result';active_actions.clear();queued={};queued_attacks.clear();rival_intent={};selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
  if settled:return
  var sound='victory' if rules.outcome=='win' else 'defeat'

@@ -14,7 +14,7 @@ func ready(side: int,id: String):
 func _initialize() -> void:
  cards=JSON.parse_string(FileAccess.get_file_as_string('res://tavern_assets/cards.json'))
  fresh()
- check(cards.values().filter(func(c):return rules.collectible(c.id)).size()==38,'38 cartas colecionáveis')
+ check(cards.values().filter(func(c):return rules.collectible(c.id)).size()==41,'41 cartas colecionáveis')
  check(rules.valid_deck(Rules.DEFAULT_DECK),'Baralho inicial de 30 cartas válido')
  var retired=['scout','shieldbearer','orc','skeleton','token_guard']
  check(retired.all(func(id):return not cards.has(id)),'Cartas e ficha aposentadas saíram do catálogo')
@@ -223,6 +223,8 @@ func _initialize() -> void:
  test_unique_abilities()
  test_resonance()
  test_announced_abilities()
+ test_campaign_cards()
+ test_campaign()
  test_ai_saving()
  print('RESULT: %d passed, %d failures' % [passed,failed]);quit(1 if failed else 0)
 
@@ -447,7 +449,7 @@ func test_unique_abilities() -> void:
  var named=cards.values().filter(func(c):return rules.collectible(c.id))
  var names={}
  for card in named:names[card.get('ability','')]=true
- check(names.size()==38 and not names.has('') and named.all(func(c):return not c.short.is_empty()),'Cada carta tem uma habilidade com nome próprio e texto curto')
+ check(names.size()==41 and not names.has('') and named.all(func(c):return not c.short.is_empty()),'Cada carta tem uma habilidade com nome próprio e texto curto')
  fresh();var a=ready(0,'panther');var b=ready(1,'treant');b.shield=false
  rules.attack(0,a.uid,{'side':1,'uid':b.uid})
  check(a.health==2 and b.health==2,'Pantera ataca sem sofrer contra-ataque')
@@ -510,6 +512,42 @@ func test_ai_saving() -> void:
 # Abilities with their own animation and sound must be announced when they act.
 func announced(id: String) -> bool:
  return rules.events.any(func(e):return e.kind=='ability' and e.id==id)
+
+func test_campaign_cards() -> void:
+ var paintings={}
+ for card in cards.values():
+  if card.kind=='trap':continue
+  var key=('m' if card.kind=='minion' else 's')+str(int(card.art))
+  paintings[key]=paintings.get(key,0)+1
+ check(paintings.values().all(func(n):return n==1),'Cada carta jogável tem uma pintura só dela')
+ fresh();rules.players[0].mana=9;rules.players[1].mana=3;rules.players[0].hand=['saboteur']
+ rules.play(0,0)
+ check(announced('saboteur') and rules.players[1].mana==2,'Curto-circuito tira 1 de energia do rival')
+ fresh();rules.players[0].mana=9;rules.players[1].mana=0;rules.players[0].hand=['saboteur']
+ rules.play(0,0)
+ check(rules.players[1].mana==0 and not rules.events.any(func(e):return e.kind=='sap'),'Curto-circuito não deixa a energia negativa')
+ fresh();ready(0,'wolf');rules.players[0].mana=9;rules.players[0].hand=['sentinel']
+ rules.play(0,0)
+ check(rules.players[0].armor==4,'Falange conta a própria Sentinela e as aliadas')
+ fresh();var wolf=ready(0,'wolf');var base=wolf.attack;rules.players[0].mana=9;rules.players[0].hand=['warlord']
+ rules.play(0,0)
+ var chief=rules.players[0].board.filter(func(u):return u.id=='warlord')[0]
+ check(wolf.attack==base+1 and chief.attack==int(cards.warlord.attack),'Grito de Guerra fortalece só as outras criaturas')
+
+func test_campaign() -> void:
+ check(Rules.CAMPAIGN.size()==4*Rules.CAMPAIGN_ROADS.size(),'Cada caminho da campanha tem quatro duelos')
+ var levels=Rules.CAMPAIGN.map(func(plan):return plan.level)
+ check(range(1,levels.size()).all(func(i):return levels[i]>=levels[i-1]),'A dificuldade da campanha nunca diminui')
+ for stage in range(Rules.CAMPAIGN.size()):
+  var plan: Dictionary=Rules.CAMPAIGN[stage]
+  fresh()
+  var deck: Array=rules.campaign_deck(stage)
+  rules.start(Rules.DEFAULT_DECK,deck,7,true)
+  var energy: int=rules.players[1].mana
+  rules.prepare_stage(stage)
+  var foe=rules.players[1]
+  var expected=foe.board.map(func(u):return u.id)
+  check(rules.valid_deck(deck) and plan.get('cards',[]).all(func(id):return deck.has(id)) and expected==plan.get('board',[]) and foe.armor==plan.get('armor',0) and foe.mana==energy+plan.get('energy',0),'Duelo %d da campanha cumpre a condição anunciada'%[stage+1])
 
 func test_announced_abilities() -> void:
  fresh();var necro=ready(0,'necro');necro.health=1;var foe=ready(1,'dragon')

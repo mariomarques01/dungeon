@@ -12,7 +12,7 @@ extends RefCounted
 #           Options: to ('up', 'way', 'back', 'in'), fall (gravity), size, life.
 
 const Vfx=preload("res://scripts/tavern_vfx.gd")
-enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS,DOME,SHOCK,CLASH,CLEAVE}
+enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS,DOME,SHOCK,CLASH,CLEAVE,AXE}
 const P='p'
 
 # Before the blow lands: what the body raises, on the side the blow comes from.
@@ -42,6 +42,9 @@ const GUARD={
  'token_skeleton':[[Vfx.DUST,0,0.1,1.0,0.6,0.50,{'tone':'bone'}],[P,Vfx.BONE,6,180,'bone',{'to':'in'}]],
  'token_wolf':[[SPIRIT,0,0,1.35,1.35,0.55,{'art':true}],[Vfx.RING,0,0,1.2,1.2,0.45,{}]],
  'token_pebble':[[Vfx.DUST,0,0.1,1.1,0.7,0.55,{'tone':'earth'}],[P,Vfx.ROCK,6,200,'earth',{'to':'up','fall':900}]],
+ 'saboteur':[[Vfx.ARCANE,0,0,1.1,1.1,0.55,{}],[P,Vfx.PLATE,7,180,'gold',{'fall':600}]],
+ 'sentinel':[[Vfx.SHIELD,0,0,1.35,1.25,0.70,{'tone':'gold'}],[SPLASH,0,0.25,1.4,0.8,0.70,{}]],
+ 'warlord':[[AXE,-0.10,-0.10,1.25,1.25,0.60,{'turn':0.7,'tone':'steel'}],[P,Vfx.SMOKE,6,150,'bite',{'size':1.3,'fall':-40}]],
 }
 
 # The answer of the defender, where the two bodies meet.
@@ -71,6 +74,9 @@ const COUNTER={
  'token_skeleton':[[Vfx.SLASH,0,0,1.1,1.1,0.34,{'way':true,'turn':1.0,'tone':'steel'}],[P,Vfx.BONE,6,240,'bone',{'fall':800}]],
  'token_wolf':[[JAWS,0,0,1.2,1.2,0.42,{}],[SPIRIT,0,-0.1,1.2,1.2,0.45,{'art':true}]],
  'token_pebble':[[Vfx.RING,0,0,1.0,1.0,0.35,{}],[P,Vfx.ROCK,7,280,'earth',{'fall':900}]],
+ 'saboteur':[[Vfx.BOLT,0,-0.7,0.8,1.8,0.36,{}],[P,Vfx.PLATE,8,300,'gold',{'fall':850}]],
+ 'sentinel':[[Vfx.SHIELD,0,0,1.3,1.3,0.40,{'tone':'gold'}],[P,Vfx.DROP,10,320,'ice',{'to':'back','fall':700}]],
+ 'warlord':[[AXE,0,-0.15,1.7,1.7,0.42,{'turn':-0.5,'tone':'steel'}],[Vfx.SLASH,0,0,1.4,1.4,0.38,{'way':true,'turn':0.4}]],
 }
 
 # The blow that kills, over the falling body.
@@ -100,6 +106,9 @@ const FINISH={
  'token_skeleton':[[CLEAVE,0,0,2.2,0.9,0.42,{'turn':-0.35,'tone':'bone'}],[P,Vfx.BONE,12,320,'bone',{'fall':850}]],
  'token_wolf':[[JAWS,0,0,1.8,1.8,0.50,{}],[SPIRIT,0,-0.1,2.0,2.0,0.80,{'art':true,'rise':0.6}]],
  'token_pebble':[[Vfx.RING,0,0,1.5,1.5,0.42,{}],[Vfx.DUST,0,0.2,1.7,0.9,0.60,{}],[P,Vfx.ROCK,12,340,'earth',{'fall':950}]],
+ 'saboteur':[[Vfx.FIRE,0,0,1.5,1.5,0.50,{}],[Vfx.RING,0,0,2.0,2.0,0.40,{}],[Vfx.BOLT,0,-0.9,1.0,2.4,0.40,{'delay':0.10}],[P,Vfx.PLATE,16,480,'gold',{'to':'up','fall':900}]],
+ 'sentinel':[[Vfx.SHIELD,0,0,1.8,1.8,0.50,{'tone':'gold'}],[SPLASH,0,0.1,2.4,2.0,0.95,{'delay':0.06}],[SHOCK,0,0,2.2,2.2,0.45,{'way':true}]],
+ 'warlord':[[AXE,0,-0.25,2.5,2.5,0.60,{'turn':0.25,'tone':'steel'}],[CLEAVE,0,0,2.9,1.4,0.52,{'turn':1.2,'delay':0.06}],[Vfx.DUST,0,0.3,2.2,1.0,0.65,{'tone':'earth'}],[P,Vfx.DROP,16,440,'bite',{'fall':850}]],
 }
 
 # While the card is in the air: the place where it will land gets ready.
@@ -129,6 +138,9 @@ const HERALD={
  'token_skeleton':[[Vfx.DUST,0,0.3,1.2,0.6,0.60,{'tone':'earth'}],[P,Vfx.BONE,6,240,'bone',{'to':'up','fall':800}]],
  'token_wolf':[[ORB,0,-0.8,0.8,0.8,0.75,{}],[P,Vfx.STAR,8,160,'spirit',{'to':'in'}]],
  'token_pebble':[[Vfx.DUST,0,0.3,1.0,0.5,0.55,{}],[P,Vfx.ROCK,6,210,'earth',{'to':'up','fall':900}]],
+ 'saboteur':[[Vfx.ARCANE,0,0,1.1,1.1,0.60,{}],[P,Vfx.PLATE,8,220,'gold',{'to':'up','fall':700}]],
+ 'sentinel':[[SPLASH,0,0.15,1.6,1.1,0.95,{'ground':true}],[Vfx.SHIELD,0,0,1.1,1.1,0.72,{'tone':'gold'}]],
+ 'warlord':[[Vfx.DUST,0,0.3,2.0,0.9,0.75,{'tone':'earth'}],[FLAMES,0,-0.1,1.3,1.2,0.65,{'delay':0.10}],[P,Vfx.EMBER,12,230,'bite',{'to':'up','fall':-120}]],
 }
 
 # What sets apart the cards that share an element, on top of tavern_signatures.gd.
@@ -160,10 +172,11 @@ const ACCENT={
 # What a shield is made of. The number is the drawing of the plates in the DOME shader:
 # 0 hexagons (hero), 1 mossy rubble, 2 beetle shell, 3 bark, 4 granite blocks,
 # 5 sun of the knight, 6 moons of the spectral pack. Armour of the hero: 7 crystal faces,
-# 8 flames of the solar power, 9 layers of the ground.
+# 8 flames of the solar power, 9 layers of the ground, 10 the round shields
+# of the phalanx.
 const DOME_DRAWING={'stoneguard':1,'beetle':2,'treant':3,'golem':4,'knight':5,'token_wolf':6}
 # Cards and powers that give armour to the hero: drawing, tone, particle, fall.
-const ARMOR={'barrier':[0,'gold',Vfx.STAR,-60],'stoneguard':[1,'moss',Vfx.LEAF,60],'crystal':[7,'ice',Vfx.SHARD,120],'solar':[8,'fire',Vfx.EMBER,-160],'power':[9,'earth',Vfx.ROCK,420]}
+const ARMOR={'barrier':[0,'gold',Vfx.STAR,-60],'stoneguard':[1,'moss',Vfx.LEAF,60],'crystal':[7,'ice',Vfx.SHARD,120],'solar':[8,'fire',Vfx.EMBER,-160],'power':[9,'earth',Vfx.ROCK,420],'sentinel':[10,'ice',Vfx.DROP,300]}
 const DOME_TONE={'stoneguard':'moss','beetle':'gold','treant':'nature','golem':'earth','knight':'holyfire','token_wolf':'spirit'}
 const DOME_PIECES={'stoneguard':Vfx.LEAF,'beetle':Vfx.PLATE,'treant':Vfx.DROP,'golem':Vfx.ROCK,'knight':Vfx.STREAK,'token_wolf':Vfx.STAR}
 
@@ -176,5 +189,5 @@ const GAIT={
  'necro':[12,2,38,0.0,1.0],'gryphon':[34,0,60,0.04,0.0],'golem':[46,20,0,0.12,6.0],'familiar':[-14,10,72,0.03,0.0],
  'serpent':[0,22,54,0.02,0.0],'dragon':[8,24,0,0.14,3.0],'archmage':[30,0,0,0.08,0.0],'demon':[60,12,-40,0.18,4.5],
  'phoenix':[54,0,-80,0.10,0.0],'wyrm':[4,18,20,0.12,5.5],'token_skeleton':[0,12,-16,0.0,7.0],'token_wolf':[24,14,40,0.02,0.0],
- 'token_pebble':[60,4,-20,0.0,1.0],
+ 'token_pebble':[60,4,-20,0.0,1.0],'saboteur':[80,2,34,-0.04,4.0],'sentinel':[-4,40,0,0.06,1.0],'warlord':[26,30,24,0.15,3.5],
 }
