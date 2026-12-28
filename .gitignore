@@ -8,3 +8,4 @@ build/
 *.jks
 *.aab
 *.apk
+supabase/.temp/
