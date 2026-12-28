@@ -85,3 +85,21 @@ O rival passou a guardar energia para cartas de custo 5 ou mais quando domina o 
 | Guardião Glacial | 4 | -1.9 |
 | Mísseis Arcanos | 2 | -2.1 |
 | Bola de Fogo | 3 | -2.9 |
+
+## Defesa, ritmo e despertar
+
+Medido com `balance_sim.gd` no modo `starter` (baralho inicial contra os seis rivais, IA dos dois lados), 1.200 a 1.500 partidas por linha, margem de cerca de ±2,8 pontos. O quinto argumento é a porcentagem de golpes que o jogador tenta defender.
+
+| Situação | Vitórias do jogador | Duração mediana |
+| --- | ---: | ---: |
+| Antes destas mecânicas | 61,5% | 87 s |
+| Primeira versão do despertar (Elyra: 3 de energia, 4 de armadura) | 71,6% | 100 s |
+| Versão atual, sem defender | 60,7% | cerca de 100 s |
+| Defesa de 3 sem recarga, 60% dos golpes | 97,9% | 84 s |
+| Versão atual (defesa de 2, recarga de 8 s), tentando 60% | 80,8% | |
+
+A recarga existe por causa da quarta linha: sem ela, a defesa decidia o duelo sozinha. O custo de energia da defesa antecipada não entra na simulação, que trata todas como perfeitas. A IA ataca com mais frequência na simulação do que no jogo; os números comparam versões, não preveem a taxa de vitória de uma pessoa.
+
+```sh
+godot --headless --path godot --script "$PWD/scripts/balance_sim.gd" -- 1200 5 /tmp/a.csv starter 60
+```

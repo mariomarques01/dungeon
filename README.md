@@ -12,11 +12,27 @@ Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o f
 
 **Leitura do combate.** O rival anuncia cada ataque 0,9 s antes: a seta e a moldura mostram o alvo e o dano. Congelar, atordoar ou destruir a criatura nesse intervalo evita o golpe. Ao mirar com a sua criatura, a etiqueta sobre ela mostra o que o revide vai custar; feitiços em área mostram a perda de cada inimigo. A ordem de ataque pode ser dada até 1,5 s antes de a criatura ficar pronta.
 
+**Defesa.** Toque no alvo ameaçado (ou use a barra de espaço) para tirar 2 do golpe do rival. Antes do golpe custa 1 de energia; no instante do golpe, quando aparece **AGORA!**, é uma defesa perfeita e sai de graça. A defesa recarrega em 8 s, então escolha qual golpe parar. Se o ataque for evitado, a defesa volta.
+
+**Ritmo do duelo.** Aos 1:30 chega a **Maré de Energia** (1 de energia a cada 2 s). Aos 3:00 começa a **Tempestade Final** (1 a cada 1,5 s): a cada 8 s um raio atinge os dois heróis, um ponto mais forte por vez. O herói com menos vida é atingido primeiro, e por isso quem está na frente vence. O relógio abaixo do nome do rival mostra o que vem a seguir; toque nele para ler a regra.
+
+**Despertar.** Na primeira vez que um herói chega a 15 de vida ou menos, ele desperta. Uma faixa anuncia o poder 1,6 s antes, e o rival não age nesse tempo.
+
+| Herói | Despertar | Efeito |
+| --- | --- | --- |
+| Elyra (você) | Chama de Elyra | 2 de energia e 3 de armadura |
+| Brasa | Coração em Chamas | 2 de dano às suas criaturas |
+| Musgár | Bosque Desperto | Cura 5 e dá +1/+1 ao campo dele |
+| Granito | Pele de Montanha | 6 de armadura e um Escudo Celestial |
+| Zéfira | Olho do Furacão | Criaturas prontas e 3 de energia |
+| Névia | Inverno Súbito | 2 de dano e gelo nas suas 2 mais fortes, 4 de armadura |
+| Malgruk | Pacto Final | Rouba 2 de vida (nunca o último ponto) e ergue 2 Esqueletos |
+
 O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e a quantidade restante. Durante a partida, use **Emotes** para exibir uma das quatro reações e **Pausa** ou `Esc` para suspender o duelo. Volte pelo botão **Continuar** ou por `Esc`; **Desistir do duelo** pede um segundo toque e conta como derrota.
 
 Uma carta solta enquanto outra ainda está no ar espera a vez com o selo **A seguir**, e um ataque contra um alvo ocupado sai assim que o golpe anterior acerta. A energia de uma carta em voo fica reservada. Segurar uma carta para ler congela regras e efeitos juntos. Cada mudança de estado aparece escrita sobre a criatura (`+2/+2`, `CONGELADA`, `ATORDOADA`, `SEM ESCUDO`).
 
-Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10. Sua mão inicial tem ao menos uma criatura de custo 1 ou 2. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
+Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10 (mais rápido no fim do duelo). Sua mão inicial tem ao menos uma criatura de custo 1 ou 2. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
 
 Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no fundo do baralho e receber a carta do topo no mesmo espaço. Ao selecionar uma criatura pronta para atacar ou um feitiço com alvo, os alvos válidos ficam destacados. Cada criatura mostra ataque em dourado e vida atual em vermelho.
 
@@ -97,6 +113,8 @@ Com Chromium disponível:
 npm install --prefix /tmp/dungeon-browser playwright-core
 NODE_PATH=/tmp/dungeon-browser/node_modules node tests/tavern_browser.cjs
 ```
+
+`tests/tavern_match.gd` cobre a defesa, o relógio do duelo e os despertares, e falha se dois despertares repetirem as mesmas formas.
 
 O teste joga por gestos reais: arraste inválido, invocação, ataque imediato ao herói, ataque entre criaturas, feitiços com alvo, partida completa, recompensa, persistência e arraste por toque no celular. `DUNGEON_URL`, `SCREENSHOT_DIR` e `CHROMIUM_PATH` podem ser definidos. `?qa=1` expõe um retrato somente de leitura do estado do motor para as verificações; não injeta jogadas.
 

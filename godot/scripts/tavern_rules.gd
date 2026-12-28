@@ -25,6 +25,34 @@ const INSIGHT_DISCOUNT=2
 const DEFAULT_DECK=['ember_spark','ember_spark','stoneguard','stoneguard','wolf','wolf','apprentice','apprentice','drake','drake','familiar','familiar','dryad','dryad','panther','panther','beetle','beetle','serpent','serpent','fireball','fireball','frost','frost','healing','healing','wisdom','wisdom','treant','dragon']
 const RIVAL_POWER_CARD='token_pebble'
 const RETIRED_CARDS={'scout':'ember_spark','shieldbearer':'familiar','orc':'serpent','skeleton':'ember_spark'}
+# The match quickens: energy comes faster, and at the end the storm strikes both heroes.
+const SURGE_SECONDS=90.0
+const STORM_SECONDS=180.0
+const ENERGY_STEPS=[3.0,2.0,1.5]
+const STORM_STEP=8.0
+var elapsed=0.0
+var storm_left=STORM_STEP
+var storm_strikes=0
+
+# Each hero awakens once, at half life. The rival's gift depends on who it is.
+const AWAKEN_HEALTH=15
+const AWAKENINGS=[
+ {'key':'brasa','name':'Coração em Chamas','text':'2 de dano às suas criaturas','element':'fire','fx':'fire'},
+ {'key':'musgar','name':'Bosque Desperto','text':'Cura 5 e fortalece o campo','element':'nature','fx':'nature'},
+ {'key':'granito','name':'Pele de Montanha','text':'6 de armadura e um escudo','element':'earth','fx':'earth'},
+ {'key':'zefira','name':'Olho do Furacão','text':'Criaturas prontas e 3 de energia','element':'wind','fx':'storm'},
+ {'key':'nevia','name':'Inverno Súbito','text':'Fere em 2 e congela suas 2 mais fortes','element':'water','fx':'ice'},
+ {'key':'malgruk','name':'Pacto Final','text':'Rouba 2 de vida e ergue Esqueletos','element':'earth','fx':'dark'},
+]
+const HERO_AWAKENING={'key':'elyra','name':'Chama de Elyra','text':'2 de energia e 3 de armadura','element':'fire','fx':'gold'}
+# Who the player faces, -1 when the match has no named rival (its hero never awakens).
+var opponent=-1
+
+# Defending a blow of the rival takes this much from it. The recharge makes the player choose
+# which blow to stop; see docs/equilibrio-taverna.md for the measures behind the numbers.
+const GUARD_AMOUNT=2
+const GUARD_COST=1
+const GUARD_SECONDS=8.0
 var cards: Dictionary
 var players: Array=[]
 var active=0
@@ -144,6 +172,7 @@ func rival_deck(opponent: int=-1,extra: Array=[]) -> Array:
 func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> Array:
  realtime=live
  if random_seed>=0: random.seed=random_seed
+ elapsed=0.0; storm_left=STORM_STEP; storm_strikes=0; opponent=-1
  players=[]; active=0; turn=1; done=false; outcome=''; next_uid=1; events=[]
  for side in range(2):
   var chosen=deck if side==0 else enemy_deck if not enemy_deck.is_empty() else DEFAULT_DECK
@@ -151,7 +180,7 @@ func start(deck: Array, enemy_deck: Array=[], random_seed = -1, live=false) -> A
   for i in range(pile.size()-1,0,-1):
    var j=random.randi_range(0,i)
    var swap=pile[i]; pile[i]=pile[j]; pile[j]=swap
-  players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0,'chain':'','discount':0})
+  players.append({'health':30,'armor':0,'mana':0,'max_mana':0,'deck':pile,'hand':[],'board':[],'fatigue':0,'power_used':false,'power_delay':0.0,'cooldowns':{},'play_delay':0.0,'chain':'','discount':0,'awakened':false})
   for i in range(3): draw(side)
   # A cheap creature in the opening hand keeps both sides in the match. Accepting
   # cost two avoids making the only one-cost creature mandatory in every deck.
@@ -541,7 +570,7 @@ func health_preview(side: int,selection: Dictionary,target: Dictionary) -> Strin
   'unit':
    if not can_aim(side,selection.uid,target).ok:return ''
    var unit=find_unit(side,selection.uid)
-   amount=effective_attack(side,unit)
+   amount=maxi(0,effective_attack(side,unit)-int(selection.get('guard',0)))
    element=cards[unit.id].element
    poison='poison' in unit.keywords
   'power':
@@ -706,7 +735,96 @@ func counter_preview(side: int,uid: int,target: Dictionary) -> Dictionary:
  var lost=int(unit.health) if 'poison' in foe.keywords else mini(amount,int(unit.health))
  return {'text':'−'+str(lost),'lethal':lost>=int(unit.health)}
 
-func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
+func phase() -> int:
+ return 2 if elapsed>=STORM_SECONDS else 1 if elapsed>=SURGE_SECONDS else 0
+
+func energy_seconds() -> float:
+ return ENERGY_STEPS[phase()]
+
+# Returns what the clock brought: '', 'surge', 'storm' or 'strike'.
+func advance_clock(delta: float) -> String:
+ if done or not realtime:return ''
+ var earlier=phase()
+ elapsed+=delta
+ if phase()!=earlier:return 'surge' if phase()==1 else 'storm'
+ if earlier<2:return ''
+ storm_left-=delta
+ if storm_left>0:return ''
+ storm_left+=STORM_STEP
+ return 'strike'
+
+# One point stronger each time. The weaker hero is hit first, so that a storm that would
+# end both gives the match to whoever is ahead; only a perfect tie is a draw.
+func storm_strike() -> Dictionary:
+ if done:return failure('A partida terminou.')
+ events=[]
+ storm_strikes+=1
+ var left=players.map(func(p):return int(p.health)+int(p.armor))
+ var order=[0,1] if left[0]<=left[1] else [1,0]
+ for side in order:
+  if left[0]!=left[1] and players[order[0]].health<=0:break
+  damage({'side':side,'hero':true},storm_strikes,'wind',false,'storm')
+ return success()
+
+func awakening(side: int) -> Dictionary:
+ return HERO_AWAKENING if side==0 else AWAKENINGS[opponent] if opponent>=0 else {}
+
+func awakening_due(side: int) -> bool:
+ if done or not realtime or players.size()!=2:return false
+ var p=players[side]
+ return not p.awakened and p.health>0 and p.health<=AWAKEN_HEALTH and not awakening(side).is_empty()
+
+func awaken(side: int) -> Dictionary:
+ if not awakening_due(side):return failure('Despertar indisponível.')
+ events=[]
+ var p=players[side]
+ var foe=players[1-side]
+ p.awakened=true
+ var alive: Array=p.board.filter(func(u):return u.health>0)
+ match awakening(side).key:
+  'elyra':
+   p.mana=mini(10,int(p.mana)+2)
+   events.append({'kind':'mana','side':side,'amount':2})
+   gain_armor(side,3)
+  'brasa':
+   for unit in foe.board.duplicate():damage({'side':1-side,'uid':unit.uid},2,'fire')
+  'musgar':
+   heal({'side':side,'hero':true},5)
+   for unit in alive:
+    unit.attack+=1;unit.max_health+=1;unit.health+=1
+    events.append({'kind':'buff','target':{'side':side,'uid':unit.uid},'amount':1,'vital':true})
+  'granito':
+   gain_armor(side,6)
+   var bare: Array=alive.filter(func(u):return not u.shield)
+   bare.sort_custom(func(a,b):return a.attack>b.attack)
+   if not bare.is_empty():grant_shield(side,bare[0])
+  'zefira':
+   p.mana=mini(10,int(p.mana)+3)
+   events.append({'kind':'mana','side':side,'amount':3})
+   for unit in alive:
+    unit.delay=0.0;unit.frozen=0;unit.sleeping=false
+    unit.attacks=2 if 'windfury' in unit.keywords else 1
+    events.append({'kind':'haste','target':{'side':side,'uid':unit.uid}})
+  'nevia':
+   var strong: Array=foe.board.filter(func(u):return u.health>0)
+   strong.sort_custom(func(a,b):return a.attack>b.attack)
+   for unit in strong.slice(0,2):
+    damage({'side':1-side,'uid':unit.uid},2,'water',false,'ice')
+    freeze_unit(1-side,int(unit.uid))
+   gain_armor(side,4)
+  'malgruk':
+   # The pact frightens but never ends a match by itself.
+   heal({'side':side,'hero':true},damage({'side':1-side,'hero':true},mini(2,int(foe.health)+int(foe.armor)-1),'earth',false,'dark'),{'side':1-side,'hero':true})
+   spawn(side,'token_skeleton');spawn(side,'token_skeleton')
+ resolve_deaths()
+ return success()
+
+func gain_armor(side: int,amount: int) -> void:
+ players[side].armor+=amount
+ events.append({'kind':'armor','side':side,'amount':amount})
+
+# guard: points that a timely defence takes from the blow.
+func attack(side: int,uid: int,target: Dictionary,guard=0,perfect=false) -> Dictionary:
  var valid=can_attack(side,uid,target)
  if not valid.ok: return valid
  events=[]
@@ -722,7 +840,11 @@ func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var card=cards[attacker.id]
  var ambush: bool=card.get('ambush',false)
  if ambush and defender:announce(side,attacker)
- var dealt=card_damage(target,effective_attack(side,attacker),cards[attacker.id],'poison' in attacker.keywords)
+ var strength=effective_attack(side,attacker)
+ if guard>0:
+  events.append({'kind':'guard','target':target.duplicate(),'amount':mini(guard,strength),'perfect':perfect})
+  strength=maxi(0,strength-guard)
+ var dealt=card_damage(target,strength,cards[attacker.id],'poison' in attacker.keywords)
  if defender and dealt>0 and 'poison' in attacker.keywords:announce(side,attacker)
  if 'lifesteal' in attacker.keywords: heal({'side':side,'hero':true},dealt,target)
  if defender and not ambush:
