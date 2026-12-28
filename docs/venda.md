@@ -16,7 +16,7 @@
 | Android (APK de teste) | Gerado e assinado com chave de teste. Ainda não aberto em um celular |
 | Windows | Gerado. Ainda não aberto em um Windows |
 | Linux | Gerado e aberto com sucesso |
-| Android para a Play Store (AAB) | Gerado com API 36, **mas a loja vai recusar** até a troca do Godot (abaixo) |
+| Android para a Play Store (AAB) | Gerado em teste com API 36 e bibliotecas de 16 KB. Falta assinar com a sua chave |
 | iPhone | Não iniciado |
 
 Para gerar de novo: GitHub › **Actions › Gerar versões Android e PC › Run workflow**. Esse botão só aparece depois que o arquivo estiver na `main`. Os arquivos ficam na página da execução, e nada é enviado a lojas.
@@ -32,8 +32,8 @@ Fora do navegador, o jogo salva em arquivo, respeita o recorte da câmera, pausa
 
 ## Play Store
 
-1. **Trocar o Godot 4.4.1 pelo 4.5.1 ou mais novo.** A loja exige bibliotecas com páginas de 16 KB. As do 4.4.1 usam 4 KB; as do 4.5.1 usam 16 KB. A troca pede uma rodada completa de testes visuais.
-2. Exportar em AAB com `target_sdk` 36 e uma chave sua. **Guarde a chave em dois lugares e nunca no repositório.** O `.gitignore` já bloqueia `.keystore` e `.jks`.
+1. **Feito:** o projeto usa o Godot 4.5.2, que gera bibliotecas de 64 bits com páginas de 16 KB, como a loja exige.
+2. Exportar em AAB com `gradle_build/use_gradle_build`, `target_sdk` 36, Java 17 e uma chave sua. **Guarde a chave em dois lugares e nunca no repositório.** O `.gitignore` já bloqueia `.keystore` e `.jks`.
 3. Confirmar o identificador `com.duelodaslendas.app` em `godot/export_presets.cfg`. Ele não pode mudar depois da primeira publicação.
 4. Conta de desenvolvedor. Contas pessoais novas precisam de 12 pessoas testando por 14 dias antes de publicar.
 5. Classificação indicativa, política de privacidade e, com a nuvem ligada, um endereço para excluir a conta.

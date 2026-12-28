@@ -1,6 +1,6 @@
 # Duelo das Lendas
 
-Jogo de cartas tático em **Godot 4.4.1 / GDScript**, com duelos em tempo real contra a IA.
+Jogo de cartas tático em **Godot 4.5.2 / GDScript**, com duelos em tempo real contra a IA.
 
 [Jogar Duelo das Lendas](https://mariomarques01.github.io/dungeon/)
 
@@ -71,7 +71,7 @@ As telas de vitória e derrota usam as pinturas em `godot/tavern_assets/result`.
 
 ## Desenvolvimento
 
-Importe `godot/project.godot` no Godot 4.4.1. O jogo ativo usa:
+Importe `godot/project.godot` no Godot 4.5.2. O jogo ativo usa:
 
 - `godot/scripts/tavern_rules.gd`: regras, recursos, combate e decisões da IA.
 - `godot/scripts/tavern_game.gd`: entrada por mouse/toque, arraste, turnos e persistência.
