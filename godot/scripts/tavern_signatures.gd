@@ -1018,3 +1018,103 @@ func awaken_touch(key: String,kind: String,at: Vector2,index: int) -> bool:
    x.shake(2)
   _:return false
  return true
+
+# ------------------------------------------------------------------ elemental combos
+# Two cards of one element: each element answers with its own scene.
+func combo(element: String,side: int) -> void:
+ var hero=x.hero_at(side)
+ var foe=x.hero_at(1-side)
+ var foes=row_center(1-side)
+ var w: float=v.layout.w
+ match element:
+  'fire':
+   # Two comets cross in the air and meet on the rival.
+   for way in [-1,1]:
+    var from=hero+Vector2(way*w*0.30,0)
+    x.quad(Vfx.COMET,from,Vector2(340,150),0.46,'fire',{'from':from,'to':foe,'rotation':(foe-from).angle()})
+   x.quad(FLAMES,foe-Vector2(0,20),Vector2(340,330),0.85,'fire',{'delay':0.36})
+   x.quad(Vfx.FIRE,foe,Vector2.ONE*330,0.60,'fire',{'delay':0.38})
+   x.emit(Vfx.EMBER,foe,tint('fire',0),22,{'speed':430,'gravity':Vector2(0,-160),'scale':0.55,'delay':0.38})
+  'water':
+   # A tide runs over the enemy row and leaves ice behind.
+   for i in range(5):
+    var at: Vector2=v.layout.slots[1-side][i].get_center()
+    x.quad(SPLASH,at+Vector2(0,10),Vector2(230,210),0.65,'ice',{'delay':0.07*i})
+    x.quad(SPIKES,at+Vector2(0,46),Vector2(150,110),0.70,'ice',{'delay':0.18+0.07*i})
+   x.emit(Vfx.DROP,foes,tint('ice'),24,{'speed':420,'gravity':Vector2(0,700),'scale':0.42,'radius':w*0.34})
+  'earth':
+   # The table lifts stones that close around the hero.
+   for i in range(3):x.quad(WALL,hero+Vector2((i-1)*150,46-22*(1-absi(i-1))),Vector2(170,150),1.05,'earth',{'mode':1,'delay':0.08*i})
+   x.quad(Vfx.CRACKS,hero,Vector2(560,330),1.8,'earth',{'ground':true})
+   x.quad(Vfx.DUST,hero+Vector2(0,60),Vector2(560,220),0.80,'earth')
+   x.emit(Vfx.ROCK,hero+Vector2(0,70),Color(0.84,0.74,0.60),20,{'speed':520,'direction':Vector2.UP,'spread':50.0,'gravity':Vector2(0,1000),'scale':0.5,'radius':120.0})
+   x.shake(2)
+  'wind':
+   # A gale circles the hero and drops the energy it found.
+   x.quad(TORNADO,hero,Vector2(260,360),0.85,'lightning')
+   for i in range(3):x.quad(Vfx.SLASH,hero,Vector2.ONE*(300+70*i),0.45,'lightning',{'rotation':i*TAU/3,'delay':0.09*i})
+   x.emit(Vfx.FEATHER,hero,Color('e3e9ff'),16,{'speed':400,'gravity':Vector2(0,60),'scale':0.5,'life':1.1})
+   x.emit(Vfx.STREAK,hero,tint('lightning',0),14,{'speed':620,'gravity':Vector2.ZERO,'life':0.4,'scale':0.7})
+  'nature':
+   # Roots embrace the portrait and a flower opens on it.
+   for i in range(4):x.quad(ROOTS,hero+Vector2.from_angle(i*PI/2+PI/4)*96,Vector2(150,160),1.0,'nature',{'rotation':i*PI/2-PI/4,'delay':0.05*i})
+   x.quad(Vfx.BLOOM,hero,Vector2.ONE*400,1.05,'blossom',{'delay':0.22})
+   x.emit(Vfx.LEAF,hero,tint('nature'),16,{'speed':330,'gravity':Vector2(0,130),'scale':0.46,'life':1.2,'delay':0.22})
+   x.emit(Vfx.CROSS,hero,tint('heal'),10,{'speed':150,'gravity':Vector2(0,-230),'scale':0.45,'life':1.0,'radius':60.0,'delay':0.22})
+
+# ------------------------------------------------------------------ the fall of a hero
+func downfall(key: String,at: Vector2) -> void:
+ match key:
+  'elyra':
+   # Her flame goes out: the wings close and the feathers fall burnt.
+   x.quad(Vfx.VORTEX,at,Vector2.ONE*560,1.30,'dark')
+   x.quad(WINGS,at,Vector2(640,400),0.90,'holyfire',{'opacity':0.8})
+   x.quad(ORB,at,Vector2.ONE*300,0.60,'holyfire',{'delay':0.35})
+   x.emit(Vfx.FEATHER,at,Color(0.45,0.36,0.42),28,{'speed':380,'gravity':Vector2(0,240),'scale':0.56,'life':1.6})
+   x.emit(Vfx.SMOKE,at,Color(0.10,0.05,0.13,0.7),14,{'speed':170,'gravity':Vector2(0,-90),'scale':2.2,'life':1.4,'delay':0.4})
+   x.flash(tint('dark'),0.30)
+  'brasa':
+   # The heart of fire bursts in a chain.
+   for i in range(4):x.quad(Vfx.FIRE,at+Vector2([0,-110,100,10][i],[0,-20,34,-60][i]),Vector2.ONE*[640,330,360,420][i],0.95,'fire',{'delay':0.17*i})
+   x.quad(Vfx.RAYS,at,Vector2.ONE*760,0.80,'fire')
+   x.emit(Vfx.EMBER,at,tint('fire',0),44,{'speed':820,'gravity':Vector2(0,-80),'scale':0.66,'life':1.4})
+   x.flash(tint('fire'),0.40)
+  'musgar':
+   # The old tree withers: bark, leaves and roots let go.
+   for i in range(5):x.quad(ROOTS,at+Vector2((i-2)*92,64),Vector2(150,220-26*absi(i-2)),1.35,'moss',{'delay':0.06*i})
+   x.quad(Vfx.DUST,at,Vector2(620,340),1.20,'moss')
+   x.emit(Vfx.LEAF,at,Color('d8842c'),44,{'speed':520,'gravity':Vector2(0,210),'scale':0.56,'life':1.8,'radius':80.0})
+   x.emit(Vfx.STREAK,at,tint('nature',0),16,{'speed':420,'life':0.6,'scale':0.7,'delay':0.3})
+   x.flash(tint('nature'),0.26)
+  'granito':
+   # The mountain splits and comes down in blocks.
+   x.quad(Vfx.CRACKS,at,Vector2(760,560),2.6,'earth',{'ground':true})
+   x.quad(CLEAVE,at,Vector2(620,300),0.60,'gold',{'rotation':1.1})
+   for i in range(2):x.quad(WALL,at+Vector2((i*2-1)*120,20),Vector2(270,190),1.20,'earth',{'mode':1,'from':at+Vector2((i*2-1)*90,10),'to':at+Vector2((i*2-1)*250,170)})
+   for i in range(3):x.emit(Vfx.ROCK,at,Color(0.80,0.70,0.58),22,{'speed':640,'gravity':Vector2(0,1100),'scale':0.72,'life':1.3,'radius':90.0,'delay':0.18*i})
+   x.flash(tint('earth',0),0.30)
+  'zefira':
+   # The storm loses its eye and scatters to the walls.
+   for i in range(4):
+    var way=Vector2.from_angle(i*PI/2+PI/4)
+    x.quad(TORNADO,at,Vector2(180,280),1.05,'lightning',{'from':at,'to':at+way*330,'delay':0.05*i})
+   x.quad(Vfx.ARCANE,at,Vector2.ONE*520,0.70,'lightning')
+   for i in range(3):x.quad(Vfx.BOLT,at-Vector2((i-1)*90,190),Vector2(260,460),0.45,'lightning',{'delay':0.20*i})
+   x.emit(Vfx.FEATHER,at,Color('f0d9a8'),34,{'speed':620,'gravity':Vector2(0,170),'scale':0.58,'life':1.7})
+   x.flash(tint('lightning'),0.36)
+  'nevia':
+   # The statue of ice shatters after one instant of silence.
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*330,0.32,'ice')
+   x.quad(SPIKES,at+Vector2(0,50),Vector2(520,280),1.10,'ice')
+   x.quad(Vfx.ICE,at,Vector2.ONE*760,1.05,'ice',{'delay':0.28})
+   x.quad(SPLASH,at,Vector2(560,420),0.90,'ice',{'delay':0.36})
+   for i in range(2):x.emit(Vfx.SHARD,at,tint('ice',i),34,{'speed':860-200*i,'gravity':Vector2(0,680),'scale':0.78,'life':1.2,'delay':0.28+0.1*i})
+   x.flash(tint('ice'),0.34)
+  'malgruk':
+   # The souls he held go free through a broken circle.
+   x.quad(Vfx.CIRCLE,at,Vector2.ONE*560,1.20,'dark')
+   x.quad(SKULL,at,Vector2.ONE*360,1.10,'dark',{'grow':0.9})
+   for i in range(3):beam(TETHER,at,at+Vector2((i-1)*280,330),130,1.0,'spirit',{'delay':0.12*i})
+   x.emit(Vfx.SKULL,at,tint('spirit',0),18,{'speed':330,'gravity':Vector2(0,-190),'scale':0.56,'life':1.6,'radius':70.0})
+   x.emit(Vfx.BONE,at,tint('bone'),24,{'speed':580,'gravity':Vector2(0,900),'scale':0.5,'life':1.1})
+   x.flash(tint('dark'),0.34)
