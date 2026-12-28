@@ -10,6 +10,8 @@ Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode ata
 
 Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza o herói quando pode. Esses intervalos usam o relógio de combate.
 
+**Leitura do combate.** O rival anuncia cada ataque 0,9 s antes: a seta e a moldura mostram o alvo e o dano. Congelar, atordoar ou destruir a criatura nesse intervalo evita o golpe. Ao mirar com a sua criatura, a etiqueta sobre ela mostra o que o revide vai custar; feitiços em área mostram a perda de cada inimigo. A ordem de ataque pode ser dada até 1,5 s antes de a criatura ficar pronta.
+
 O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e a quantidade restante. Durante a partida, use **Emotes** para exibir uma das quatro reações e **Pausa** ou `Esc` para suspender o duelo. Volte pelo botão **Continuar** ou por `Esc`; **Desistir do duelo** pede um segundo toque e conta como derrota.
 
 Uma carta solta enquanto outra ainda está no ar espera a vez com o selo **A seguir**, e um ataque contra um alvo ocupado sai assim que o golpe anterior acerta. A energia de uma carta em voo fica reservada. Segurar uma carta para ler congela regras e efeitos juntos. Cada mudança de estado aparece escrita sobre a criatura (`+2/+2`, `CONGELADA`, `ATORDOADA`, `SEM ESCUDO`).
@@ -23,6 +25,8 @@ Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da m�
 ### Habilidades únicas e combo
 
 Cada uma das 38 cartas tem uma habilidade com nome próprio, escrita na própria carta. Exemplos: **Bote das Sombras** (Pantera ataca sem contra-ataque), **Punho Sísmico** (Colosso atordoa o alvo), **Rasante Trovejante** (Grifo fere as outras criaturas), **Renascer** (Fênix volta uma vez com 2 de vida). As regras ficam em `on_attack`, `on_kill`, `on_break`, `on_spell`, `battlecry` e `deathrattle` no `cards.json`.
+
+**Efeitos únicos.** Chegada, ataque, impacto, defesa, revide, golpe final, escudo e habilidade são próprios de cada carta (`godot/scripts/tavern_recipes.gd` e `tavern_signatures.gd`). `tests/tavern_fx.gd` compara as formas, sem olhar a cor, e falha se duas cartas repetirem o mesmo efeito.
 
 **Combo elemental:** duas cartas seguidas do mesmo elemento liberam um bônus. Fogo causa 2 ao herói rival, Água congela uma criatura, Terra dá 3 de armadura, Vento dá 1 de energia e Natureza cura 3. Vale para os dois lados. O medalhão ao lado da energia mostra o elemento preparado.
 

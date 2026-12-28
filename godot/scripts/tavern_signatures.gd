@@ -4,7 +4,8 @@ extends RefCounted
 # Built only from the pooled quads and particles of tavern_vfx.gd.
 
 const Vfx=preload("res://scripts/tavern_vfx.gd")
-enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS}
+const Recipes=preload("res://scripts/tavern_recipes.gd")
+enum {JAWS=20,CONE,SPIKES,PILLAR,BLADE,TETHER,WINGS,TORNADO,SPLASH,FLAMES,ORB,SPIRIT,WALL,SKULL,ROOTS,DOME,SHOCK,CLASH,CLEAVE}
 
 # move: how the body travels. tone: palette. guard: what rises when it is attacked.
 const BOOK={
@@ -176,6 +177,14 @@ func pose(id: String,rect: Rect2,action: Dictionary,time: float) -> Dictionary:
    var lift=smoothstep(0,0.55,u)*(1-smoothstep(1.2,1.9,u))
    at=home-Vector2(0,26*lift)+direction*26*sin(PI*clampf((u-0.7)/0.6,0,1))
    scale=1.0+0.08*lift
+ # The gait of the card on top of the common path; nothing is left of it on the contact.
+ var gait: Array=Recipes.GAIT.get(id,[0,0,0,0,0])
+ var swing=sin(PI*clampf(u,0,1))
+ at.y-=gait[0]*swing
+ at-=direction*gait[1]*sin(PI*clampf(u/0.55,0,1))
+ at+=direction.orthogonal()*gait[2]*swing
+ at.x+=sin(u*34)*gait[4]*clampf(1.0-u,0,1)*smoothstep(0,0.2,u)
+ scale+=gait[3]*swing
  return {'at':at,'scale':scale,'alpha':alpha}
 
 # ------------------------------------------------------------------ attack
@@ -188,6 +197,10 @@ func attack(action: Dictionary) -> void:
  var tone: String=sheet(id).tone
  var way=(to-from).normalized()
  var size=unit_size()
+ if sheet(id).move in ['charge','bite','dive'] and not v.stage.strained():
+  # Afterimages along the last stretch of the run.
+  for i in range(3):spirit(id,from.lerp(to,0.30+0.20*i),size.y*(0.95+0.08*i),0.24,tone,{'delay':hit*(0.74+0.08*i),'opacity':0.45})
+ accent('attack',id,from,way)
  match id:
   'ember_spark':
    x.emit(Vfx.STREAK,from,tint('fire'),12,{'speed':240,'life':0.35,'scale':0.6})
@@ -269,6 +282,7 @@ func strike(action: Dictionary,at: Vector2,amount: int) -> void:
  var power=0.85+0.18*level
  var turn=way.angle()+PI/2
  var size=unit_size()
+ accent('strike',id,at,way)
  match id:
   'wolf','token_wolf':
    x.quad(JAWS,at,Vector2.ONE*270*power,0.46,'bite' if id=='wolf' else 'spirit')
@@ -358,26 +372,120 @@ func strike(action: Dictionary,at: Vector2,amount: int) -> void:
    x.quad(Vfx.DUST,at,Vector2.ONE*220,0.55,'earth')
    x.emit(Vfx.ROCK,at,Color(0.80,0.69,0.55),9,{'speed':300,'gravity':Vector2(0,900),'scale':0.4})
  if level>=2:x.quad(Vfx.RING,at,Vector2.ONE*(230+80*level),0.32+0.06*level,tone)
+ # The pressure of the blow leaves through the back of the victim.
+ if not v.stage.strained():x.quad(SHOCK,at+way*30,Vector2.ONE*(230+75*level),0.30+0.05*level,tone,{'rotation':way.angle(),'mode':index_of(id)})
+ if id=='panther' and not str(action.get('defender','')).is_empty():
+  # The answer of the prey only cuts smoke.
+  x.quad(Vfx.SLASH,at-way*size.y*0.5,Vector2.ONE*190,0.34,'steel',{'rotation':turn+0.6,'delay':0.12,'opacity':0.45})
+  spirit(id,at+way*size.y*0.35,size.y*1.1,0.42,'dark',{'from':at+way*size.y*0.35,'to':at+way*size.y*0.35+Vector2(90,-30),'delay':0.10})
  x.shake(level)
  if level>=3:x.flash(tint(tone).lerp(Color.WHITE,0.35),0.18 if level==3 else 0.34)
 
 # ------------------------------------------------------------------ defence
 # Rises before the blow, on the side it comes from.
-func brace(id: String,rect: Rect2,way: Vector2,delay: float) -> void:
- var at=rect.get_center()-way*rect.size.y*0.36
- var width=rect.size.x*1.65
- match sheet(id).guard:
-  'stone':x.quad(SPIKES,at-Vector2(0,15),Vector2(width,150),0.75,'moss' if id=='stoneguard' else 'earth',{'delay':delay})
-  'wood':x.quad(ROOTS,at-Vector2(0,20),Vector2(width*1.1,190),0.80,'nature',{'delay':delay})
-  'ice':x.quad(SPIKES,at-Vector2(0,20),Vector2(width,150),0.75,'ice',{'delay':delay})
-  'metal','scale':x.quad(Vfx.SHIELD,at,Vector2(width,width*0.85),0.65,'gold' if id!='dragon' else 'amber',{'delay':delay})
-  'ward':x.quad(Vfx.CIRCLE,at,Vector2(width,width*0.9),0.70,'star' if id=='archmage' else 'arcane',{'delay':delay})
-  'fire':x.quad(FLAMES,at-Vector2(0,30),Vector2(width,170),0.65,'fire',{'delay':delay})
-  'shadow':x.quad(Vfx.VORTEX,at,Vector2.ONE*width,0.65,'dark',{'delay':delay})
-  'feather':x.quad(WINGS,rect.get_center(),Vector2(width*1.5,rect.size.y*1.2),0.65,'holyfire' if id=='phoenix' else 'steel',{'delay':delay})
-  'venom':x.quad(SPLASH,at,Vector2.ONE*width*0.9,0.65,'venom',{'delay':delay})
-  'spirit','bone':x.quad(Vfx.RING,at,Vector2.ONE*width,0.45,sheet(id).tone,{'delay':delay})
-  'beast':x.quad(Vfx.FLARE,rect.get_center()-Vector2(0,rect.size.y*0.15),Vector2.ONE*width,0.35,'nature',{'delay':delay})
+# The part of a moment that belongs to one card alone.
+func accent(moment: String,id: String,at: Vector2,way=Vector2.UP) -> void:
+ cook(Recipes.ACCENT[moment].get(id,[]),id,at,way)
+
+func brace(id: String,rect: Rect2,way: Vector2,delay: float,shielded=false) -> void:
+ if shielded and Recipes.DOME_DRAWING.has(id):dome(rect.get_center(),rect.size.y*1.75,0.55,id,0,way,delay*0.4)
+ cook(Recipes.GUARD.get(id,[]),id,rect.get_center()-way*rect.size.y*0.36,way,delay)
+
+# Plays a recipe of tavern_recipes.gd around a point.
+func cook(recipe: Array,id: String,at: Vector2,way: Vector2,delay=0.0,longer=0.0) -> void:
+ var unit=clampf(unit_size().y,130.0,190.0)
+ var own: String=sheet(id).tone
+ for step in recipe:
+  if step[0] is String:
+   var how: Dictionary=step[5]
+   var options={'speed':float(step[3]),'gravity':Vector2(0,how.get('fall',380.0)),'scale':how.get('size',0.44),'life':how.get('life',0.75),'delay':delay}
+   match how.get('to',''):
+    'up':options.merge({'direction':Vector2.UP,'spread':58.0})
+    'way':options.merge({'direction':way,'spread':44.0})
+    'back':options.merge({'direction':-way,'spread':50.0})
+    'in':options.merge({'speed':-float(step[3]),'gravity':Vector2.ZERO,'radius':105.0,'life':0.42},true)
+   var color=tint(step[4])
+   if step[1]==Vfx.SMOKE:color=Color(tint(step[4],2),0.65)
+   x.emit(step[1],at,color,step[2],options)
+   continue
+  var set_: Dictionary=step[6]
+  var offset=Vector2(step[1],step[2])*unit
+  var turn=float(set_.get('turn',0.0))
+  if set_.get('way',false):
+   offset=way*step[1]*unit+way.orthogonal()*step[2]*unit
+   turn+=way.angle()
+  var record={'rotation':turn,'delay':delay+float(set_.get('delay',0.0)),'ground':set_.get('ground',false)}
+  if set_.has('rise'):record.merge({'from':at+offset,'to':at+offset-Vector2(0,unit*set_.rise)})
+  if set_.get('art',false):record.card=id
+  if set_.has('mode'):record.mode=set_.mode
+  if step[0]==SHOCK or step[0]==CLASH:record.mode=index_of(id)
+  x.quad(step[0],at+offset,Vector2(step[3],step[4])*unit,step[5]+longer,set_.get('tone',own),record)
+
+func index_of(id: String) -> int:
+ return maxi(0,BOOK.keys().find(id))
+
+# state 0 assembles, 1 holds a blow, 2 shatters. way is the direction of the blow.
+# The plates are drawn after the creature; the hero has its own hexagons.
+func dome(at: Vector2,size: float,seconds: float,id: String,state: int,way=Vector2.RIGHT,delay=0.0) -> void:
+ x.quad(DOME,at,Vector2.ONE*size,seconds,Recipes.DOME_TONE.get(id,'gold'),{'mode':state+10*int(Recipes.DOME_DRAWING.get(id,0)),'rotation':way.angle() if state>0 else 0.0,'delay':delay})
+
+# The armour of the hero looks like what gave it.
+func arm_hero(id: String,at: Vector2) -> void:
+ var look: Array=Recipes.ARMOR.get(id,Recipes.ARMOR.power)
+ x.quad(DOME,at,Vector2.ONE*270,0.90,look[1],{'mode':10*int(look[0])})
+ x.emit(look[2],at,tint(look[1],0),10,{'speed':180,'gravity':Vector2(0,look[3]),'scale':0.40,'radius':40.0})
+
+func raise_dome(id: String,at: Vector2,delay=0.0) -> void:
+ dome(at,unit_size().y*1.9,0.95,id,0,Vector2.RIGHT,delay)
+ x.emit(Recipes.DOME_PIECES.get(id,Vfx.STAR),at,tint(Recipes.DOME_TONE.get(id,'gold'),0),9,{'speed':-170,'gravity':Vector2.ZERO,'radius':95.0,'scale':0.38,'life':0.5,'delay':delay})
+
+func shatter(id: String,at: Vector2,way: Vector2) -> void:
+ # A shield received from the knight breaks as the knight's own.
+ var maker=id if Recipes.DOME_DRAWING.has(id) else 'knight'
+ var tone: String=Recipes.DOME_TONE[maker]
+ var out=way if way!=Vector2.ZERO else Vector2.UP
+ dome(at,unit_size().y*2.0,0.75,maker,2,out)
+ x.quad(Vfx.FLARE,at-out*unit_size().y*0.4,Vector2.ONE*230,0.24,tone)
+ x.emit(Recipes.DOME_PIECES[maker],at,tint(tone).lerp(Color.WHITE,0.35),16,{'speed':520,'direction':out,'spread':65.0,'gravity':Vector2(0,760),'scale':0.50,'life':0.80,'radius':44.0})
+ x.emit(Vfx.SHARD,at,tint(tone,0),10,{'speed':430,'gravity':Vector2(0,620),'scale':0.46,'life':0.60,'radius':44.0})
+ x.shake(2)
+
+# Armour of the hero: it is raised before the blow and rings on the contact.
+func guard_hero(at: Vector2,way: Vector2,delay: float) -> void:
+ dome(at,310,0.55,'hero',0,way,delay*0.5)
+ x.emit(Vfx.PLATE,at,tint('gold'),8,{'speed':-230,'gravity':Vector2.ZERO,'radius':120.0,'scale':0.40,'life':0.30,'delay':delay*0.5})
+
+func deflect(at: Vector2,way: Vector2,broken: bool) -> void:
+ var out=way if way!=Vector2.ZERO else Vector2.UP
+ dome(at,330,0.70 if broken else 0.60,'hero',2 if broken else 1,out)
+ # What armour stops flies back towards the attacker.
+ x.emit(Vfx.STREAK,at-out*70,tint('gold',0),16,{'speed':620,'direction':-out,'spread':50.0,'gravity':Vector2(0,420),'life':0.40,'scale':0.75})
+ if broken:x.emit(Vfx.PLATE,at,tint('gold'),12,{'speed':430,'direction':out,'spread':80.0,'gravity':Vector2(0,900),'scale':0.42,'life':0.85})
+ x.shake(1)
+
+# Elements: an advantage burns through, a resistance is seen holding.
+func affinity(event: Dictionary,at: Vector2,victim: String,way: Vector2) -> void:
+ if int(event.modifier)<0:
+  # The body holds with its own defence.
+  cook(Recipes.GUARD.get(victim,[]),victim,at,way if way!=Vector2.ZERO else Vector2.DOWN)
+  return
+ var tone: String={'fire':'fire','water':'ice','earth':'earth','wind':'lightning','nature':'nature'}.get(event.element,'gold')
+ x.quad(Vfx.RAYS,at,Vector2.ONE*330,0.50,tone)
+ x.emit(Vfx.STREAK,at+Vector2(0,40),tint(tone,0),12,{'speed':560,'direction':Vector2.UP,'spread':26.0,'gravity':Vector2.ZERO,'scale':0.70,'life':0.42,'radius':40.0})
+
+# Both creatures hit: the weapons meet between the two bodies. Each attacker has its own star.
+func clash(id: String,at: Vector2,amount: int) -> void:
+ x.quad(CLASH,at,Vector2.ONE*(260+16*mini(amount,9)),0.42,sheet(id).tone,{'mode':index_of(id)})
+ x.emit(Vfx.STREAK,at,Color('fff0c0'),14,{'speed':640,'gravity':Vector2(0,700),'life':0.42,'scale':0.62})
+
+# The blow that kills: the attacker's own finish, and the victim leaving as light.
+func finish(action: Dictionary,victim: String,at: Vector2) -> void:
+ var way: Vector2=(action.destination-action.origin).normalized()
+ cook(Recipes.FINISH.get(action.id,[]),action.id,at,way)
+ if not v.stage.strained():
+  var size=unit_size()
+  spirit(victim,at,size.y*1.05,0.90,sheet(victim).tone,{'from':at,'to':at-Vector2(0,size.y*0.75)+way*24,'delay':0.12,'opacity':0.75})
+ x.shake(3 if int(v.game.cards[victim].cost)>=5 else 2)
 
 # What flies off the body when it is hit.
 func hurt(id: String,at: Vector2,amount: int) -> void:
@@ -396,42 +504,14 @@ func hurt(id: String,at: Vector2,amount: int) -> void:
   'beast':x.emit(Vfx.DROP,at,Color('c9182c'),n,{'speed':300,'gravity':Vector2(0,800),'scale':0.26})
   _:x.emit(Vfx.STAR,at,tint('spirit'),n,{'speed':240,'gravity':Vector2.ZERO,'scale':0.40})
 
-# The defender strikes back with a short version of its own weapon.
-func counter(id: String,at: Vector2,amount: int,way: Vector2) -> void:
- var size=170.0+18.0*mini(amount,9)
- match sheet(id).move:
-  'pounce':x.quad(Vfx.CLAWS if id!='familiar' else Vfx.SLASH,at,Vector2.ONE*size,0.42,'arcane' if id=='familiar' else 'bite' if id=='wolf' else 'spirit')
-  'vanish':x.quad(Vfx.CLAWS,at,Vector2.ONE*size,0.42,'dark')
-  'bite':x.quad(JAWS,at,Vector2.ONE*size,0.42,'venom')
-  'charge':x.quad(Vfx.SLASH,at,Vector2.ONE*size,0.36,sheet(id).tone if id!='token_skeleton' else 'steel',{'rotation':way.angle()+PI/2})
-  'slam':
-   x.quad(Vfx.DUST if id in ['golem','stoneguard'] else Vfx.FIRE,at,Vector2.ONE*size*1.2,0.55,'earth' if id in ['golem','stoneguard'] else 'fire')
-  'breath':x.quad(FLAMES if id!='wyrm' else Vfx.ICE,at,Vector2.ONE*size*1.1,0.60,sheet(id).tone)
-  'root':x.quad(ROOTS,at,Vector2.ONE*size,0.75,'nature')
-  'dive':x.quad(Vfx.CLAWS,at,Vector2.ONE*size,0.42,'steel' if id=='gryphon' else 'holyfire')
-  _:
-   if id=='knight':x.quad(Vfx.SLASH,at,Vector2.ONE*size,0.36,'gold',{'rotation':way.angle()+PI/2})
-   else:x.quad(Vfx.ICE if id=='frostling' else Vfx.BLOOM if id=='dryad' else Vfx.VORTEX if id=='necro' else Vfx.ARCANE,at,Vector2.ONE*size,0.55,sheet(id).tone)
+# The defender strikes back with its own weapon.
+func counter(id: String,at: Vector2,_amount: int,way: Vector2) -> void:
+ cook(Recipes.COUNTER.get(id,[]),id,at,way)
 
 # ------------------------------------------------------------------ arrival
 # While the card is in the air: the place where it will land gets ready.
 func herald(id: String,at: Vector2,impact: float) -> void:
- var size=unit_size()
- match id:
-  'treant','dryad','stoneguard':x.quad(ROOTS,at+Vector2(0,size.y*0.25),Vector2(size.x*1.6,size.y*0.7),impact+0.5,'nature',{'delay':impact*0.25})
-  'panther','necro':x.quad(Vfx.VORTEX,at,Vector2.ONE*size.y*1.5,impact+0.45,'dark')
-  'demon':
-   x.quad(Vfx.CIRCLE,at,Vector2.ONE*440,impact+0.4,'fire',{'ground':true})
-   x.quad(FLAMES,at-Vector2(0,40),Vector2(330,320),impact+0.3,'fire',{'delay':impact*0.3})
-  'frostling','wyrm':x.quad(Vfx.CIRCLE,at,Vector2.ONE*(260 if id=='frostling' else 420),impact+0.3,'ice',{'ground':true})
-  'knight','phoenix':x.quad(PILLAR,at-Vector2(0,240),Vector2(230,780),impact+0.5,'gold' if id=='knight' else 'holyfire')
-  'gryphon':x.quad(TORNADO,at-Vector2(0,60),Vector2(270,360),impact+0.35,'lightning')
-  'familiar':
-   for i in [-1,1]:x.quad(TORNADO,at+Vector2(i*50,-20),Vector2(120,210),impact+0.3,'arcane')
-  'serpent':x.quad(SPLASH,at+Vector2(0,30),Vector2(300,220),impact+0.7,'venom',{'delay':impact*0.2,'ground':true})
-  'wolf','token_wolf':x.quad(Vfx.FLARE,at-Vector2(0,120),Vector2.ONE*260,impact+0.2,'spirit')
-  'golem':x.quad(Vfx.CRACKS,at,Vector2.ONE*330,impact+0.9,'earth',{'ground':true,'delay':impact*0.4})
-  _:x.quad(Vfx.CIRCLE,at,Vector2.ONE*250,impact+0.30,sheet(id).tone)
+ cook(Recipes.HERALD.get(id,[]),id,at,Vector2.UP,0.0,maxf(0.0,impact-0.42))
 
 func arrive(id: String,at: Vector2) -> void:
  var card: Dictionary=v.game.cards[id]
@@ -439,6 +519,7 @@ func arrive(id: String,at: Vector2) -> void:
  var size=unit_size()
  var heavy=int(card.cost)>=5
  x.quad(Vfx.DUST,at+Vector2(0,size.y*0.35),Vector2(size.x*(3.3 if heavy else 2.2),size.y*0.75),0.60,'earth',{'opacity':0.85})
+ accent('arrive',id,at)
  match id:
   'wolf','token_wolf':
    # Howl: rings leave the raised muzzle.
@@ -503,6 +584,7 @@ func arrive(id: String,at: Vector2) -> void:
    if id=='archmage':x.quad(PILLAR,at-Vector2(0,250),Vector2(260,800),0.95,'star')
   'token_skeleton':x.emit(Vfx.BONE,at+Vector2(0,40),Color('f1e7cf'),9,{'speed':330,'direction':Vector2.UP,'spread':50.0,'gravity':Vector2(0,900),'scale':0.38})
   _:x.quad(Vfx.RING,at,Vector2.ONE*250,0.42,tone)
+ if 'shield' in card.keywords:raise_dome(id,at,0.22)
  x.shake(4 if card.get('legendary',false) else 3 if id=='golem' else 2 if heavy else 1)
  if card.get('legendary',false):x.flash(tint(tone).lerp(Color.WHITE,0.4),0.38)
 
@@ -511,6 +593,7 @@ func arrive(id: String,at: Vector2) -> void:
 func ability(id: String,at: Vector2,side: int) -> void:
  var foes=row_center(1-side)
  var hero=x.hero_at(side)
+ accent('ability',id,at)
  match id:
   'ember_spark':x.quad(Vfx.FIRE,at,Vector2.ONE*300,0.60,'fire')
   'stoneguard':
@@ -528,6 +611,8 @@ func ability(id: String,at: Vector2,side: int) -> void:
   'beetle':
    # Rage: the red core shows through the broken shell.
    x.quad(FLAMES,at-Vector2(0,40),Vector2(230,280),1.0,'bite')
+   x.quad(Vfx.RING,at,Vector2.ONE*340,0.45,'bite')
+   x.quad(SHOCK,at,Vector2.ONE*330,0.45,'bite',{'rotation':-PI/2 if side==0 else PI/2})
    x.emit(Vfx.PLATE,at,tint('gold'),12,{'speed':380,'gravity':Vector2(0,800),'scale':0.42})
   'firelord','demon':
    # A tide of fire runs along the whole enemy row.
@@ -535,6 +620,9 @@ func ability(id: String,at: Vector2,side: int) -> void:
     x.quad(FLAMES,Vector2(v.layout.slots[1-side][i].get_center().x,foes.y-40),Vector2(230,260 if id=='firelord' else 380),0.95,'fire',{'delay':0.055*i})
   'frostling','wyrm':pass # The frozen victims draw the ice prisons.
   'treant':
+   # The roots drink and the bark closes again.
+   x.quad(ROOTS,at+Vector2(0,unit_size().y*0.20),Vector2(unit_size().x*2.1,unit_size().y*0.95),1.05,'heal')
+   dome(at,unit_size().y*1.7,0.80,'treant',0)
    x.quad(Vfx.BLOOM,at,Vector2.ONE*300,0.95,'nature')
    x.emit(Vfx.CROSS,at,tint('heal'),9,{'speed':110,'gravity':Vector2(0,-240),'scale':0.42,'life':1.0,'radius':44.0})
   'knight':x.quad(Vfx.RAYS,at,Vector2.ONE*330,0.65,'gold')
@@ -597,7 +685,7 @@ func reach(id: String,kind: String,from: Vector2,to: Vector2,amount: int,index: 
   ['knight','shield_gain']:
    beam(TETHER,from,to,100,0.60,'gold')
    x.quad(PILLAR,to-Vector2(0,190),Vector2(180,620),0.80,'gold',{'delay':0.12})
-   x.quad(Vfx.SHIELD,to,Vector2.ONE*290,0.85,'gold',{'delay':0.18})
+   raise_dome('knight',to,0.18)
   ['golem','stun']:
    x.quad(Vfx.RING,to,Vector2(420,250),0.50,'gold')
    x.emit(Vfx.STAR,to-Vector2(0,unit_size().y*0.45),Color('ffe37a'),10,{'speed':150,'gravity':Vector2.ZERO,'scale':0.55,'life':1.1})
@@ -647,7 +735,11 @@ func spell(action: Dictionary) -> void:
    x.quad(ORB,row_center(side)-Vector2(0,190),Vector2.ONE*190,hit+0.7,'spirit')
    for i in [-1,1]:spirit('token_wolf',from,220,hit+0.10,'spirit',{'from':from+Vector2(i*160,120),'to':row_center(side)+Vector2(i*75,0),'arc':130.0})
   'barrier':
-   for i in range(3):x.quad(Vfx.SHIELD,hero,Vector2.ONE*(230+90*i),hit+0.55,'gold',{'delay':0.09*i})
+   # A wall of sunlit stone rises in front of the hero, under a dome of plates.
+   var front=Vector2(0,-1 if side==0 else 1)
+   x.quad(WALL,hero+front*118,Vector2(430,112),hit+1.05,'gold',{'delay':0.06})
+   dome(hero,400,hit+0.95,'hero',0)
+   x.quad(Vfx.SHIELD,hero,Vector2.ONE*270,hit+0.45,'gold',{'delay':0.10})
   'vortex':x.quad(Vfx.VORTEX,to,Vector2.ONE*560,1.05,'dark')
   'rune_blade':
    spirit(id,to-Vector2(0,210),300,hit+0.45,'gold',{'from':to-Vector2(0,230),'to':to-Vector2(0,60),'fall':hit})

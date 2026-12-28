@@ -768,13 +768,15 @@ func prepare() -> void:
     var body=stretch(rect,advance*0.20-windup*0.24)
     rect=Rect2(pose.at-body.size*pose.scale/2,body.size*pose.scale)
     opacity=pose.alpha
+   # The rival's creature trembles while it takes aim.
+   if int(game.rival_intent.get('uid',-1))==uid and not game.reduced_motion:rect.position+=Vector2(sin(clock*46)*2.6,6.0*sin(clock*9))
    var spawn={}
    var hit={}
    var ice_age=INF
    for effect in particles:
     if spawn.is_empty() and effect.kind=='summon' and effect.uid==uid:spawn=effect
     if int(effect.get('target',{}).get('uid',-1))!=uid:continue
-    if effect.kind=='damage' and effect.age<HIT_RECOIL_SECONDS:hit=effect
+    if effect.kind in ['damage','shield_break'] and effect.age<HIT_RECOIL_SECONDS:hit=effect
     if effect.kind=='freeze':ice_age=effect.age
    if not spawn.is_empty() and not game.reduced_motion:
     var arrival=clampf(spawn.age/0.46,0,1)
@@ -785,12 +787,14 @@ func prepare() -> void:
    var showing_hit=not hit.is_empty() and not game.reduced_motion
    if showing_hit:
     var recovery=clampf(hit.age/HIT_RECOIL_SECONDS,0,1)
-    var recoil=clampf(hit.amount*2.0,4,16)*sin(recovery*TAU)*(1-recovery)
     rect=impact_stretch(rect,recovery)
-    rect.position.y+=recoil*(1 if info.side==0 else -1)
+    var way: Vector2=hit.get('way',Vector2.ZERO)
+    if way==Vector2.ZERO:way=Vector2(0,1 if info.side==0 else -1)
+    # Thrown at once along the blow, back to the slot without haste.
+    rect.position+=way*clampf(6.0+hit.amount*3.2,8,34)*sin(PI*pow(recovery,0.45))
    info.draw_rect=rect
    info.ice_growth=smoothstep(0.0,0.34,ice_age)
-   var tint=Color(1,0.6,0.5,opacity) if showing_hit else Color(1,1,1,opacity)
+   var tint=Color(1,0.6,0.5,opacity) if showing_hit and hit.kind=='damage' else Color(1,1,1,opacity)
    var effect=UNIT_FROZEN if fx.frozen(info.unit) else UNIT_NORMAL
    if showing_hit and hit.age<HIT_FLASH_SECONDS:effect=UNIT_FLASH
    var breathing=-1.0 if game.reduced_motion or attacking or effect!=UNIT_NORMAL else fmod(uid*1.7,TAU)
@@ -904,6 +908,8 @@ func draw_remains(g: Dictionary) -> void:
   else:
    rect.position+=direction*t*65+Vector2(0,t*t*90)
    tint=element_color(element).lightened(0.55)
+  # A body killed by a blow leaves in the direction of the blow.
+  rect.position+=Vector2(g.get('way',Vector2.ZERO))*95*(1-pow(1-t,3))
   var shrink=1-t*0.7
   rect=Rect2(rect.get_center()-rect.size*shrink/2,rect.size*shrink)
   tint.a=clampf(1-t*1.1,0,1)
@@ -1107,7 +1113,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   if kind in ['damage','heal','armor','blocked','shield_gain','shield_break','buff','debuff','freeze','stun','destroy','mana','insight','resonance','death']:
    var spot=target_center(event.get('target',{'side':event.get('side',0),'hero':true}) if kind!='death' else {'side':event.side,'uid':event.uid})
    var direction=Vector2.ZERO
-   if kind in ['damage','shield_break'] and action.get('kind','')=='attack':direction=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
+   if kind in ['damage','shield_break','blocked'] and action.get('kind','')=='attack':direction=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
    vfx.react(event,spot,action,hits,direction,cause,names.get(int(event.get('target',{}).get('uid',-1)),''))
    if kind in ['damage','freeze','shield_break']:hits+=1
   if kind=='ability':
@@ -1125,6 +1131,9 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   if kind=='death' and not game.reduced_motion:
    burst(target_center({'side':event.side,'uid':event.uid}),element_color(game.cards[event.id].element))
    crowd_until=clock+0.45
+   if action.get('kind','')=='attack' and int(event.side)!=int(action.side) and int(event.uid)==int(action.target.get('uid',-1)):
+    vfx.signs.finish(action,event.id,action.destination)
+    freeze_left=maxf(freeze_left,0.085)
   if kind=='damage':
    if not game.reduced_motion:
     sun_until=clock+0.28
@@ -1163,6 +1172,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
     if unit_views.has(uid):bubble=unit_views[uid].get('draw_rect',unit_views[uid].rect)
     particle.position=bubble.get_center()
     particle.bubble_radius=bubble.size/2+Vector2.ONE*7
+   if kind in ['damage','shield_break'] and action.get('kind','')=='attack':particle.way=(action.destination-action.origin).normalized()*(1 if event.target.side!=action.side else -1)
    if event.has('drained_from'):particle.drain_origin=target_center(event.drained_from)
    acquire_effect(particles,&"particle",particle)
    if kind in ['damage','blocked','shield_break'] and event.get('target',{}).has('uid'):
@@ -1179,7 +1189,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
      var rect=unit_views[event.uid].get('draw_rect',unit_views[event.uid].rect) if unit_views.has(event.uid) else Rect2(Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row)-layout.slot_sizes[event.side]/2,layout.slot_sizes[event.side])
      var killer=str(causes.get(int(event.uid),action_element))
      var death_fx=str(death_styles.get(int(event.uid),action_style))
-     acquire_effect(ghosts,&"remains",{'uid':event.uid,'side':int(event.side),'id':event.id,'rect':rect,'age':0.0,'element':killer,'fx':death_fx,'hit':false})
+     acquire_effect(ghosts,&"remains",{'uid':event.uid,'side':int(event.side),'id':event.id,'rect':rect,'age':0.0,'element':killer,'fx':death_fx,'hit':false,'way':(action.destination-action.origin).normalized() if action.get('kind','')=='attack' and int(event.side)!=int(action.side) else Vector2.ZERO})
      acquire_effect(particles,&"particle",{'kind':'death','position':rect.get_center(),'color':element_color(killer),'element':killer,'fx':death_fx,'age':0.0})
 
 # What happened to a creature, in words: every state change is named on the spot.
@@ -1671,7 +1681,7 @@ func drag_preview() -> Dictionary:
  var target=game.target_at(game.pointer)
  if target.is_empty():return {}
  if drag.kind=='power' and game.power_locked(0,'power'):return {}
- if drag.kind=='unit' and not game.attack_target_check(0,drag.uid,target).ok:return {}
+ if drag.kind=='unit' and not game.aim_target_check(drag.uid,target).ok:return {}
  if drag.kind=='card' and game.card_locked(0,drag.index):return {}
  var area=drag.kind=='card' and game.cards[drag.id].get('effect','') in ['aoe','blizzard']
  if not area and game.target_locked(target):return {}
@@ -1700,7 +1710,7 @@ func paint_skull(at: Vector2,size: float) -> void:
  canvas.draw_colored_polygon(PackedVector2Array([at+Vector2(0,size*0.03),at+Vector2(size*0.05,size*0.13),at+Vector2(-size*0.05,size*0.13)]),ink)
  for i in range(3):canvas.draw_line(at+Vector2((i-1)*size*0.10,size*0.24),at+Vector2((i-1)*size*0.10,size*0.39),ink,maxf(1.5,size*0.035))
 
-func paint_drag_result(preview: Dictionary) -> void:
+func paint_drag_result(preview: Dictionary,wide=166.0) -> void:
  var at=target_center(preview.target)
  var marker: String=preview.marker
  var value: String=preview.text
@@ -1718,9 +1728,72 @@ func paint_drag_result(preview: Dictionary) -> void:
  if preview.get('lethal',false):
   var skull=clampf(layout.slot_sizes[1].x*0.62,46,84)
   paint_skull(at-Vector2(0,40+skull*0.70),skull)
- var label_rect=Rect2(at-Vector2(83,40),Vector2(166,35))
+ var label_rect=Rect2(at-Vector2(wide/2,40),Vector2(wide,35))
  canvas.draw_style_box(style(Color('292332'),GOLD,8,2),label_rect)
  text(value,label_rect,23,Color('a7f4bf') if value.begins_with('+') else Color('ffb69c'),true,true)
+
+# Loss that a selection causes on a target, ready to paint.
+func loss_on(side: int,selection: Dictionary,target: Dictionary) -> Dictionary:
+ var label=game.rules.health_preview(side,selection,target)
+ if label.is_empty():return {}
+ return {'text':label,'target':target,'marker':label.right(1) if label.ends_with(' ▲') or label.ends_with(' ▼') else '','lethal':lethal_preview(label,target)}
+
+# An area spell over the board announces the loss of every victim at once.
+func area_preview() -> Array:
+ var drag=game.drag
+ if drag.get('kind','')!='card' or game.cards[drag.id].get('effect','') not in ['aoe','blizzard'] or not layout.board_zone.has_point(game.pointer):return []
+ if game.card_locked(0,drag.index):return []
+ return game.rules.players[1].board.map(func(unit):return loss_on(0,drag,{'side':1,'uid':unit.uid})).filter(func(item):return not item.is_empty())
+
+# The price of a trade, over the attacking creature.
+func paint_counter(selection: Dictionary,target: Dictionary) -> void:
+ if selection.get('kind','')!='unit' or not unit_views.has(int(selection.uid)):return
+ var counter=game.rules.counter_preview(0,int(selection.uid),target)
+ if counter.is_empty():return
+ var rect: Rect2=unit_views[int(selection.uid)].rect
+ if counter.lethal:paint_skull(rect.get_center()-Vector2(0,rect.size.y*0.10),clampf(rect.size.x*0.50,40,70))
+ var tag=Rect2(Vector2(rect.get_center().x-62,rect.end.y-20),Vector2(124,31))
+ canvas.draw_style_box(style(Color('292332'),Color('ff7a55') if counter.lethal else GOLD,8,2),tag)
+ text(counter.text,tag,20,Color('ffb69c') if counter.text.begins_with('−') else Color('a7f4bf'),true,true)
+
+func paint_intent() -> void:
+ var plan: Dictionary=game.rival_intent
+ if plan.is_empty() or not unit_views.has(int(plan.uid)):return
+ var from: Vector2=unit_views[int(plan.uid)].rect.get_center()
+ var to=target_center(plan.target)
+ var left=clampf((game.rival_interval()-game.rival_elapsed)/game.INTENT_SECONDS,0,1)
+ var red=Color('ff3524')
+ var bounds: Rect2=layout.player_hero if plan.target.get('hero',false) else unit_views[int(plan.target.uid)].rect if unit_views.has(int(plan.target.uid)) else Rect2(to-Vector2.ONE*50,Vector2.ONE*100)
+ arrow(from,from.lerp(to,1.0 if game.reduced_motion else 0.25+0.75*smoothstep(0.0,0.45,1.0-left)),red)
+ # The frame closes on the target as the blow comes nearer.
+ var gap=0.0 if game.reduced_motion else 22.0*left
+ for band in range(3):canvas.draw_style_box(style(Color.TRANSPARENT,Color(red,0.95-band*0.28),int(card_radius(bounds))+4+band*4,4),bounds.grow(5+gap+band*4))
+ var loss=loss_on(1,{'kind':'unit','uid':plan.uid},plan.target)
+ if not loss.is_empty():paint_drag_result(loss,124.0)
+
+# Orders already given, waiting for the creature or for the target.
+func paint_prepared() -> void:
+ for order in game.queued_attacks:
+  if not unit_views.has(int(order.uid)):continue
+  var rect: Rect2=unit_views[int(order.uid)].rect
+  var to=target_center(order.target)
+  var steps=maxi(3,int(rect.get_center().distance_to(to)/26))
+  for i in range(1,steps):
+   canvas.draw_circle(rect.get_center().lerp(to,float(i)/steps),4.0,Color('ffb35a',0.85),true,-1,true)
+  canvas.draw_arc(to,30,0,TAU,32,Color('ffb35a',0.9),4,true)
+  var tag=Rect2(Vector2(rect.get_center().x-60,rect.end.y-20),Vector2(120,27))
+  canvas.draw_style_box(style(Color(0.05,0.04,0.09,0.94),Color('ffb35a'),8,2),tag)
+  text('PREPARADO',tag,16,PAPER,true,true)
+
+# The announced blow will not come.
+func avoided(plan: Dictionary) -> void:
+ var at=target_center(plan.target)
+ add_number({'position':at-Vector2(0,46),'text':'ATAQUE EVITADO','color':Color('a7f4bf'),'age':0.0})
+ if game.reduced_motion:return
+ # The target relaxes its own guard; the hero lowers the hexagons.
+ var saved=null if plan.target.get('hero',false) else game.rules.find_unit(0,int(plan.target.get('uid',-1)))
+ if saved==null or saved.is_empty():vfx.signs.dome(at,300,0.70,'hero',1,Vector2.DOWN)
+ else:vfx.signs.cook(vfx.signs.Recipes.GUARD.get(saved.id,[]),saved.id,at,Vector2.DOWN)
 
 func paint_next_card(player: Dictionary) -> void:
  var next_id: String=game.rules.next_card(0)
@@ -1885,6 +1958,8 @@ func paint_battle() -> void:
    paint_targets({'kind':'card','index':game.selected_card,'id':state.players[0].hand[game.selected_card]})
 
  paint_attack_targets()
+ paint_prepared()
+ paint_intent()
  if not game.reduced_motion:fx.trail()
  if not game.drag.is_empty():
   if game.drag.kind!='unit':paint_targets(game.drag)
@@ -1899,8 +1974,12 @@ func paint_battle() -> void:
 
   else:
    arrow(game.drag.origin,game.pointer,Color('ed694a'))
-  var preview=drag_preview()
-  if not preview.is_empty():paint_drag_result(preview)
+  var area=area_preview()
+  for item in area:paint_drag_result(item,layout.slot_sizes[1].x*0.94)
+  var preview=drag_preview() if area.is_empty() else {}
+  if not preview.is_empty():
+   paint_drag_result(preview)
+   paint_counter(game.drag,preview.target)
  var p=state.players[0]
  if p.health<=10 and not game.reduced_motion:
   var strength=0.10+0.05*sin(clock*3.0)
@@ -1972,7 +2051,7 @@ func manual_attack_targets() -> Array:
  if game.screen!='battle' or not game.panel.is_empty() or not game.inspect_id.is_empty():return []
  var uid=int(game.drag.uid) if game.drag.get('kind','')=='unit' else game.selected_attacker
  if uid<0 or not game.player_attack_readiness(uid).ok:return []
- return game.rules.enemy_targets(0).filter(func(target):return game.attack_target_check(0,uid,target).ok)
+ return game.rules.enemy_targets(0).filter(func(target):return game.aim_target_check(uid,target).ok)
 
 func paint_attack_targets() -> void:
  for target in manual_attack_targets():

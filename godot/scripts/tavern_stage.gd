@@ -34,27 +34,27 @@ const SPELLS={
  'healing':{'mark':GROWTH,'tone':'blossom','torch':FLARE},
  'blessing':{'mark':HALLOW,'tone':'gold','torch':FLARE,'air':SHAFTS},
  'roots':{'mark':GROWTH,'tone':'nature','wave':0.6,'air':VINES},
- 'pack':{'mark':FROST,'tone':'spirit','torch':OUT,'air':SHAFTS},
+ 'pack':{'from':1,'mark':FROST,'tone':'spirit','torch':OUT,'air':SHAFTS},
  'barrier':{'mark':HALLOW,'tone':'gold','torch':FLARE,'wave':0.5},
  'vortex':{'mark':STAIN,'tone':'dark','torch':OUT,'air':VOID,'swirl':1.0},
  'rune_blade':{'mark':HALLOW,'tone':'gold','wave':0.7},
- 'wisdom':{'mark':STAIN,'tone':'arcane','air':SHAFTS},
+ 'wisdom':{'from':2,'mark':STAIN,'tone':'arcane','air':SHAFTS},
  'crystal':{'mark':FROST,'tone':'ice','wave':0.4},
- 'solar':{'mark':SCORCH,'tone':'amber','torch':FLARE,'wave':1.8,'air':SHAFTS,'fall':'ember'},
+ 'solar':{'from':5,'mark':SCORCH,'tone':'amber','torch':FLARE,'wave':1.8,'air':SHAFTS,'fall':'ember'},
  'power':{'mark':SCORCH,'tone':'fire'},
 }
 const ABILITIES={
- 'firelord':{'tone':'fire','torch':FLARE,'wave':0.8,'air':FLAMES},
- 'demon':{'tone':'fire','torch':FLARE,'wave':1.8,'air':FLAMES,'fall':'ember'},
- 'dragon':{'tone':'amber','torch':FLARE,'wave':1.6,'air':FLAMES},
- 'wyrm':{'tone':'ice','torch':OUT,'wave':0.8,'air':CREEP,'fall':'snow'},
- 'phoenix':{'tone':'holyfire','torch':FLARE,'wave':1.4,'air':SHAFTS},
+ 'firelord':{'from':1,'tone':'fire','torch':FLARE,'wave':0.8,'air':FLAMES},
+ 'demon':{'from':2,'tone':'fire','torch':FLARE,'wave':1.8,'air':FLAMES,'fall':'ember'},
+ 'dragon':{'from':3,'tone':'amber','torch':FLARE,'wave':1.6,'air':FLAMES},
+ 'wyrm':{'from':1,'tone':'ice','torch':OUT,'wave':0.8,'air':CREEP,'fall':'snow'},
+ 'phoenix':{'from':3,'tone':'holyfire','torch':FLARE,'wave':1.4,'air':SHAFTS},
  'archmage':{'tone':'star','torch':OUT,'wave':0.7},
- 'gryphon':{'tone':'lightning','torch':OUT,'wave':0.6,'air':STORM},
- 'necro':{'tone':'dark','torch':OUT,'air':VOID},
+ 'gryphon':{'from':1,'tone':'lightning','torch':OUT,'wave':0.6,'air':STORM},
+ 'necro':{'from':1,'tone':'dark','torch':OUT,'air':VOID},
  'golem':{'tone':'earth','wave':1.4,'air':QUAKE,'fall':'stone'},
- 'knight':{'tone':'gold','torch':FLARE,'air':SHAFTS},
- 'treant':{'tone':'nature','air':VINES},
+ 'knight':{'from':4,'tone':'gold','torch':FLARE,'air':SHAFTS},
+ 'treant':{'from':1,'tone':'nature','air':VINES},
 }
 # Matter that ends another when both meet on the same spot.
 const QUENCH={SCORCH:[FROST,GROWTH,PUDDLE],FROST:[SCORCH,PUDDLE],GROWTH:[SCORCH,CRACK]}
@@ -67,6 +67,7 @@ uniform int kind=0;
 uniform float age=0.0;
 uniform float fade=1.0;
 uniform float seed=0.0;
+uniform float variant=0.0;
 uniform vec3 hot:source_color=vec3(1.0);
 uniform vec3 mid:source_color=vec3(1.0);
 uniform vec3 dark:source_color=vec3(0.0);
@@ -82,18 +83,23 @@ void fragment(){
  vec3 rgb=vec3(0.0);
  float alpha=0.0;
  // Jagged rays shared by the cracked and the lightning-burnt table.
- float bent=a+(texture(noise_map,vec2(r*0.55+seed,a*0.16)).r-0.5)*1.5;
- float sector=fract(bent*1.4324+seed)-0.5;
- float reach=0.55+0.45*fract(sin(floor(bent*1.4324+seed)*53.7)*917.3);
+ // Every card writes its own drawing: number of rays, how much they bend, outline.
+ float arms=3.0+mod(variant,7.0);
+ float curl=floor(variant/7.0);
+ p*=1.0+0.10*sin(a*(2.0+mod(variant,5.0))+variant);r=length(p);
+ float bent=a+(texture(noise_map,vec2(r*0.55+seed,a*0.16)).r-0.5)*(0.5+0.4*curl)+r*(curl-2.5)*0.35;
+ float turns=arms/6.28318;
+ float sector=fract(bent*turns+seed)-0.5;
+ float reach=0.55+0.45*fract(sin(floor(bent*turns+seed)*53.7)*917.3);
  float ray=smoothstep(0.050*(1.15-r)+0.006,0.0,abs(sector)*r*0.72)*smoothstep(reach*birth,reach*birth-0.18,r);
  if(kind==0){
-  float burn=smoothstep(0.98,0.38,r+(n.r-0.5)*1.05)*birth;
+  float burn=smoothstep(0.98,0.38,r+(n.r-0.5)*1.05+0.10*cos(a*arms+curl))*birth;
   float vein=smoothstep(0.075,0.0,abs(m.g-0.5))*smoothstep(0.92,0.25,r);
   float heat=exp(-age*0.50)*(0.72+0.28*sin(age*5.0+n.b*14.0));
   alpha=burn*0.80;
   rgb=vec3(0.035,0.016,0.012)*alpha+mix(mid,hot,heat*0.5)*(vein*heat*1.25+burn*exp(-age*3.2)*0.55)*burn;
  } else if(kind==1){
-  float needles=abs(fract(a*2.546+n.g*1.2)-0.5);
+  float needles=abs(fract(a*arms*0.31831+n.g*1.2)-0.5);
   float grow=0.15+0.85*(1.0-exp(-age*3.0));
   float ice=smoothstep(grow,grow-0.34,r+needles*0.42+(n.r-0.5)*0.45);
   float vein=smoothstep(0.055,0.0,abs(m.r-0.5));
@@ -109,7 +115,7 @@ void fragment(){
  } else if(kind==3){
   float grow=0.12+0.88*(1.0-exp(-age*2.0));
   float moss=smoothstep(0.42,0.60,n.r+0.40-r*0.50)*smoothstep(grow,grow-0.25,r);
-  vec2 cell=p*4.2+n.gb*0.6;vec2 id=floor(cell);
+  vec2 cell=p*(3.2+0.35*mod(variant,6.0))+n.gb*0.6;vec2 id=floor(cell);
   float pick=fract(sin(dot(id,vec2(12.98,78.23))+seed*9.0)*4375.5);
   vec2 f=fract(cell)-0.5;float leaf=0.24+0.08*cos(atan(f.y,f.x)*5.0);
   float open=smoothstep(0.4+pick,0.9+pick,age);
@@ -117,10 +123,10 @@ void fragment(){
   alpha=max(moss*0.62,flower*0.92);
   rgb=mix(dark,mid,0.18+0.62*m.g)*moss*0.62*(1.0-flower)+mix(mid,hot,smoothstep(0.02,0.14,length(f)))*flower*0.92;
  } else if(kind==4){
-  float arms=0.5+0.5*cos(a*3.0+r*8.0-age*1.1+n.r*3.0);
+  float arms=0.5+0.5*cos(a*arms+r*(4.0+2.0*curl)-age*1.1+n.r*3.0);
   float body=smoothstep(0.95,0.30,r+(n.r-0.5)*0.55)*birth;
   float ring=exp(-sq((r-0.66)/0.035))+0.6*exp(-sq((r-0.50)/0.018));
-  float tick=step(0.62,fract(a*1.9099+age*0.05));
+  float tick=step(0.62,fract(a*arms*0.31831+age*0.05));
   alpha=body*0.55;
   rgb=dark*body*0.24+mid*(arms*body*0.30+ring*(0.25+0.5*tick)*birth)*(0.65+0.35*sin(age*2.4));
  } else if(kind==5){
@@ -131,7 +137,7 @@ void fragment(){
   rgb=vec3(0.03,0.02,0.05)*alpha+mix(mid,hot,0.5)*(ray*1.2+fine*0.8)*live;
  } else if(kind==6){
   float rings=exp(-sq((r-0.80)/0.020))+exp(-sq((r-0.70)/0.010))+0.8*exp(-sq((r-0.34)/0.014));
-  float beams=pow(0.5+0.5*cos(a*8.0),18.0)*smoothstep(0.32,0.38,r)*smoothstep(0.72,0.66,r);
+  float beams=pow(0.5+0.5*cos(a*(arms+3.0)),18.0)*smoothstep(0.32,0.38,r)*smoothstep(0.72,0.66,r);
   float glow=exp(-r*r*3.6);
   float beat=0.70+0.30*sin(age*2.1);
   rgb=(mix(mid,hot,0.35)*(rings*0.62+beams*0.55)+mid*glow*0.26)*birth*beat;
@@ -139,7 +145,7 @@ void fragment(){
  } else {
   float pool=smoothstep(0.90,0.80,r+(n.r-0.5)*0.85+0.35*exp(-age*2.2));
   float edge=pool*smoothstep(0.66,0.88,r+(n.r-0.5)*0.85);
-  vec2 cell=p*5.0;vec2 id=floor(cell);
+  vec2 cell=p*(4.0+0.5*mod(variant,5.0));vec2 id=floor(cell);
   float pick=fract(sin(dot(id,vec2(39.3,11.1))+seed*7.0)*2431.7);
   float size=0.34*fract(age*0.55+pick);
   float bubble=smoothstep(0.05,0.0,abs(length(fract(cell)-0.5)-size))*(1.0-size*2.4)*pool;
@@ -159,6 +165,7 @@ uniform float t=0.0;
 uniform float age=0.0;
 uniform float aspect=1.0;
 uniform float seed=0.0;
+uniform float variant=0.0;
 uniform vec3 hot:source_color=vec3(1.0);
 uniform vec3 mid:source_color=vec3(1.0);
 uniform vec3 dark:source_color=vec3(0.0);
@@ -175,7 +182,12 @@ void fragment(){
  float alpha=0.0;
  if(kind==0){
   float n=texture(noise_map,vec2(p.x*1.5+seed,p.y*0.9+age*0.75)).r*0.62+texture(noise_map,vec2(p.x*3.1,p.y*1.7+age*1.35)).g*0.38;
+  // 0 falls from above, 1 rises from the floor, 2 closes on every side, 3 sweeps across.
   float near=min(side,span.y-p.y);
+  if(variant<0.5)near=p.y+0.10*sin(p.x*9.0+seed*7.0);
+  else if(variant<1.5)near=span.y-p.y;
+  else if(variant<2.5)near=d;
+  else near=min(abs(p.x-span.x*(t*1.5-0.15))*0.8+0.02,span.y-p.y);
   float h=clamp(1.0-near/(0.24*env+0.001)+(n-0.5)*1.7,0.0,1.0)*env;
   rgb=(h<0.6?mix(dark,mid,h/0.6):mix(mid,hot,(h-0.6)*1.6))*h*0.86;
   rgb+=mid*exp(-near*4.2)*0.22*env;
@@ -183,6 +195,8 @@ void fragment(){
  } else if(kind==1){
   float n=texture(noise_map,p*0.9+seed).r;
   float fern=abs(fract(texture(noise_map,p*0.45-seed).g*5.0)-0.5)*2.0;
+  // 0 closes on the border; 1 comes down from the ceiling like teeth.
+  if(variant>0.5)d=p.y*0.55+0.10*abs(fract(p.x*5.0+seed)-0.5);
   float grow=0.27*env;
   float ice=smoothstep(grow,grow*0.45,d+(n-0.5)*0.17+fern*0.045)*step(0.001,env);
   float vein=smoothstep(0.22,0.0,fern);
@@ -194,6 +208,7 @@ void fragment(){
    float k=float(i);
    float row=(k+0.5+0.30*sin(k*7.3+seed*20.0))/5.0*span.y;
    float len=(0.20+0.10*sin(k*3.1+seed*9.0))*env;
+   if(variant>0.5)len*=1.0+1.1*step(0.7,p.y/span.y);
    float wave=row+sin(side*21.0+k*2.0)*0.030-side*0.18;
    float w=0.017*(1.0-side/(len+0.001));
    float off=p.y-wave;
@@ -213,7 +228,7 @@ void fragment(){
  } else if(kind==3){
   float cloud=texture(noise_map,vec2(p.x*0.55+age*0.06,p.y*0.9-age*0.02)+seed).r;
   float roof=smoothstep(0.58,0.0,p.y/span.y+(cloud-0.5)*0.55);
-  vec2 q=vec2(p.x*7.0+p.y*1.3,p.y*0.42-age*2.3);
+  vec2 q=variant<0.5?vec2(p.x*7.0+p.y*1.3,p.y*0.42-age*2.3):vec2(p.y*7.0+p.x*0.9,p.x*0.42-age*3.1);
   float rain=smoothstep(0.70,0.86,texture(noise_map,q).b)*0.30+smoothstep(0.72,0.86,texture(noise_map,q*1.6+0.4).g)*0.18;
   float bolt=pow(max(0.0,sin(age*9.0+seed*6.0)),24.0);
   alpha=(roof*0.62+0.16)*env;
@@ -222,15 +237,25 @@ void fragment(){
   vec2 q=(UV-0.5)*2.0;float r=length(q);float a=atan(q.y,q.x);
   float n=texture(noise_map,vec2(a*0.3183*2.0+age*0.12,r*0.42+age*0.38)).r;
   float edge=smoothstep(0.55,1.25,r+(n-0.5)*0.55);
+  // 1: mist of the graves, from the floor.
+  if(variant>0.5){edge=smoothstep(0.45,1.05,UV.y+(texture(noise_map,vec2(p.x*0.8+age*0.10,p.y*1.3+age*0.22)).r-0.5)*0.75);a=p.x*4.0;}
   float arm=pow(0.5+0.5*cos(a*4.0+r*7.0+age*3.0),4.0)*smoothstep(0.45,1.0,r);
   alpha=edge*0.82*env;
   rgb=dark*0.22*alpha+mid*(arm*n*0.55)*env;
  } else if(kind==5){
+  // Where the light comes from: 0 above, 1 the moon at the right, 2 the floor, 3 the left
+  // window, 4 a single wide shaft, 5 both upper corners.
   vec2 q=vec2((UV.x-0.5)*span.x,p.y+0.22*span.y);
+  if(variant>0.5&&variant<1.5)q=vec2(p.x-span.x*1.05,p.y+0.12*span.y);
+  else if(variant>1.5&&variant<2.5)q.y=span.y*1.2-p.y;
+  else if(variant>2.5&&variant<3.5)q=vec2(p.x+0.10*span.x,p.y+0.05*span.y);
+  else if(variant>4.5)q.x=(abs(UV.x-0.5)-0.62)*span.x;
   float a=atan(q.x,q.y);
   float n=texture(noise_map,vec2(a*1.15+seed,age*0.035)).r*0.6+texture(noise_map,vec2(a*2.9-seed,age*0.05+0.3)).g*0.4;
-  float beam=smoothstep(0.46,0.78,n)*(1.0-smoothstep(0.35,1.0,UV.y));
-  rgb=mix(mid,hot,0.30)*beam*0.46*env+mid*exp(-p.y*3.2)*0.20*env;
+  float fall_=variant>1.5&&variant<2.5?1.0-UV.y:UV.y;
+  float beam=smoothstep(0.46,0.78,n)*(1.0-smoothstep(0.35,1.0,fall_));
+  if(variant>3.5&&variant<4.5)beam=smoothstep(0.24,0.05,abs(UV.x-0.5+(n-0.5)*0.12))*(0.55+0.6*n);
+  rgb=mix(mid,hot,0.30)*beam*0.46*env+mid*exp(-fall_*span.y*3.2)*0.20*env;
  } else {
   float dust=texture(noise_map,vec2(p.x*2.6+seed,p.y*0.36-age*0.55)).r*0.7+texture(noise_map,vec2(p.x*6.0,p.y*0.9-age*0.95)).g*0.3;
   float fallen=smoothstep(age*1.35+0.15,age*1.35-0.25,p.y);
@@ -295,10 +320,10 @@ func strained() -> bool:
  return frame_load>SLOW_FRAME
 
 # ------------------------------------------------------------------ primitives
-func mark(kind: int,at: Vector2,size: float,tone: String,seconds=MARK_SECONDS,delay=0.0) -> void:
+func mark(kind: int,at: Vector2,size: float,tone: String,seconds=MARK_SECONDS,delay=0.0,card='') -> void:
  if quiet():return
  if delay>0:
-  pending.append({'left':delay,'call':mark.bind(kind,at,size,tone,seconds)})
+  pending.append({'left':delay,'call':mark.bind(kind,at,size,tone,seconds,0.0,card)})
   return
  for record in marks:
   if record.at.distance_to(at)>size*0.45:continue
@@ -314,20 +339,25 @@ func mark(kind: int,at: Vector2,size: float,tone: String,seconds=MARK_SECONDS,de
  node.position=at-node.size/2
  tint(node,tone)
  node.material.set_shader_parameter('kind',kind)
+ node.material.set_shader_parameter('variant',float(card_number(card)))
  node.material.set_shader_parameter('seed',randf())
  node.material.set_shader_parameter('age',0.0)
  node.material.set_shader_parameter('fade',1.0)
  node.show()
  marks.append({'node':node,'kind':kind,'at':at,'age':0.0,'seconds':seconds})
 
+func card_number(id: String) -> int:
+ return maxi(0,v.game.cards.keys().find(id))
+
 func steam(at: Vector2) -> void:
  v.vfx.emit(Vfx.SMOKE,at,Color(0.86,0.93,1.0,0.60),12,{'speed':120,'scale':2.1,'gravity':Vector2(0,-190),'life':1.3,'radius':46.0})
  v.game.audio_engine.play('shimmer',-10.0,0.7)
 
-func atmosphere(kind: int,tone: String,seconds: float) -> void:
+func atmosphere(kind: int,tone: String,seconds: float,variant=0) -> void:
  if quiet() or strained():return
  tint(air,tone)
  air.material.set_shader_parameter('kind',kind)
+ air.material.set_shader_parameter('variant',float(variant))
  air.material.set_shader_parameter('seed',randf())
  air_age=0.0
  air_seconds=seconds
@@ -384,7 +414,7 @@ func cast(action: Dictionary) -> void:
  var scene: Dictionary=SPELLS[id]
  note(id,'cast')
  river(scene.tone)
- if scene.has('air'):atmosphere(scene.air,scene.tone,2.3)
+ if scene.has('air'):atmosphere(scene.air,scene.tone,2.3,scene.get('from',0))
  if scene.get('torch',CALM)==OUT:torches(OUT,2.4 if scene.has('air') else 1.6)
  if scene.has('swirl') and not strained():
   swirl_at=action.destination/v.game.logical_size
@@ -405,19 +435,19 @@ func touched(event: Dictionary,at: Vector2,action: Dictionary,cause: Dictionary,
  var id: String=cause.get('id','')
  if ABILITIES.has(id) and event.kind in ['damage','freeze','shield_gain','stun']:
   var tone: String=ABILITIES[id].tone
-  mark(TONE_MARK[tone],at,wide*2.3,tone,MARK_SECONDS,0.08+0.05*index)
- elif id in ['drake','ember_spark'] and event.kind=='damage':mark(SCORCH,at,wide*1.9,'fire',6.0,0.14)
- elif id=='frostling' and event.kind=='freeze':mark(FROST,at,wide*2.1,'ice',MARK_SECONDS,0.10)
+  mark(TONE_MARK[tone],at,wide*2.3,tone,MARK_SECONDS,0.08+0.05*index,id)
+ elif id in ['drake','ember_spark'] and event.kind=='damage':mark(SCORCH,at,wide*1.9,'fire',6.0,0.14,id)
+ elif id=='frostling' and event.kind=='freeze':mark(FROST,at,wide*2.1,'ice',MARK_SECONDS,0.10,id)
  elif action.get('kind','') in ['card','power'] and SPELLS.has(action.get('id','')):
   if event.kind in ['damage','heal','freeze','buff','debuff','destroy','armor','mana','insight']:
    var scene: Dictionary=SPELLS[action.id]
    if event.kind=='freeze' and action.id in ['frost','blizzard']:return
-   mark(scene.mark,at,wide*(2.6 if scene.has('air') else 2.2),scene.tone,MARK_SECONDS,0.06*index)
+   mark(scene.mark,at,wide*(2.6 if scene.has('air') else 2.2),scene.tone,MARK_SECONDS,0.06*index,action.id)
  elif action.get('kind','')=='attack' and event.kind=='damage' and event.target.side!=action.side:
   # Only heavy blows scar the table.
   if amount>=4:
    var tone: String=v.vfx.signs.sheet(action.get('id','')).tone
-   mark(TONE_MARK[tone],at,wide*(1.9 if amount<8 else 2.6),tone,6.0)
+   mark(TONE_MARK[tone],at,wide*(1.9 if amount<8 else 2.6),tone,6.0,0.0,action.id)
    wave(at,0.35+amount*0.10)
   if amount>=8:
    fall('stone')
@@ -429,7 +459,7 @@ func ability(id: String,at: Vector2) -> void:
  if not ABILITIES.has(id):return
  var scene: Dictionary=ABILITIES[id]
  river(scene.tone)
- if scene.has('air'):atmosphere(scene.air,scene.tone,2.2)
+ if scene.has('air'):atmosphere(scene.air,scene.tone,2.2,scene.get('from',0))
  play(scene,at)
 
 # A creature takes its place and the table answers to its nature and its weight.
@@ -440,10 +470,10 @@ func landed(id: String,at: Vector2) -> void:
  var tone: String=v.vfx.signs.sheet(id).tone
  var wide: float=v.vfx.signs.unit_size().x
  var great: bool=card.get('legendary',false)
- mark(TONE_MARK[tone],at,wide*(2.9 if great else 1.9),tone,MARK_SECONDS if great else 4.5)
+ mark(TONE_MARK[tone],at,wide*(2.9 if great else 1.9),tone,MARK_SECONDS if great else 4.5,0.0,id)
  wave(at,1.8 if great else 0.25+0.11*int(card.cost))
  if great:
-  mark(CRACK,at,wide*3.2,'earth')
+  mark(CRACK,at,wide*3.2,'earth',MARK_SECONDS,0.0,id)
   fall('stone')
   v.crowd_until=v.clock+1.4
 

@@ -255,6 +255,7 @@ uniform float t=0.0;
 uniform float seed=0.0;
 uniform float opacity=1.0;
 uniform vec2 size=vec2(100.0);
+uniform float mode=0.0;
 uniform vec3 hot:source_color=vec3(1.0);
 uniform vec3 mid:source_color=vec3(1.0);
 uniform vec3 dark:source_color=vec3(0.0);
@@ -457,6 +458,47 @@ void fragment(){
   alpha=oval*hold*fade*0.72;
   rgb=(mix(c,mix(mid,hot,l)*(0.35+l),0.32)*1.35+mid*0.10)*alpha;
   rgb+=mid*smoothstep(0.20,0.0,abs(length(p)-0.70+(n-0.5)*0.35))*fade*0.25;
+ } else if(kind==32&&mode>0.5&&mode<1.5){
+  // Standing stones of the golem, with a lit rune on each face.
+  float up=1.0-pow(1.0-clamp(t*5.0,0.0,1.0),3.0);
+  float y=1.0-UV.y;
+  float c=UV.x*5.0;float id=floor(c);float f=fract(c)-0.5;
+  float tall=(0.50+0.45*hash(id*7.3+2.0)+0.16*(2.0-abs(id-2.0)))*0.80*up;
+  float lean=(hash(id*3.7)-0.5)*0.22;
+  f-=lean*y;
+  float rough=(texture(noise_map,vec2(c*0.21,y*0.5)+seed).r-0.5)*0.10;
+  float body=smoothstep(0.0,0.03,0.44-0.13*y/max(tall,0.05)+rough-abs(f));
+  body*=smoothstep(0.0,0.03,tall+f*(hash(id*5.1)-0.5)*0.55-y);
+  float facet=f+0.10*sin(y*9.0+id*2.0);
+  float lit=mix(0.95,0.36,smoothstep(-0.06,0.05,facet))*(0.70+0.6*texture(noise_map,vec2(c*0.4,y*0.9)+seed).g);
+  float ry=(y-tall*0.55)/0.16;
+  float rune=smoothstep(0.045,0.015,abs(abs(f)-0.13*(1.0-abs(ry))))*step(abs(ry),1.0);
+  float gone=1.0-smoothstep(0.72,1.0,t);
+  alpha=body*0.88*gone;
+  rgb=(mix(dark,mid,0.55)*lit+hot*rune*1.3*smoothstep(0.10,0.30,t))*body*gone;
+  square=1.0;
+ } else if(kind==32&&mode>1.5){
+  // Overlapping plates of the beetle, polished like metal.
+  float open_=1.0-pow(1.0-clamp(t*5.0,0.0,1.0),3.0);
+  vec2 g=vec2(UV.x*5.0,UV.y*3.6);
+  float best=0.0;float shine_=0.0;float rim=0.0;
+  for(int i=0;i<3;i++){
+   float row=floor(g.y)-float(i);
+   float sx=g.x+0.5*mod(row,2.0);
+   vec2 o=vec2(fract(sx)-0.5,(g.y-row-0.55)*0.62);
+   float d=length(o);
+   float cover=smoothstep(0.56,0.53,d)*(1.0-best)*step(0.0,row);
+   float hit_=cover;
+   shine_+=hit_*(0.40+0.75*pow(max(0.0,1.0-length(o-vec2(-0.12,0.12))*2.3),2.0)+0.35*smoothstep(0.30,0.52,o.y+0.1));
+   rim+=hit_*smoothstep(0.43,0.52,d);
+   best=clamp(best+cover,0.0,1.0);
+  }
+  float shell=smoothstep(open_,open_-0.06,length(p*vec2(1.0,0.96)));
+  float sweep=exp(-sq((p.x+p.y*0.5-(t*3.4-1.2))/0.16));
+  float gone=1.0-smoothstep(0.70,1.0,t);
+  alpha=shell*best*0.72*gone;
+  rgb=(mix(dark,mid,0.75)*shine_+hot*(rim*0.45+sweep*0.7))*shell*best*gone;
+  square=1.0;
  } else if(kind==32){
   // Wall of blocks that rises and stands.
   float up=1.0-pow(1.0-clamp(t*5.0,0.0,1.0),3.0);
@@ -509,19 +551,226 @@ void fragment(){
   rgb=wood*1.25*alpha+mix(mid,hot,0.4)*leaf*0.75;
   square=smoothstep(1.0,0.92,abs(p.x))*smoothstep(0.0,0.10,y);
  } else if(kind==33){
-  // Burning skull.
-  vec2 q=p*1.45+vec2(0.0,0.10);
-  float head=smoothstep(0.68,0.62,length(q*vec2(1.0,1.08)));
-  float jaw=smoothstep(0.04,0.0,max(abs(q.x)-0.34,abs(q.y-0.62)-0.24));
-  float eyes=smoothstep(0.20,0.15,length((vec2(abs(q.x),q.y)-vec2(0.27,0.06))*vec2(1.0,0.9)));
-  float nose=smoothstep(0.10,0.05,length((q-vec2(0.0,0.36))*vec2(1.3,1.0)));
-  float teeth=step(0.50,q.y)*smoothstep(0.04,0.02,abs(fract(q.x*6.0)-0.5)*0.16);
-  float bone=clamp(head+jaw,0.0,1.0)*(1.0-eyes)*(1.0-nose)*(1.0-0.7*teeth);
+  // Skull with volume. mode 0: the dead; 1: horned demon; 2: snake with fangs.
+  vec2 q=p*1.32+vec2(0.0,mode>0.5&&mode<1.5?-0.18:0.0);
+  float ax=abs(q.x);
+  float form;float slant;float teeth=0.0;float extra=0.0;
+  if(mode<1.5){
+   float cran=length((q-vec2(0.0,-0.24))*vec2(1.0,1.06))-0.60;
+   float hw=mix(0.47,0.27,clamp((q.y-0.15)/0.65,0.0,1.0))+0.035*exp(-sq((q.y-0.26)/0.07));
+   form=min(cran,max(ax-hw,max(0.10-q.y,q.y-0.82)));
+   slant=mode<0.5?0.18:0.62;
+   teeth=smoothstep(0.050,0.022,abs(fract(q.x*7.5+0.5)-0.5)/7.5*2.0)*smoothstep(0.46,0.50,q.y);
+   teeth=max(teeth,smoothstep(0.028,0.010,abs(q.y-0.63-0.20*q.x*q.x)));
+   if(mode>0.5){
+    float s_=clamp((-q.y-0.30)/0.80,0.0,1.0);
+    float cx=0.44+0.42*sin(s_*2.3);
+    extra=smoothstep(0.02,-0.02,abs(ax-cx)-0.17*(1.0-s_))*step(0.0,-q.y-0.30)*step(-q.y,1.10);
+   }
+  } else {
+   float hw=0.60*sqrt(max(0.0,1.0-sq((q.y+0.28)/0.62)))*step(q.y,-0.28)+step(-0.28,q.y)*mix(0.60,0.20,smoothstep(-0.28,0.62,q.y));
+   form=max(ax-hw,q.y-0.62);
+   slant=0.95;
+   float fy=clamp((q.y-0.50)/0.48,0.0,1.0);
+   extra=smoothstep(0.015,-0.015,abs(ax-0.17-0.06*sin(fy*3.0))-0.055*(1.0-fy))*step(0.50,q.y)*step(q.y,0.98);
+  }
+  float head=max(smoothstep(0.02,-0.02,form),extra);
+  vec2 e=vec2(ax-(mode<1.5?0.255:0.30),q.y-(mode<1.5?0.0:-0.10));
+  e=vec2(e.x*cos(slant)-e.y*sin(slant),e.x*sin(slant)+e.y*cos(slant));
+  float socket=length(e*vec2(1.0,mode<0.5?1.15:1.75));
+  float eyes=smoothstep(0.20,0.15,socket);
+  float pupil=smoothstep(0.10,0.02,socket)*(0.7+0.3*sin(t*40.0));
+  float nose=mode<1.5?smoothstep(0.02,-0.01,ax-0.40*(q.y-0.20))*step(q.y,0.38):smoothstep(0.05,0.03,length(vec2(ax-0.08,q.y-0.44)));
   float n=texture(noise_map,vec2(p.x*0.5,p.y*0.4+t*1.6)+seed).r;
-  float flame=smoothstep(0.95,0.35,length(p+vec2(0.0,0.10*n))+n*0.35);
-  float fade=smoothstep(0.0,0.12,t)*(1.0-smoothstep(0.85,1.0,t));
-  alpha=clamp(head+jaw,0.0,1.0)*fade*0.85;
-  rgb=(mix(mid,hot,0.65)*bone*(0.62+0.38*step(0.0,-q.x))+mid*flame*0.8+hot*eyes*0.55*head)*fade;
+  float crack=smoothstep(0.035,0.0,abs(texture(noise_map,q*0.33+seed).g-0.5))*step(q.y,0.05)*0.55;
+  float dome_=clamp(1.0-dot(q-vec2(-0.16,-0.42),q-vec2(-0.16,-0.42))*0.95,0.0,1.0);
+  float hollow=exp(-dot(vec2(ax-0.43,q.y-0.44),vec2(ax-0.43,q.y-0.44))*26.0);
+  float lit=(0.20+0.85*dome_)*(1.0-0.65*hollow)*(1.0-crack)*(1.0-0.85*teeth);
+  lit*=1.0-0.75*exp(-sq((socket-0.21)/0.045));
+  float hole=clamp(eyes+nose,0.0,1.0);
+  float flame=smoothstep(0.95,0.35,length(p+vec2(0.0,0.10*n))+n*0.35)*(1.0-0.9*head);
+  float fade=smoothstep(0.0,0.12,t)*(1.0-smoothstep(0.80,1.0,t));
+  alpha=head*fade*0.88;
+  rgb=(mix(dark,mix(mid,hot,0.55),lit)*lit*head*(1.0-hole)+mid*flame*0.75+hot*pupil*1.3*head)*fade;
+ } else if(kind==35){
+  // Dome of hexagonal plates. The blow always comes from the left of the quad.
+  // mode 0: the plates assemble. 1: it holds and a wave runs over it. 2: it shatters.
+  float R=0.84;
+  float inside=smoothstep(R+0.01,R-0.03,r);
+  float state=mod(mode,10.0);
+  float drawing=floor(mode/10.0+0.01);
+  vec2 q=p*(1.0+0.45*r*r);
+  vec2 cell=q;
+  float line=0.0;
+  float body=0.10;
+  float ang=atan(q.y,q.x);
+  if(drawing<0.5){
+   // Hexagons.
+   q*=3.4;
+   vec2 s=vec2(1.0,1.7320508);
+   vec2 ga=mod(q,s)-s*0.5;
+   vec2 gb=mod(q-s*0.5,s)-s*0.5;
+   vec2 g=dot(ga,ga)<dot(gb,gb)?ga:gb;
+   cell=(q-g)/3.4;
+   line=smoothstep(0.40,0.49,max(dot(abs(g),vec2(0.5,0.8660254)),abs(g.x)));
+  } else if(drawing<1.5){
+   // Loose stones with moss in the joints.
+   q*=2.6;float best=9.0;float second=9.0;vec2 near=q;
+   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+    vec2 id=floor(q)+vec2(float(i),float(j));
+    vec2 o=id+0.5+0.42*vec2(sin(dot(id,vec2(12.9,78.2))),cos(dot(id,vec2(39.3,11.1))));
+    float d=length(q-o);
+    if(d<best){second=best;best=d;near=o;}else if(d<second)second=d;
+   }
+   cell=near/2.6;
+   line=smoothstep(0.20,0.03,second-best);
+   body=0.16+0.16*smoothstep(0.5,0.0,best);
+  } else if(drawing<2.5){
+   // Two wing cases with ribs, closed over a middle seam.
+   float seam=smoothstep(0.05,0.0,abs(q.y));
+   float rib=smoothstep(0.75,1.0,cos((abs(q.y)+0.22*q.x*q.x)*30.0));
+   line=max(seam,rib*0.75);
+   cell=vec2(floor(q.x*3.0)/3.0,sign(q.y)*0.5);
+   body=0.14+0.20*pow(max(0.0,1.0-abs(abs(q.y)-0.35)*3.0),2.0);
+  } else if(drawing<3.5){
+   // Rings of a cut trunk.
+   float wob=0.05*sin(ang*5.0+seed*9.0)+0.03*sin(ang*11.0);
+   float ring=fract((r+wob)*6.0);
+   line=smoothstep(0.30,0.0,min(ring,1.0-ring))*0.8;
+   line=max(line,smoothstep(0.035,0.0,abs(sin(ang*3.5+1.0))*r)*0.6);
+   cell=vec2(floor((r+wob)*6.0)/6.0,0.0)*vec2(cos(ang),1.0);
+   body=0.18;
+  } else if(drawing<4.5){
+   // Courses of cut granite.
+   vec2 b=q*vec2(1.9,3.0);
+   float row=floor(b.y);b.x+=0.5*mod(row,2.0);
+   vec2 f=abs(fract(b)-0.5);
+   line=smoothstep(0.40,0.48,max(f.x,f.y));
+   cell=vec2((floor(b.x)+0.5-0.5*mod(row,2.0))/1.9,(row+0.5)/3.0);
+   body=0.20;
+  } else if(drawing<5.5){
+   // Sun: rays from the centre between two rings.
+   float k=fract(ang*2.5465+0.5)-0.5;
+   line=smoothstep(0.16,0.05,abs(k)*(0.4+r*0.9))*smoothstep(0.24,0.32,r)*smoothstep(0.72,0.40,r);
+   line=max(line,exp(-sq((r-0.26)/0.025))+exp(-sq((r-0.70)/0.020)));
+   cell=vec2(cos(floor(ang*2.5465+0.5)/2.5465),sin(floor(ang*2.5465+0.5)/2.5465))*0.55;
+   body=0.10+0.30*exp(-r*r*12.0);
+  } else if(drawing>6.5&&drawing<7.5){
+   // Cut faces of a crystal, each one with its own light.
+   vec2 z=q*2.3;
+   vec2 tri=vec2(z.x+z.y*0.5774,z.y*1.1547);
+   vec2 ft=fract(tri);
+   float upper=step(1.0,ft.x+ft.y);
+   vec3 bar=upper>0.5?vec3(1.0-ft.x,1.0-ft.y,ft.x+ft.y-1.0):vec3(ft.x,ft.y,1.0-ft.x-ft.y);
+   line=smoothstep(0.07,0.01,min(bar.x,min(bar.y,bar.z)));
+   cell=(floor(tri)+0.33+0.33*upper)/2.3;
+   body=0.06+0.34*hash(dot(floor(tri),vec2(3.1,17.3))+upper*5.0);
+  } else if(drawing>7.5&&drawing<8.5){
+   // Flames of the sun, turning around the hero.
+   float curl=ang*1.2732+r*2.4-t*2.0;
+   float tongue=abs(fract(curl)-0.5)*2.0;
+   line=smoothstep(0.30,0.05,abs(tongue-0.5-0.35*sin(r*7.0)))*smoothstep(0.20,0.45,r);
+   cell=vec2(cos(floor(curl)),sin(floor(curl)))*0.5;
+   body=0.12+0.25*tongue*r;
+  } else if(drawing>8.5){
+   // Layers of the ground, folded.
+   float fold=q.y*5.5+0.9*abs(fract(q.x*1.6+0.5)-0.5)*4.0;
+   float ly=fract(fold);
+   line=smoothstep(0.16,0.02,min(ly,1.0-ly));
+   cell=vec2(0.0,floor(fold)/5.5);
+   body=0.10+0.18*hash(floor(fold)*3.7)*texture(noise_map,q*vec2(0.9,0.2)).r*2.0;
+  } else {
+   // Crescents of the spectral pack, turning.
+   vec2 m=vec2(cos(t*2.0),sin(t*2.0));
+   vec2 z=vec2(q.x*m.x-q.y*m.y,q.x*m.y+q.y*m.x);
+   float sect=floor((atan(z.y,z.x)+3.14159)/2.0944);
+   float an=(sect+0.5)*2.0944-3.14159;
+   vec2 o=vec2(cos(an),sin(an))*0.46;
+   float moon=smoothstep(0.27,0.24,length(z-o))*smoothstep(0.21,0.24,length(z-o*1.30));
+   line=moon*1.3+0.5*exp(-sq((r-0.18)/0.02));
+   cell=o;
+   body=0.10+0.12*texture(noise_map,q*0.5+t*0.2).r;
+  }
+  float h=hash(dot(floor(cell*7.0+0.5),vec2(1.37,7.91)));
+  vec2 c=vec2(-0.72,0.0);
+  float rim=exp(-sq((r-R)/0.045))+0.55*pow(clamp(r/R,0.0,1.0),5.0)*inside;
+  float shine=exp(-sq((length(p-vec2(-0.25,-0.42))-0.10)/0.22))*0.22;
+  float wave=exp(-sq((length(p-c)-t*2.6)/0.17))*(1.0-t);
+  float hit=exp(-length(p-c)*3.2)*exp(-t*6.0);
+  float show=1.0;float hot_=0.0;float fade=1.0;
+  if(state<0.5){
+   float at_=0.42*(0.5-0.5*cell.y)+0.16*h;
+   show=smoothstep(at_,at_+0.05,t);
+   hot_=show*(1.0-smoothstep(at_+0.05,at_+0.24,t));
+   wave=0.0;hit=0.0;
+   fade=1.0-smoothstep(0.66,1.0,t);
+  } else if(state<1.5){
+   hot_=wave*0.9;
+   fade=smoothstep(0.0,0.12,t)*(1.0-smoothstep(0.55,1.0,t));
+  } else {
+   float gone=0.06+0.20*length(cell-c)+0.12*h;
+   show=1.0-smoothstep(gone,gone+0.10,t);
+   hot_=smoothstep(gone-0.10,gone,t)*show;
+   rim*=1.0-smoothstep(0.10,0.40,t);
+   fade=1.0;
+  }
+  float v=0.78*(line*(0.42+1.1*wave)+body+shine+hot_*0.75+hit*1.6)*inside*show+rim*max(show,0.35*step(state,1.5));
+  alpha=inside*show*(0.12+body)*fade;
+  rgb=mix(mid,hot,clamp(v*0.55-0.08,0.0,1.0))*v*fade;
+ } else if(kind==36){
+  // Pressure of a heavy blow: a crescent and speed lines thrown to the right.
+  vec2 q=p-vec2(-0.62,0.0);
+  float d=length(q);
+  float a=atan(q.y,q.x);
+  float reach=(1.0-pow(1.0-t,3.0))*1.45;
+  float open=smoothstep(1.05,0.35,abs(a));
+  float arc=0.0;
+  // One, two or three fronts; straight, broken or curled, after the card.
+  float bend=mode<8.5?0.0:mode<17.5?0.10*sin(a*(9.0+mode)):0.16*a;
+  for(int i=0;i<=int(mod(mode,3.0));i++)arc+=exp(-sq((d+bend-reach+0.20*float(i))/(0.045+0.08*t)))*(1.0-0.25*float(i));
+  arc*=open;
+  float k=a*(2.0+0.55*mod(mode,13.0))+seed*9.0;
+  float ray=smoothstep(0.42,0.05,abs(fract(k)-0.5)*2.0*(0.7+0.9*hash(floor(k))))*smoothstep(0.95,0.55,abs(a));
+  ray*=smoothstep(reach,reach-0.10,d)*smoothstep(reach-0.75,reach-0.25,d);
+  float v=(arc*1.25+ray*0.85)*(1.0-smoothstep(0.35,1.0,t));
+  rgb=mix(mid,hot,clamp(v*0.8,0.0,1.0))*v*1.2;
+  alpha=arc*0.15*(1.0-t);
+ } else if(kind==37){
+  // Two weapons meet: a long star, a cross and a ring of sparks.
+  float out_=exp(-t*5.0)*(1.0-smoothstep(0.7,1.0,t));
+  float grow=0.45+0.75*(1.0-exp(-t*14.0));
+  vec2 q=p/grow;
+  float arms=2.0+mod(mode,5.0);
+  float kin=floor(mode/5.0+0.01);
+  float a=atan(p.y,p.x);
+  float rq=length(q);
+  float twist=kin<0.5?0.0:kin<1.5?rq*2.6:kin<2.5?0.30*sign(sin(rq*26.0))*smoothstep(0.0,0.2,rq):0.0;
+  float sec=6.28318/(arms*2.0);
+  float bq=mod(a+twist+0.35,sec)-sec*0.5;
+  float across=abs(rq*sin(bq));
+  float long_=mod(floor((a+twist+0.35)/sec),2.0);
+  float star=exp(-across*34.0)*exp(-rq*(2.3+2.6*long_));
+  if(kin>2.5&&kin<3.5)star*=0.35+1.1*step(0.5,fract(rq*7.0-t*3.0));
+  if(kin>3.5)star=exp(-abs(across-0.10*rq)*40.0)*exp(-rq*(2.0+2.0*long_));
+  float spark=step(0.58,hash(floor(a*9.0)))*exp(-sq((fract(a*9.0)-0.5)*5.0))*exp(-sq((r-t*1.5-0.10)/0.10));
+  float v=(star*1.8+exp(-r*r*26.0)*2.0)*out_+spark*(1.0-t)*1.1;
+  rgb=mix(mid,hot,clamp(v*0.7,0.0,1.0))*v*1.25;
+ } else if(kind==38){
+  // Finishing cut: the line crosses the body, opens and goes out.
+  float head=smoothstep(0.0,0.16,t)*2.2-1.1;
+  float on=smoothstep(head,head-0.10,p.x);
+  float lens=max(0.0,1.0-p.x*p.x);
+  float open=0.035+0.075*smoothstep(0.14,0.34,t)*(1.0-smoothstep(0.45,1.0,t));
+  float y=abs(p.y+0.05*(p.x*p.x-0.5));
+  float w=open*lens;
+  float edge=exp(-sq((y-w)/0.018))*step(0.02,lens);
+  float core=smoothstep(w+0.01,w-0.01,y)*(1.0-smoothstep(0.16,0.30,t));
+  float glow_=exp(-y*9.0)*lens;
+  float fade=1.0-smoothstep(0.42,1.0,t);
+  float tip=exp(-sq((p.x-head)*5.0)-sq(p.y*9.0))*step(t,0.18)*2.0;
+  float v=((edge*1.3+core*1.6+glow_*0.55)*on+tip)*fade;
+  alpha=smoothstep(w+0.01,w-0.01,y)*on*fade*smoothstep(0.14,0.30,t)*0.90;
+  rgb=mix(mid,hot,clamp(v*0.7,0.0,1.0))*v*1.2;
  }
  rgb=max(rgb,vec3(0.0));
  float peak=max(rgb.r,max(rgb.g,rgb.b));
@@ -630,7 +879,11 @@ func card_material(size: Vector2,id: String) -> ShaderMaterial:
  return material
 
 # ------------------------------------------------------------------ primitives
+# When it is an array, every shape asked for is written there (tests compare the cards).
+var probe=null
+
 func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,options: Dictionary={}) -> void:
+ if probe!=null:probe.append('q%d.%s'%[kind,options.get('mode','')])
  if v.game.reduced_motion:return
  var node: ColorRect
  if not free_quads.is_empty():node=free_quads.pop_back()
@@ -655,6 +908,7 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  node.material=node.get_meta('materials')[1 if kind>=20 else 0]
  if kind>=20:
   node.material.set_shader_parameter('size',size)
+  node.material.set_shader_parameter('mode',float(options.get('mode',0)))
   if options.has('card'):
    var card: Dictionary=v.game.cards[options.card]
    var minion=card.kind=='minion'
@@ -681,6 +935,7 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  quads.append(record)
 
 func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={}) -> void:
+ if probe!=null:probe.append('p%d'%kind)
  if v.game.reduced_motion:return
  var delay=float(options.get('delay',0.0))
  if delay>0:
@@ -842,7 +1097,9 @@ func cast(action: Dictionary) -> void:
   signs.attack(action)
   var uid=int(action.target.get('uid',-1))
   if v.unit_views.has(uid):
-   signs.brace(v.unit_views[uid].unit.id,v.unit_views[uid].rect,(action.destination-action.origin).normalized(),action.impact*0.45)
+   signs.brace(v.unit_views[uid].unit.id,v.unit_views[uid].rect,(action.destination-action.origin).normalized(),action.impact*0.45,v.unit_views[uid].unit.shield)
+  elif action.target.get('hero',false) and v.game.rules.players[int(action.target.side)].armor>0:
+   signs.guard_hero(action.destination,(action.destination-action.origin).normalized(),action.impact*0.4)
   return
  if action.kind=='power':
   signs.spell(action)
@@ -871,6 +1128,7 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
  v.stage.touched(event,at,action,cause,index)
  var amount=int(event.get('amount',0))
  var blow=event.kind in ['damage','shield_break']
+ if event.kind=='damage' and int(event.get('modifier',0))!=0:signs.affinity(event,at,victim,direction)
  if not cause.is_empty() and signs.reach(cause.id,event.kind,cause.at,at,amount,index):
   if blow:
    shake(tier(amount))
@@ -879,7 +1137,11 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
  elif blow and action.get('kind','')=='attack' and cause.get('id','') not in ['ember_spark']:
   if event.target.side!=action.side:signs.strike(action,at,maxi(amount,2))
   else:
+   # The answer lands where the bodies met, not on the empty slot of the attacker.
+   var melee: bool=signs.sheet(action.id).move not in ['breath','cast','root']
+   if melee:at=action.destination+direction*signs.unit_size().y*0.42
    signs.counter(action.get('defender',''),at,amount,-direction)
+   if melee and event.kind=='damage':signs.clash(action.id,at,amount)
    shake(1)
   if not victim.is_empty():signs.hurt(victim,at,amount)
   if event.kind=='damage':return
@@ -895,13 +1157,12 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
   'heal':
    quad(BLOOM,at,Vector2.ONE*240,0.75,'heal')
    emit(CROSS,at,Color('8dffbd'),10,{'speed':120,'gravity':Vector2(0,-240),'life':0.95,'scale':0.42,'radius':46.0})
-  'armor','blocked','shield_gain':
-   quad(SHIELD,at,Vector2.ONE*(270 if event.kind!='blocked' else 210),0.70,'gold')
-   emit(STAR,at,Color('ffe08a'),10,{'speed':180,'gravity':Vector2(0,-60),'scale':0.36,'radius':40.0})
+  'shield_gain':signs.raise_dome(victim if signs.Recipes.DOME_DRAWING.has(victim) else 'knight',at)
+  'blocked':signs.deflect(at,direction,v.game.rules.players[int(event.target.side)].armor<=0)
+  'armor':
+   signs.arm_hero(str(cause.id) if not cause.is_empty() else str(action.get('id','')),at)
   'shield_break':
-   quad(RING,at,Vector2.ONE*300,0.40,'gold')
-   emit(SHARD,at,Color('ffe29a'),16,{'speed':430,'scale':0.50,'gravity':Vector2(0,700),'life':0.65,'radius':40.0})
-   shake(1)
+   signs.shatter(victim,at,direction)
   'buff':
    quad(RAYS,at,Vector2.ONE*280,0.70,'gold')
    emit(STREAK,at+Vector2(0,60),Color('ffdf86'),12,{'speed':420,'direction':Vector2.UP,'spread':18.0,'gravity':Vector2.ZERO,'scale':0.62,'life':0.55,'radius':48.0})

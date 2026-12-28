@@ -27,6 +27,8 @@ func run() -> void:
  check_summon_attack(game)
  check_elemental_drag(game)
  check_stage(game)
+ check_unique(game)
+ check_combat_reading(game)
  await check_finale(game)
  var ids=game.cards.keys().filter(func(id):return game.cards[id].kind!='trap')
  for id in ids:
@@ -312,6 +314,117 @@ func check_stage(game) -> void:
  game.rules.players[1].health=2
  var hero={'side':1,'hero':true}
  expect(game.view.lethal_preview('−3 ARM · −2 PV',hero) and not game.view.lethal_preview('−3 ARM · −1 PV',hero) and not game.view.lethal_preview('−3 ARM',hero),'Lethal preview is wrong for heroes')
+
+# Every card owns its effects: the shapes are compared, never the colours.
+func check_unique(game) -> void:
+ game.start_match()
+ game.view.prepare()
+ var x=game.view.vfx
+ var s=x.signs
+ var a: Vector2=game.view.layout.slots[0][2].get_center()
+ var b: Vector2=game.view.layout.slots[1][2].get_center()
+ var way=(b-a).normalized()
+ var seen={}
+ var gaits={}
+ for id in game.cards:
+  var card: Dictionary=game.cards[id]
+  if card.kind=='trap':continue
+  var action={'id':id,'kind':'attack' if card.kind=='minion' else 'card','side':0,'origin':a,'destination':b,'impact':0.34,'defender':'wolf','target':{'side':1,'uid':1},'age':0.0,'resolved':false,'duration':0.8}
+  var moments={'spell':func():
+   s.spell(action)
+   for kind in ['damage','freeze','heal','armor','buff','debuff','stun','destroy','insight','mana']:s.touch(action,kind,b,3,0)}
+  if card.kind=='minion':
+   moments={
+    'attack':s.attack.bind(action),'strike':s.strike.bind(action,b,4),'finish':s.finish.bind(action,'wolf',b),
+    'guard':s.brace.bind(id,Rect2(b,Vector2(120,180)),way,0.1),'counter':s.counter.bind(id,b,3,way),
+    'herald':s.herald.bind(id,a,0.4),'arrive':s.arrive.bind(id,a),'clash':s.clash.bind(id,b,3),
+   }
+   if s.Recipes.DOME_DRAWING.has(id):moments.shield=s.shatter.bind(id,b,way)
+   if not card.get('token',false):moments.ability=func():
+    s.ability(id,a,0)
+    for kind in ['damage','freeze','stun','shield_gain']:s.reach(id,kind,a,b,2,0)
+   expect(not gaits.has(str(s.Recipes.GAIT.get(id))),'Two creatures move alike: '+id)
+   gaits[str(s.Recipes.GAIT.get(id))]=true
+   expect(not ('shield' in card.keywords) or s.Recipes.DOME_DRAWING.has(id),'Shield without its own drawing: '+id)
+  for moment in moments:
+   x.probe=[]
+   moments[moment].call()
+   var shapes=[]
+   for shape in x.probe:
+    # The numbered shock wave is always unique, so it does not count for the strike.
+    var name: String=shape.get_slice('.',0) if moment=='strike' else shape
+    if not shapes.has(name):shapes.append(name)
+   shapes.sort()
+   var key=moment+str(shapes)
+   expect(not shapes.is_empty(),'Moment without an effect: %s of %s'%[moment,id])
+   expect(not seen.has(key),'Same %s for %s and %s'%[moment,id,seen.get(key,'')])
+   seen[key]=id
+ for id in s.Recipes.ARMOR:
+  x.probe=[]
+  s.arm_hero(id,a)
+  expect(not seen.has('armor'+str(x.probe)),'Same armour: '+id)
+  seen['armor'+str(x.probe)]=id
+ for id in game.cards:
+  if game.cards[id].kind!='trap' and (game.cards[id].get('effect','')=='armor' or game.cards[id].has('armor')):expect(s.Recipes.ARMOR.has(id),'Armour without its own drawing: '+id)
+ x.probe=null
+ var airs={}
+ for book in [game.view.stage.SPELLS,game.view.stage.ABILITIES]:
+  for id in book:
+   if not book[id].has('air'):continue
+   var key=str([book[id].air,book[id].get('from',0)])
+   expect(not airs.has(key),'Same scenery for %s and %s'%[id,airs.get(key,'')])
+   airs[key]=id
+ x.clear()
+
+# The player reads the fight before it happens and can answer it.
+func check_combat_reading(game) -> void:
+ game.start_match()
+ var rules=game.rules
+ rules.players[1].hand=[]
+ rules.players[1].mana=0
+ var foe=rules.spawn(1,'golem')
+ game.view.prepare()
+ game.rival_elapsed=game.rival_interval()-game.INTENT_SECONDS-0.05
+ game.advance_battle(0.1)
+ expect(game.rival_intent.get('uid',-1)==foe.uid and game.active_actions.is_empty(),'The rival must announce its attack')
+ rules.freeze_unit(1,foe.uid)
+ game.advance_battle(0.1)
+ expect(game.rival_intent.is_empty() and game.view.floats.any(func(n):return n.text=='ATAQUE EVITADO'),'Freezing the attacker must avoid the blow')
+ game.advance_battle(1.0)
+ expect(rules.players[0].health==30,'An avoided blow must not hurt')
+ foe.frozen=0;foe.delay=0;foe.attacks=1
+ game.rival_elapsed=game.rival_interval()-game.INTENT_SECONDS
+ for i in range(16):game.advance_battle(0.1)
+ expect(rules.players[0].health==24,'An announced blow must land on the usual cadence')
+ # Orders given a moment before the creature is ready.
+ game.start_match()
+ rules.players[1].hand=[];rules.players[1].mana=0;game.rival_elapsed=-99.0
+ var unit=rules.spawn(0,'wolf')
+ unit.attacks=0;unit.delay=1.0
+ var hero={'side':1,'hero':true}
+ game.request_attack(unit.uid,hero)
+ expect(game.queued_attacks.size()==1 and game.active_actions.is_empty(),'An early order must be kept')
+ for i in range(16):game.advance_battle(0.1)
+ expect(rules.players[1].health==27 and game.queued_attacks.is_empty(),'The prepared attack must start by itself')
+ unit.attacks=0;unit.delay=4.0
+ game.request_attack(unit.uid,hero)
+ expect(game.queued_attacks.is_empty(),'An order far too early must be refused')
+ # The announced price of the trade is the price paid.
+ for pair in [['wolf','golem'],['panther','golem'],['knight','wolf'],['dragon','serpent'],['drake','treant'],['wolf','apprentice']]:
+  game.start_match()
+  var mine=rules.spawn(0,pair[0])
+  var other=rules.spawn(1,pair[1])
+  var target={'side':1,'uid':other.uid}
+  var told: Dictionary=rules.counter_preview(0,mine.uid,target)
+  var life=int(mine.health)
+  var shield: bool=mine.shield
+  rules.attack(0,mine.uid,target)
+  var suffered=0
+  for event in rules.events:
+   if event.kind=='damage' and event.target.get('uid',-1)==mine.uid:suffered+=int(event.amount)
+  if told.text.begins_with('−'):expect(suffered>0 and told.lethal==(mine.health<=0) and (told.lethal or suffered==-told.text.replace('−','-').to_int()),'Wrong trade preview: '+str(pair))
+  else:expect(suffered==0,'Unannounced damage: '+str(pair))
+  expect((told.text=='ESCUDO')==(shield and not mine.shield),'Wrong shield preview: '+str(pair))
 
 func check_finale(game) -> void:
  game.start_match()
