@@ -500,9 +500,43 @@ func advance_battle(delta: float) -> void:
  if rules.done:return
  release_queued(delta)
  release_attacks(delta)
- if rival_elapsed>=rival_interval() and not rules.done:
-  rival_elapsed=0
-  rival_action()
+ advance_rival()
+
+# The rival shows its attack before it happens. Removing, freezing or stunning the
+# attacker in that time avoids the blow; the cadence of the rival stays the same.
+const INTENT_SECONDS=0.9
+var rival_intent={}
+
+func advance_rival() -> void:
+ if rules.done:return
+ if not rival_intent.is_empty():
+  var plan: Dictionary=rival_intent
+  if not rules.can_attack(1,plan.uid,plan.target).ok:
+   var stopped=not rules.attack_readiness(1,plan.uid).ok
+   rival_intent={}
+   if stopped:
+    # Another plan has to be announced from the beginning.
+    rival_elapsed=minf(rival_elapsed,rival_interval()-INTENT_SECONDS)
+    view.avoided(plan)
+    audio_engine.play('armor_up',-5.0)
+    return
+ elif rival_elapsed>=rival_interval()-INTENT_SECONDS and rival_elapsed<rival_interval():
+  var plan=rules.ai_attack(target_locked)
+  if not plan.is_empty():
+   rival_intent=plan
+   audio_engine.play('grab',-9.0,0.72,{'event':'rival_intent'})
+ if rival_elapsed<rival_interval():return
+ if not rival_intent.is_empty():
+  # A target in the middle of its own blow is awaited for a moment.
+  if target_locked(rival_intent.target) and rival_elapsed<rival_interval()+1.0:return
+  var plan=rival_intent
+  rival_intent={}
+  if attack_target_check(1,plan.uid,plan.target).ok:
+   rival_elapsed=0
+   request_attack(plan.uid,plan.target,1)
+   return
+ rival_elapsed=0
+ rival_action()
 
 # A card dropped while another one is flying, or during the short global delay, is kept
 # and played as soon as it is legal.
@@ -527,7 +561,7 @@ func release_attacks(delta: float) -> void:
  for i in range(queued_attacks.size()-1,-1,-1):
   var order=queued_attacks[i]
   order.left-=delta
-  if order.left<=0 or not rules.can_attack(0,order.uid,order.target).ok:queued_attacks.remove_at(i)
+  if order.left<=0 or not rules.can_aim(0,order.uid,order.target).ok:queued_attacks.remove_at(i)
  for order in queued_attacks.duplicate():
   if attack_target_check(0,order.uid,order.target).ok:
    queued_attacks.erase(order)
@@ -632,7 +666,7 @@ func _process(delta: float) -> void:
   var buttons=[]
   for item in view.buttons:buttons.append({'id':item.id,'rect':rect_json(item.rect),'enabled':item.enabled})
   var latest={} if active_actions.is_empty() else active_actions.back()
-  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id,'stage':{'marks':view.stage.marks.map(func(m):return m.kind),'air':view.stage.air.visible,'history':view.stage.history},'reveal':view.reveal.get('id','')}
+  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id,'stage':{'marks':view.stage.marks.map(func(m):return m.kind),'air':view.stage.air.visible,'history':view.stage.history},'reveal':view.reveal.get('id',''),'rivalIntent':rival_intent,'queuedAttacks':queued_attacks}
   JavaScriptBridge.eval('window.__dungeonState='+JSON.stringify(snap))
 
 # Isolated benchmark. Uses the normal cast and death pipelines without the QA JSON snapshot.
@@ -854,7 +888,7 @@ func pointer_up() -> void:
     var target=assisted_target(pointer,func(t):return rules.can_play(0,int(released.index),t).ok) if targeted and view.layout.board_zone.has_point(pointer) else target_at(pointer)
     if cards[released.id].get('target','none')=='none' and not view.layout.board_zone.has_point(pointer) and target.is_empty():notify('Solte o feitiço sobre o tabuleiro.')
     else:request_play(int(released.index),target,-1,released.origin)
-  elif released.kind=='unit':request_attack(int(released.uid),assisted_target(pointer,func(t):return rules.can_attack(0,int(released.uid),t).ok))
+  elif released.kind=='unit':request_attack(int(released.uid),assisted_target(pointer,func(t):return rules.can_aim(0,int(released.uid),t).ok))
   elif released.kind=='power':request_power(assisted_target(pointer,func(t):return rules.can_power(0,t).ok))
   return
  if held.is_empty():return
@@ -1023,7 +1057,7 @@ func start_match() -> void:
  rules.ai_level=difficulty
  opponent_id=rules.opponent_index(int(profile.trophies))
  rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
- view.reset_effects();view.scenery=[];queued={};queued_attacks.clear()
+ view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={}
  view.vfx.warm_up()
  audio_engine.start_music();toast_time=0
  tutorial_visible=not profile.intro_seen
@@ -1141,7 +1175,15 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
 
 func player_attack_readiness(uid: int) -> Dictionary:
  if target_locked({'side':0,'uid':uid}):return rules.failure('Criatura em ação.')
- return rules.attack_readiness(0,uid)
+ return rules.aim_readiness(0,uid)
+
+# A legal order now or within the preparation time.
+func aim_target_check(uid: int,target: Dictionary) -> Dictionary:
+ var valid=rules.can_aim(0,uid,target)
+ if not valid.ok:return valid
+ if target_locked({'side':0,'uid':uid}):return rules.failure('Criatura em ação.')
+ if target_locked(target):return rules.failure('Alvo em ação.')
+ return valid
 
 func attack_target_check(side: int,uid: int,target: Dictionary) -> Dictionary:
  var valid=rules.can_attack(side,uid,target)
@@ -1155,11 +1197,12 @@ func request_attack(uid: int,target: Dictionary,side=0) -> void:
  var valid=attack_target_check(side,uid,target)
  if not valid.ok:
   if side!=0:return
-  if rules.can_attack(0,uid,target).ok and not target_locked({'side':0,'uid':uid}):
+  var aim=rules.can_aim(0,uid,target)
+  if aim.ok and not target_locked({'side':0,'uid':uid}):
    queued_attacks=queued_attacks.filter(func(order):return order.uid!=uid)
    queued_attacks.append({'uid':uid,'target':target,'left':QUEUE_SECONDS})
    selected_attacker=-1
-   notify('Ataque em seguida.')
+   notify('Ataque preparado.' if aim.has('wait') else 'Ataque em seguida.')
    return
   notify(valid.reason)
   return
@@ -1298,7 +1341,7 @@ func check_result() -> void:
    profile.trophies=maxi(0,int(profile.trophies)-10)
   trophy_change=int(profile.trophies)-trophies_before
   save_profile()
- panel='result';active_actions.clear();queued={};queued_attacks.clear();selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
+ panel='result';active_actions.clear();queued={};queued_attacks.clear();rival_intent={};selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
  if settled:return
  var sound='victory' if rules.outcome=='win' else 'defeat'
  if reduced_motion or rules.outcome=='draw':

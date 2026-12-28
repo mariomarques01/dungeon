@@ -493,7 +493,7 @@ func health_preview(side: int,selection: Dictionary,target: Dictionary) -> Strin
      return '−'+str(find_unit(target.side,target.uid).health)
     _:return ''
   'unit':
-   if not can_attack(side,selection.uid,target).ok:return ''
+   if not can_aim(side,selection.uid,target).ok:return ''
    var unit=find_unit(side,selection.uid)
    amount=effective_attack(side,unit)
    element=cards[unit.id].element
@@ -627,6 +627,38 @@ func can_attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var enemy=players[int(target.side)] if target.get('hero',false) else find_unit(int(target.side),int(target.uid))
  if enemy.health<=0:return failure('Alvo indisponível.')
  return {'ok':true}
+
+# In real time a creature takes its order a moment before it is ready.
+const PREPARE_SECONDS=1.5
+func aim_readiness(side: int,uid: int) -> Dictionary:
+ var ready=attack_readiness(side,uid)
+ if ready.ok or done or not realtime:return ready
+ var unit=find_unit(side,uid)
+ if unit and unit.health>0 and unit.attacks<=0 and unit.delay>0 and unit.delay<=PREPARE_SECONDS and effective_attack(side,unit)>0:return {'ok':true,'wait':float(unit.delay)}
+ return ready
+
+func can_aim(side: int,uid: int,target: Dictionary) -> Dictionary:
+ var ready=aim_readiness(side,uid)
+ if not ready.ok:return ready
+ if not target_exists(target) or int(target.side)==side:return failure('Escolha um inimigo.')
+ var enemy=players[int(target.side)] if target.get('hero',false) else find_unit(int(target.side),int(target.uid))
+ if enemy.health<=0:return failure('Alvo indisponível.')
+ return ready
+
+# What the attacker itself will suffer: {'text','lethal'}, or empty when nothing comes back.
+func counter_preview(side: int,uid: int,target: Dictionary) -> Dictionary:
+ if target.get('hero',false) or not can_aim(side,uid,target).ok:return {}
+ var unit=find_unit(side,uid)
+ var foe=find_unit(int(target.side),int(target.uid))
+ if cards[unit.id].get('ambush',false):return {'text':'SEM REVIDE','lethal':false}
+ var amount=effective_attack(int(target.side),foe)
+ if amount<=0:return {'text':'SEM REVIDE','lethal':false}
+ var modifier=elemental_modifier({'side':side,'uid':uid},cards[foe.id].element)
+ amount=maxi(0,amount+modifier)
+ if amount==0:return {'text':'RESISTE','lethal':false}
+ if unit.shield:return {'text':'ESCUDO','lethal':false}
+ var lost=int(unit.health) if 'poison' in foe.keywords else mini(amount,int(unit.health))
+ return {'text':'−'+str(lost),'lethal':lost>=int(unit.health)}
 
 func attack(side: int,uid: int,target: Dictionary) -> Dictionary:
  var valid=can_attack(side,uid,target)
