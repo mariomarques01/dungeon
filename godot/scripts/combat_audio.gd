@@ -17,6 +17,8 @@ var history: Array = []
 var enabled = true
 var duck = 0.0
 var music_level = -18.0
+# The score presses on with the match.
+const MUSIC_PACE=[1.0,1.05,1.10]
 
 func _init(owner) -> void:
  game=owner
@@ -42,7 +44,7 @@ func _init(owner) -> void:
 
 func update(delta: float) -> void:
  duck=maxf(0,duck-delta)
- if is_instance_valid(music): music.volume_db=lerpf(music.volume_db,music_level-(9.0 if duck>0 else 0.0),minf(1,delta*7))
+ if is_instance_valid(music): music.volume_db=lerpf(music.volume_db,music_level-(9.0 if duck>0 else 0.0),minf(1,delta*7));music.pitch_scale=lerpf(music.pitch_scale,MUSIC_PACE[game.rules.phase()] if game.screen=='battle' and not game.done else 1.0,minf(1,delta*0.8))
 
 func set_enabled(value: bool) -> void:
  enabled=value

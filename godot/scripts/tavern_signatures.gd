@@ -894,3 +894,127 @@ func touch(action: Dictionary,kind: String,at: Vector2,amount: int,index: int) -
    if side==0:beam(TETHER,at-Vector2(0,150),v.energy_bar().get_center(),80,0.65,'ice')
   _:return false
  return true
+
+# ------------------------------------------------------------------ defence and awakenings
+# A blow stopped at the exact instant: the star of that very card, and sparks thrown back.
+func parry(id: String,at: Vector2,way: Vector2) -> void:
+ var out=way if way!=Vector2.ZERO else Vector2.DOWN
+ var edge=at-out*unit_size().y*0.42
+ if id.is_empty():
+  dome(at,360,0.62,'hero',1,out)
+  x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.45,'gold')
+ else:
+  x.quad(CLASH,edge,Vector2.ONE*380,0.50,'gold',{'mode':index_of(id)})
+  cook(Recipes.COUNTER.get(id,[]),id,edge,-out)
+ x.emit(Vfx.STREAK,edge,Color('fff3b8'),22,{'speed':820,'direction':-out,'spread':46.0,'gravity':Vector2(0,380),'life':0.42,'scale':0.85})
+ x.flash(Color('fff0c0'),0.24)
+ x.shake(2)
+
+func hasten(at: Vector2,index: int) -> void:
+ x.quad(TORNADO,at-Vector2(0,20),Vector2(190,230),0.60,'lightning',{'delay':0.07*index})
+ x.emit(Vfx.STREAK,at+Vector2(0,50),tint('lightning',0),12,{'speed':520,'direction':Vector2.UP,'spread':14.0,'gravity':Vector2.ZERO,'scale':0.6,'life':0.45,'radius':46.0,'delay':0.07*index})
+
+# While the ribbon crosses the board the hero gathers its power.
+func awaken_herald(key: String,at: Vector2,side: int,seconds: float) -> void:
+ match key:
+  'elyra':
+   x.quad(ORB,at-Vector2(0,40),Vector2.ONE*260,seconds,'holyfire',{'grow':0.6})
+   x.emit(Vfx.FEATHER,at,tint('holyfire',0),16,{'speed':-210,'gravity':Vector2.ZERO,'radius':190.0,'life':seconds*0.8,'scale':0.5})
+  'brasa':
+   # The ground under every creature that will burn is lit beforehand.
+   for point in x.enemy_points(side):x.quad(Vfx.CIRCLE,point,Vector2(220,180),seconds,'fire',{'ground':true})
+   x.quad(FLAMES,at-Vector2(0,20),Vector2(330,300),seconds,'fire')
+   x.emit(Vfx.EMBER,at,tint('fire'),24,{'speed':-260,'gravity':Vector2.ZERO,'radius':220.0,'life':seconds*0.7,'scale':0.5})
+  'musgar':
+   for i in range(4):x.quad(ROOTS,at+Vector2((i-1.5)*88,54),Vector2(130,150+24*(i%2)),seconds,'nature',{'delay':0.10*i})
+   x.emit(Vfx.LEAF,at,tint('nature'),18,{'speed':170,'gravity':Vector2(0,-60),'radius':120.0,'life':seconds*0.8,'scale':0.45})
+  'granito':
+   x.quad(WALL,at+Vector2(0,40),Vector2(360,170),seconds,'earth',{'mode':1})
+   for i in range(3):x.emit(Vfx.ROCK,at+Vector2((i-1)*110,70),Color(0.80,0.70,0.58),9,{'speed':360,'direction':Vector2.UP,'spread':20.0,'gravity':Vector2(0,620),'life':0.9,'scale':0.5,'delay':0.32*i})
+  'zefira':
+   for way in [-1,1]:x.quad(TORNADO,at+Vector2(way*150,30),Vector2(150,260),seconds,'lightning',{'from':at+Vector2(way*250,30),'to':at+Vector2(way*70,30)})
+   x.emit(Vfx.FEATHER,at,Color('dfe6ff'),16,{'speed':260,'gravity':Vector2(120,-60),'radius':150.0,'life':seconds*0.7,'scale':0.46})
+  'nevia':
+   x.quad(SPIKES,at+Vector2(0,36),Vector2(400,190),seconds,'ice')
+   x.quad(Vfx.SHIELD,at,Vector2.ONE*260,seconds,'ice',{'delay':0.2})
+   x.emit(Vfx.SHARD,at,tint('ice',0),20,{'speed':-250,'gravity':Vector2.ZERO,'radius':210.0,'life':seconds*0.6,'scale':0.5})
+  'malgruk':
+   x.quad(Vfx.VORTEX,at,Vector2.ONE*460,seconds,'dark')
+   x.emit(Vfx.SKULL,at+Vector2(0,60),tint('bone'),8,{'speed':150,'direction':Vector2.UP,'spread':50.0,'gravity':Vector2(0,-60),'radius':110.0,'life':seconds*0.8,'scale':0.5})
+
+func awaken(key: String,at: Vector2,side: int) -> void:
+ var foes=row_center(1-side)
+ var own=row_center(side)
+ var w: float=v.layout.w
+ match key:
+  'elyra':
+   x.quad(WINGS,at-Vector2(0,30),Vector2(760,470),1.15,'holyfire')
+   x.quad(PILLAR,at-Vector2(0,330),Vector2(300,980),1.10,'gold')
+   x.emit(Vfx.FEATHER,at-Vector2(0,60),Color('fff1c4'),26,{'speed':430,'gravity':Vector2(0,150),'scale':0.55,'life':1.4,'radius':60.0})
+   x.flash(tint('holyfire'),0.30)
+   x.shake(2)
+  'brasa':
+   x.quad(Vfx.FIRE,at,Vector2.ONE*560,0.95,'fire')
+   x.quad(CONE,(at+foes)/2,Vector2(at.distance_to(foes)*1.15,w*0.62),0.75,'fire',{'rotation':(foes-at).angle()})
+   x.emit(Vfx.EMBER,at,tint('fire',0),34,{'speed':760,'direction':Vector2.DOWN,'spread':62.0,'gravity':Vector2(0,120),'life':1.0,'scale':0.62})
+   x.flash(tint('fire'),0.34)
+   x.shake(3)
+  'musgar':
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*560,1.20,'nature')
+   for unit in v.unit_views.values():
+    if unit.side==side:beam(TETHER,at,unit.rect.get_center(),120,0.95,'nature')
+   for i in range(5):x.quad(ROOTS,Vector2(v.layout.slots[side][i].get_center().x,own.y+70),Vector2(120,130),1.0,'moss',{'delay':0.06*i})
+   x.emit(Vfx.LEAF,at,tint('nature'),30,{'speed':470,'gravity':Vector2(0,170),'scale':0.52,'life':1.5})
+   x.shake(1)
+  'granito':
+   x.quad(WALL,at+Vector2(0,86 if side==1 else -86),Vector2(w*0.74,140),1.50,'earth')
+   x.quad(Vfx.CRACKS,at,Vector2(w*0.8,430),2.6,'earth',{'ground':true})
+   x.quad(Vfx.DUST,at+Vector2(0,80),Vector2(w*0.9,300),1.0,'earth')
+   x.emit(Vfx.ROCK,at,Color(0.84,0.74,0.60),30,{'speed':620,'gravity':Vector2(0,1000),'scale':0.62,'life':1.0,'radius':120.0})
+   x.shake(4)
+  'zefira':
+   # The hurricane sweeps the row from wall to wall.
+   x.quad(TORNADO,own,Vector2(330,470),1.10,'lightning',{'from':Vector2(-60,own.y),'to':Vector2(w+60,own.y)})
+   for i in range(3):x.quad(Vfx.SLASH,own+Vector2((i-1)*w*0.28,0),Vector2.ONE*320,0.45,'lightning',{'delay':0.20*i,'rotation':0.5-0.5*i})
+   x.quad(Vfx.BOLT,at-Vector2(0,170),Vector2(280,430),0.42,'lightning')
+   x.emit(Vfx.STREAK,Vector2(0,own.y),tint('lightning',0),26,{'speed':1100,'direction':Vector2.RIGHT,'spread':12.0,'gravity':Vector2.ZERO,'life':0.8,'scale':0.8,'radius':90.0})
+   x.shake(2)
+  'nevia':
+   x.quad(Vfx.ICE,at,Vector2.ONE*520,0.95,'ice')
+   x.quad(Vfx.BLIZZARD,foes,Vector2(w*1.25,430),1.70,'ice')
+   x.emit(Vfx.SHARD,at,tint('ice'),26,{'speed':720,'direction':Vector2.DOWN,'spread':70.0,'gravity':Vector2(0,420),'scale':0.62,'life':0.8})
+   x.flash(tint('ice'),0.26)
+   x.shake(2)
+  'malgruk':
+   x.quad(SKULL,at,Vector2.ONE*430,1.15,'dark',{'grow':0.45})
+   beam(TETHER,x.hero_at(1-side),at,150,1.0,'dark',{'delay':0.08})
+   for way in [-1,1]:x.quad(Vfx.CIRCLE,own+Vector2(way*90,0),Vector2(230,190),1.0,'dark',{'ground':true})
+   x.emit(Vfx.SMOKE,at,Color(0.20,0.05,0.32,0.75),16,{'speed':320,'gravity':Vector2(0,-40),'scale':2.3,'life':1.2})
+   x.shake(3)
+
+# What an awakening or the storm does to each body. False leaves it to the common effects.
+func awaken_touch(key: String,kind: String,at: Vector2,index: int) -> bool:
+ var delay=0.06*index
+ match [key,kind]:
+  ['brasa','damage']:
+   x.quad(FLAMES,at-Vector2(0,40),Vector2(210,290),0.85,'fire',{'delay':delay})
+   x.emit(Vfx.EMBER,at,tint('fire',0),14,{'speed':330,'gravity':Vector2(0,-190),'life':0.8,'scale':0.5,'delay':delay})
+  ['nevia','damage']:
+   x.quad(SPIKES,at+Vector2(0,20),Vector2(210,200),0.80,'ice',{'delay':delay})
+   x.emit(Vfx.SHARD,at,tint('ice',0),12,{'speed':420,'gravity':Vector2(0,700),'scale':0.5,'delay':delay})
+  ['musgar','heal']:x.emit(Vfx.CROSS,at,tint('heal'),12,{'speed':170,'gravity':Vector2(0,-200),'life':1.0,'scale':0.48,'radius':56.0})
+  ['musgar','buff']:
+   x.quad(Vfx.BLOOM,at,Vector2.ONE*250,0.80,'blossom',{'delay':0.25+delay})
+   x.emit(Vfx.LEAF,at+Vector2(0,60),tint('nature'),9,{'speed':300,'direction':Vector2.UP,'spread':30.0,'gravity':Vector2(0,120),'scale':0.45,'delay':0.25+delay})
+  ['malgruk','damage']:
+   x.quad(Vfx.CLAWS,at,Vector2.ONE*310,0.55,'dark')
+   x.emit(Vfx.DROP,at,tint('dark'),12,{'speed':310,'gravity':Vector2(0,620),'scale':0.4})
+  ['malgruk','heal']:x.emit(Vfx.SMOKE,at,Color(0.45,0.10,0.60,0.6),8,{'speed':-160,'gravity':Vector2.ZERO,'radius':130.0,'scale':1.3,'life':0.6})
+  ['storm','damage'],['storm','blocked']:
+   var tall: float=v.layout.h*0.62
+   x.quad(Vfx.BOLT,at-Vector2(0,tall/2-16),Vector2(300,tall),0.50,'arcane',{'delay':delay})
+   x.quad(Vfx.RING,at,Vector2.ONE*340,0.45,'arcane',{'delay':delay})
+   x.emit(Vfx.STREAK,at,tint('arcane',0),16,{'speed':560,'life':0.42,'scale':0.75,'delay':delay})
+   x.shake(2)
+  _:return false
+ return true

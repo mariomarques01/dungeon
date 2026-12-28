@@ -87,7 +87,7 @@ func forget() -> void:
 # What counts as progress. Preferences and the daily missions change by themselves on
 # every device, so they never raise a question.
 const PROGRESS=['coins','xp','wins','losses','trophies','chests','unlocked_cards','campaign','deck']
-const PREFERENCES=['difficulty','arena_theme','reduced_motion','intro_seen']
+const PREFERENCES=['difficulty','arena_theme','reduced_motion','intro_seen','guard_seen']
 
 func mark_of(profile: Dictionary) -> String:
  var counted={}

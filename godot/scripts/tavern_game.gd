@@ -22,7 +22,7 @@ var difficulty=Rules.DEFAULT_AI_LEVEL
 var emotes_open=false
 var emote_text=''
 var emote_time=0.0
-var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'reduced_motion':false}
+var profile={'deck':Rules.DEFAULT_DECK.duplicate(),'coins':0,'xp':0,'wins':0,'losses':0,'intro_seen':false,'guard_seen':false,'reduced_motion':false}
 var reduced_motion=false
 var arena_theme=0
 var parallax_contact=false
@@ -469,6 +469,7 @@ func apply_profile(data: Variant) -> void:
   reduced_motion=data.get('reduced_motion',false)==true
   profile.reduced_motion=reduced_motion
   profile.intro_seen=data.get('intro_seen',data.get('support_hint_seen',false))==true
+  profile.guard_seen=data.get('guard_seen',false)==true
   if data.get('deck',null) is Array:profile.deck=rules.migrate_deck(data.deck)
   for key in ['coins','xp','wins','losses']:profile[key]=maxi(0,int(data.get(key,0)))
  profile.difficulty=difficulty
@@ -535,13 +536,12 @@ func layout_board() -> void:
  if is_inside_tree():
   var camera=Transform2D.IDENTITY
   if screen=='battle' and (panel.is_empty() or view and view.falling()) and view:
-   var zoom: float=view.vfx.zoom()
-   camera=Transform2D(0,Vector2(zoom,zoom),0,size*0.5*(1.0-zoom)+view.camera_offset()*factor)
+   var zoom: float=view.vfx.zoom()*view.fall_zoom()
+   camera=Transform2D(0,Vector2(zoom,zoom),0,(board_transform*view.fall_focus() if view.falling() else size*0.5)*(1.0-zoom)+view.camera_offset()*factor)
   get_viewport().canvas_transform=camera
  art_layer.position=board_transform.origin;art_layer.scale=Vector2(factor,factor)
  overlay.position=board_transform.origin;overlay.scale=Vector2(factor,factor)
 
-const ENERGY_SECONDS=3.0
 var energy_elapsed=0.0
 var rival_elapsed=0.0
 var rival_energy=0.0
@@ -552,9 +552,10 @@ func advance_battle(delta: float) -> void:
  var charging: bool=player.mana<player.max_mana
  if charging:
   energy_elapsed+=delta
-  var earned=floori(energy_elapsed/ENERGY_SECONDS)
+  var pace: float=rules.energy_seconds()
+  var earned=floori(energy_elapsed/pace)
   player.mana=mini(player.max_mana,player.mana+earned)
-  energy_elapsed=fmod(energy_elapsed,ENERGY_SECONDS)
+  energy_elapsed=fmod(energy_elapsed,pace)
  if player.mana>=player.max_mana:
   energy_elapsed=0.0
   if charging:audio_engine.play('shimmer',-6.0)
@@ -563,10 +564,15 @@ func advance_battle(delta: float) -> void:
   audio_engine.play('ready',-8.0,1.0,{'event':'cooldown_ready'})
  var rival=rules.players[1]
  rival_energy+=delta
- rival.mana=mini(10,rival.mana+floori(rival_energy/ENERGY_SECONDS))
- rival_energy=fmod(rival_energy,ENERGY_SECONDS)
- rival_elapsed+=delta
+ rival.mana=mini(10,rival.mana+floori(rival_energy/rules.energy_seconds()))
+ rival_energy=fmod(rival_energy,rules.energy_seconds())
+ # A hero that is awakening does not act.
+ if awakening.get('side',-1)!=1:rival_elapsed+=delta
  advance_actions(delta)
+ if rules.done:return
+ guard_left=maxf(0,guard_left-delta)
+ advance_awakening(delta)
+ advance_phase(delta)
  if rules.done:return
  release_queued(delta)
  release_attacks(delta)
@@ -577,13 +583,114 @@ func advance_battle(delta: float) -> void:
 const INTENT_SECONDS=0.9
 var rival_intent={}
 
+# Who awakens, and how long until it happens. The room announces it first.
+const AWAKEN_SECONDS=1.6
+var awakening={}
+
+func advance_awakening(delta: float) -> void:
+ if awakening.is_empty():
+  for side in [1,0]:
+   if not rules.awakening_due(side):continue
+   awakening={'side':side,'left':AWAKEN_SECONDS,'power':rules.awakening(side)}
+   if side==1:drop_intent()
+   view.herald_awakening(awakening)
+   audio_engine.play('legendary',-2.0,0.90 if side==1 else 1.08,{'event':'awaken'})
+   vibrate([30,40,30])
+   return
+  return
+ awakening.left-=delta
+ if awakening.left>0:return
+ var power: Dictionary=awakening.power
+ var side: int=awakening.side
+ awakening={}
+ if side==1:rival_elapsed=0.0
+ var at=view.target_center({'side':side,'hero':true})
+ happen(rules.awaken.bind(side),{'kind':'awaken','id':power.key,'side':side,'element':power.element,'fx':power.fx,'origin':at,'destination':at})
+
+# A change of the board that no card or creature caused.
+func happen(rule: Callable,action: Dictionary) -> void:
+ var before=rules.players.duplicate(true)
+ var result: Dictionary=rule.call()
+ if not result.ok:return
+ view.happened(action)
+ view.ingest(result.events,before,action)
+ play_events(result.events,action.element,before,action)
+ check_result()
+
+func advance_phase(delta: float) -> void:
+ match rules.advance_clock(delta):
+  'surge':
+   view.phase_changed(1)
+   audio_engine.play('energy_full',0.0,1.0,{'event':'surge'})
+  'storm':
+   view.phase_changed(2)
+   audio_engine.play('hit_lightning',0.0,0.75,{'event':'storm'})
+  'strike':
+   happen(rules.storm_strike,{'kind':'storm','id':'storm','side':-1,'element':'wind','fx':'storm','origin':view.layout.board_zone.get_center(),'destination':view.layout.board_zone.get_center()})
+
+# ------------------------------------------------------------------ defence
+# Tapping the target of a rival's blow defends it. It costs energy while the blow is only
+# announced; at the instant of the blow it is free. Then the shield recharges.
+const PERFECT_SECONDS=0.10
+var guard_left=0.0
+var duel_guards=0
+var duel_perfect=0
+var duel_best=0
+
+# The blow of the rival that is coming to this target: the announced plan or the action.
+func incoming_blow(target: Dictionary) -> Dictionary:
+ if target.is_empty() or int(target.side)!=0:return {}
+ for action in active_actions:
+  if action.kind=='attack' and action.side==1 and not action.resolved and same_target(action.target,target):return action
+ if not rival_intent.is_empty() and same_target(rival_intent.target,target):return rival_intent
+ return {}
+
+func same_target(a: Dictionary,b: Dictionary) -> bool:
+ return a.get('side')==b.get('side') and a.get('hero',false)==b.get('hero',false) and int(a.get('uid',-1))==int(b.get('uid',-1))
+
+func perfect_moment(blow: Dictionary) -> bool:
+ return blow.has('age') or rival_interval()-rival_elapsed<=PERFECT_SECONDS
+
+# Returns whether the tap was a defence, valid or not.
+func try_guard(target: Dictionary) -> bool:
+ var blow=incoming_blow(target)
+ if blow.is_empty() or blow.has('guard') or rules.done:return false
+ if guard_left>0:
+  notify('Defesa recarregando: %d s.'%ceili(guard_left))
+  return true
+ var perfect=perfect_moment(blow)
+ if not perfect:
+  if rules.players[0].mana-reserved_energy(0)<Rules.GUARD_COST:
+   notify('Defender antes do golpe custa 1 de energia.')
+   return true
+  rules.players[0].mana-=Rules.GUARD_COST
+ blow.guard=Rules.GUARD_AMOUNT
+ blow.perfect=perfect
+ guard_left=Rules.GUARD_SECONDS
+ duel_guards+=1
+ if perfect:duel_perfect+=1
+ view.raise_guard(blow,perfect)
+ audio_engine.play('armor_up',-2.0,1.25 if perfect else 1.0,{'event':'guard'})
+ vibrate(18)
+ if not profile.guard_seen:
+  profile.guard_seen=true
+  save_profile()
+ return true
+
+# A plan that will not happen gives back its defence.
+func drop_intent() -> void:
+ if rival_intent.has('guard'):
+  guard_left=0.0
+  if not rival_intent.perfect:rules.players[0].mana=mini(10,int(rules.players[0].mana)+Rules.GUARD_COST)
+ rival_intent={}
+
 func advance_rival() -> void:
- if rules.done:return
+ if rules.done or awakening.get('side',-1)==1:return
  if not rival_intent.is_empty():
   var plan: Dictionary=rival_intent
   if not rules.can_attack(1,plan.uid,plan.target).ok:
    var stopped=not rules.attack_readiness(1,plan.uid).ok
-   rival_intent={}
+   drop_intent()
    if stopped:
     # Another plan has to be announced from the beginning.
     rival_elapsed=minf(rival_elapsed,rival_interval()-INTENT_SECONDS)
@@ -594,17 +701,21 @@ func advance_rival() -> void:
   var plan=rules.ai_attack(target_locked)
   if not plan.is_empty():
    rival_intent=plan
+   if not profile.guard_seen and guard_left<=0 and not tutorial_visible:notify('Toque no alvo para defender. No instante do golpe é grátis!')
    audio_engine.play('grab',-9.0,0.72,{'event':'rival_intent'})
  if rival_elapsed<rival_interval():return
  if not rival_intent.is_empty():
   # A target in the middle of its own blow is awaited for a moment.
   if target_locked(rival_intent.target) and rival_elapsed<rival_interval()+1.0:return
   var plan=rival_intent
-  rival_intent={}
   if attack_target_check(1,plan.uid,plan.target).ok:
+   rival_intent={}
    rival_elapsed=0
    request_attack(plan.uid,plan.target,1)
+   for key in ['guard','perfect']:
+    if plan.has(key):active_actions.back()[key]=plan[key]
    return
+  drop_intent()
  rival_elapsed=0
  rival_action()
 
@@ -736,7 +847,7 @@ func _process(delta: float) -> void:
   var buttons=[]
   for item in view.buttons:buttons.append({'id':item.id,'rect':rect_json(item.rect),'enabled':item.enabled})
   var latest={} if active_actions.is_empty() else active_actions.back()
-  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id,'stage':{'marks':view.stage.marks.map(func(m):return m.kind),'air':view.stage.air.visible,'history':view.stage.history},'reveal':view.reveal.get('id',''),'rivalIntent':rival_intent,'queuedAttacks':queued_attacks}
+  var snap={'environment':{'theme':profile.arena_theme,'portrait':portrait,'offset':[view.room.offset.x,view.room.offset.y],'light':[view.room.room_light.r,view.room.room_light.g,view.room.room_light.b]},'difficulty':difficulty,'nextCard':rules.next_card(0) if screen=='battle' else '','emote':emote_text if emote_time>0 else '','tutorial':tutorial_visible,'screen':screen,'panel':panel,'busy':not active_actions.is_empty(),'actions':active_actions,'drag':drag,'preview':view.drag_preview(),'selected':selected_card,'attackTargets':view.manual_attack_targets(),'logical':{'x':logical_size.x,'y':logical_size.y},'transform':{'scale':board_transform.x.x,'x':board_transform.origin.x,'y':board_transform.origin.y},'players':rules.players,'active':rules.active,'turn':rules.turn,'done':rules.done,'outcome':rules.outcome,'handViews':hand,'unitViews':units,'heroes':[rect_json(view.layout.player_hero),rect_json(view.layout.enemy_hero)],'drop':rect_json(view.layout.player_drop),'buttons':buttons,'profile':profile,'sound':sound_on,'speed':speed,'musicPlaying':audio_engine.music.playing and not audio_engine.music.stream_paused,'animation':latest,'animationTime':latest.get('age',0),'effectHistory':view.effect_history,'deathProfiles':view.ghosts.map(func(g):return {'id':g.id,'element':g.element}),'scenery':view.scenery.map(func(effect):return {'element':effect.element,'age':effect.age}),'modalRect':rect_json(view.panel_rect()),'overlayZ':overlay.z_index,'audioHistory':audio_engine.history,'toast':toast_text if toast_time>0 else '','collection':view.collection_views.map(func(item):return {'id':item.id,'rect':rect_json(item.rect),'action':rect_json(item.action),'count':item.count}),'inspect':inspect_id,'stage':{'marks':view.stage.marks.map(func(m):return m.kind),'air':view.stage.air.visible,'history':view.stage.history},'reveal':view.reveal.get('id',''),'rivalIntent':rival_intent,'awakening':awakening,'phase':rules.phase(),'elapsed':rules.elapsed,'guards':[duel_guards,duel_perfect,guard_left],'queuedAttacks':queued_attacks}
   JavaScriptBridge.eval('window.__dungeonState='+JSON.stringify(snap))
 
 # Isolated benchmark. Uses the normal cast and death pipelines without the QA JSON snapshot.
@@ -868,6 +979,11 @@ func _input(event: InputEvent) -> void:
     if target.has('uid'):inspect_id=rules.find_unit(target.side,target.uid).id
  elif event is InputEventMouseMotion and event.device!=-1:
   pointer=board_transform.affine_inverse()*event.position;pointer_move()
+ elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE and screen=='battle' and panel.is_empty() and inspect_id.is_empty():
+  # The keyboard defends whatever is about to be hit, the nearest blow first.
+  for action in active_actions+[rival_intent]:
+   if action.has('target') and action.get('side',1)==1 and action.get('kind','attack')=='attack' and not action.get('resolved',false) and try_guard(action.target):break
+  get_viewport().set_input_as_handled()
  elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
   escape()
   get_viewport().set_input_as_handled()
@@ -915,6 +1031,8 @@ func pointer_down() -> void:
   audio_engine.play('lift',-3.0,randf_range(0.95,1.06))
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
+ # A creature that can still act keeps its drag: its defence waits for the release.
+ if selected_card<0 and selected_attacker<0 and (target.get('hero',false) or not player_attack_readiness(int(target.get('uid',-1))).ok) and try_guard(target):return
  if selected_card>=0:
   var selected=selected_card;selected_card=-1
   if cards[rules.players[0].hand[selected]].kind=='minion' and view.layout.player_drop.has_point(pointer):request_play(selected,{},drop_position(pointer))
@@ -982,6 +1100,7 @@ func pointer_up() -> void:
   'unit':
    var ready=player_attack_readiness(held.uid)
    tutorial_visible=false
+   if try_guard({'side':0,'uid':int(held.uid)}):return
    if ready.ok:
     selected_attacker=int(held.uid)
     audio_engine.play('grab',-3.0,randf_range(0.95,1.05))
@@ -1080,6 +1199,7 @@ func activate_button(id: String) -> void:
    notify('Nova carta: '+str(cards[result.id].name))
   'solar':request_solar()
   'combo':notify('Combo: jogue 2 cartas seguidas do mesmo elemento.')
+  'clock':notify(['Aos 1:30 a energia acelera. Aos 3:00 começa a tempestade.','Energia mais rápida. Aos 3:00 raios atingem os dois heróis.','Raios cada vez mais fortes atingem os dois heróis.'][rules.phase()])
   'start':start_match()
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
   'home':
@@ -1161,7 +1281,8 @@ func start_match(stage: int=-1) -> void:
   rules.start(profile.deck,rules.campaign_deck(stage),qa_seed,true)
   rules.prepare_stage(stage)
  else:rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
- view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={}
+ view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={};awakening={};guard_left=0.0;duel_guards=0;duel_perfect=0;duel_best=0
+ rules.opponent=opponent_id
  view.vfx.warm_up()
  audio_engine.start_music();toast_time=0
  if stage>=0:notify(Rules.CAMPAIGN[stage].twist)
@@ -1220,7 +1341,7 @@ func resolve_action(action: Dictionary) -> void:
  var before=rules.players.duplicate(true)
  var result: Dictionary
  match action.kind:
-  'attack':result=rules.attack(action.side,action.uid,action.target)
+  'attack':result=rules.attack(action.side,action.uid,action.target,int(action.get('guard',0)),action.get('perfect',false))
   'card':result=rules.play(action.side,action.index,action.target,action.position)
   'power':
    if action.id=='solar':
@@ -1250,7 +1371,7 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
  var in_hand: bool=side==0 and index>=0 and index<rules.players[0].hand.size()
  if in_hand and (rules.players[0].play_delay>0 or card_pending(0) or (valid.ok and target_locked(target))):
   # The point that recharges while the card waits already counts.
-  var soon=1 if energy_elapsed+1.0>=ENERGY_SECONDS else 0
+  var soon=1 if energy_elapsed+1.0>=rules.energy_seconds() else 0
   if rules.card_cost(0,rules.players[0].hand[index])>rules.players[0].mana-reserved_energy(0)+soon:
    notify('Energia insuficiente.')
    return
@@ -1359,7 +1480,9 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
   var dealt=0
   for event in events:
    if event.kind=='card' and event.side==0:record_duel_element(event.id)
-   if event.kind=='damage' and event.target.side==1:dealt+=int(event.amount)
+   if event.kind=='damage' and event.target.side==1:
+    dealt+=int(event.amount)
+    if action.get('side',-1)==0:duel_best=maxi(duel_best,int(event.amount))
   if dealt>0:
    var changed=refresh_daily(local_mission_day())
    if daily_progress(2,dealt) or changed:save_profile()
@@ -1469,7 +1592,7 @@ func check_result() -> void:
   profile.xp+=result_xp
   save_profile()
  toast_time=0
- panel='result';active_actions.clear();queued={};queued_attacks.clear();rival_intent={};selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
+ panel='result';active_actions.clear();queued={};queued_attacks.clear();rival_intent={};awakening={};selected_card=-1;selected_attacker=-1;drag={};press={};inspect_id='';view.pointer_trail=[];view.result_time=0;audio_engine.finish_music()
  if settled:return
  var sound='victory' if rules.outcome=='win' else 'defeat'
  if reduced_motion or rules.outcome=='draw':

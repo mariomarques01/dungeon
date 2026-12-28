@@ -1,11 +1,12 @@
 extends SceneTree
 # Balance simulation: AI against AI in realtime with random legal decks.
-# godot --headless --path godot --script "$PWD/scripts/balance_sim.gd" -- MATCHES SEED OUT.csv [starter]
+# godot --headless --path godot --script "$PWD/scripts/balance_sim.gd" -- MATCHES SEED OUT.csv [starter [GUARDED]]
 # Each line: result for side 0 (1, 0.5, 0), seconds, then copies in deck 0 minus deck 1 and plays per card.
 const Rules=preload('res://scripts/tavern_rules.gd')
 const STEP=0.25
 var ids: Array=[]
 var cards: Dictionary
+var guarded=0.0
 var rng=RandomNumberGenerator.new()
 
 func random_deck(rules) -> Array:
@@ -18,10 +19,18 @@ func random_deck(rules) -> Array:
  return pool.slice(0,30)
 
 # The game AI plays index 1; mirroring the sides lets it play both.
+var guard_ready=0.0
+
+func defend(rules,side: int) -> int:
+ if side==0 or rules.elapsed<guard_ready or rng.randf()*100.0>=guarded:return 0
+ guard_ready=rules.elapsed+Rules.GUARD_SECONDS
+ return Rules.GUARD_AMOUNT
+
 func act(rules,side: int,plays: Array) -> void:
  if side==0:rules.players.reverse()
  var plan=rules.ai_attack()
- if not plan.is_empty():rules.attack(1,plan.uid,plan.target)
+ # Optional fifth argument: how many of the rival's blows, in percent, the player tries to defend.
+ if not plan.is_empty():rules.attack(1,plan.uid,plan.target,defend(rules,side))
  else:
   plan={} if rules.ai_saving() else rules.ai_play()
   if not plan.is_empty():
@@ -33,6 +42,7 @@ func act(rules,side: int,plays: Array) -> void:
 
 func _initialize() -> void:
  var args=OS.get_cmdline_user_args()
+ guarded=float(args[4]) if args.size()>4 else 0.0
  cards=JSON.parse_string(FileAccess.get_file_as_string('res://tavern_assets/cards.json'))
  var rules=Rules.new(cards)
  ids=cards.keys().filter(func(id):return rules.collectible(id));ids.sort()
@@ -45,6 +55,9 @@ func _initialize() -> void:
   rules.ai_level=1
   rules.start(decks[0],decks[1],rng.randi_range(0,1<<30),true)
   rules.players[0].max_mana=10
+  guard_ready=0.0
+  # Awakenings are not mirrored, so they only enter the match against the real rivals.
+  if starter:rules.opponent=game%6
   var plays=[[],[]]
   for side in range(2):plays[side].resize(ids.size());plays[side].fill(0)
   var time=0.0
@@ -53,9 +66,13 @@ func _initialize() -> void:
   while not rules.done and time<600:
    time+=STEP;energy+=STEP
    rules.advance_cooldowns(STEP)
-   if energy>=3.0:
-    energy-=3.0
+   if energy>=rules.energy_seconds():
+    energy-=rules.energy_seconds()
     for player in rules.players:player.mana=mini(10,player.mana+1)
+   if rules.advance_clock(STEP)=='strike':rules.storm_strike()
+   if starter:
+    for side in range(2):
+     if rules.awakening_due(side):rules.awaken(side)
    for side in [0,1] if game%2==0 else [1,0]:
     clocks[side]+=STEP
     if clocks[side]>=1.5 and not rules.done:

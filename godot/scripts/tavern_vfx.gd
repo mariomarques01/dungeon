@@ -1153,6 +1153,16 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
  v.stage.touched(event,at,action,cause,index)
  var amount=int(event.get('amount',0))
  var blow=event.kind in ['damage','shield_break']
+ if event.kind=='guard':
+  if event.perfect:signs.parry(victim,at,direction)
+  return
+ if event.kind=='haste':
+  signs.hasten(at,index)
+  return
+ if action.get('kind','') in ['awaken','storm'] and event.kind!='shield_break':
+  if signs.awaken_touch(action.id,event.kind,at,index):
+   if blow and not victim.is_empty():signs.hurt(victim,at,amount)
+   return
  if event.kind=='damage' and int(event.get('modifier',0))!=0:signs.affinity(event,at,victim,direction)
  if not cause.is_empty() and signs.reach(cause.id,event.kind,cause.at,at,amount,index):
   if blow:

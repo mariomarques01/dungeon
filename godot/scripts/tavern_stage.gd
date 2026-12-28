@@ -59,6 +59,16 @@ const ABILITIES={
  'sentinel':{'tone':'ice','wave':0.9},
  'warlord':{'tone':'bite','torch':FLARE,'wave':1.2},
 }
+# The heroes awaken: each one changes the room in its own way.
+const AWAKENINGS={
+ 'elyra':{'from':7,'tone':'holyfire','torch':FLARE,'wave':1.4,'air':SHAFTS},
+ 'brasa':{'from':4,'tone':'fire','torch':FLARE,'wave':1.8,'air':FLAMES,'fall':'ember'},
+ 'musgar':{'from':3,'tone':'nature','torch':FLARE,'wave':0.8,'air':VINES},
+ 'granito':{'from':2,'tone':'earth','wave':2.2,'air':QUAKE,'fall':'stone'},
+ 'zefira':{'from':3,'tone':'lightning','torch':OUT,'wave':1.0,'air':STORM},
+ 'nevia':{'from':3,'tone':'ice','torch':OUT,'wave':0.7,'air':CREEP,'fall':'snow'},
+ 'malgruk':{'from':3,'tone':'dark','torch':OUT,'wave':1.2,'air':VOID},
+}
 # Matter that ends another when both meet on the same spot.
 const QUENCH={SCORCH:[FROST,GROWTH,PUDDLE],FROST:[SCORCH,PUDDLE],GROWTH:[SCORCH,CRACK]}
 
@@ -479,6 +489,37 @@ func landed(id: String,at: Vector2) -> void:
   mark(CRACK,at,wide*3.2,'earth',MARK_SECONDS,0.0,id)
   fall('stone')
   v.crowd_until=v.clock+1.4
+
+func awaken(key: String,at: Vector2,now: bool) -> void:
+ if quiet() or not AWAKENINGS.has(key):return
+ var scene: Dictionary=AWAKENINGS[key]
+ note(key,'awaken' if now else 'herald')
+ if not now:
+  torches(scene.get('torch',FLARE),1.8)
+  atmosphere(scene.air,scene.tone,2.6,scene.from)
+  return
+ river(scene.tone)
+ play(scene,at)
+ mark(TONE_MARK[scene.tone],at,v.layout.w*0.34,scene.tone,MARK_SECONDS)
+ v.crowd_until=v.clock+1.2
+
+# The clock of the match: first the river overflows, then the storm arrives.
+func quicken(phase: int) -> void:
+ if quiet():return
+ var middle=Vector2(v.layout.w/2,v.layout.h*0.452)
+ river('ice' if phase==1 else 'lightning')
+ wave(middle,1.2 if phase==1 else 2.0)
+ torches(FLARE if phase==1 else OUT,2.0)
+ v.crowd_until=v.clock+1.2
+ if phase==1:
+  # The overflow reaches the crystals of the energy bar.
+  v.vfx.quad(Vfx.RING,middle,Vector2.ONE*760,0.70,'ice',{'ground':true})
+  v.vfx.emit(Vfx.STAR,v.energy_bar().get_center(),Color('8fe6ff'),22,{'speed':340,'direction':Vector2.UP,'spread':80.0,'gravity':Vector2(0,260),'scale':0.46,'radius':150.0})
+  return
+ atmosphere(STORM,'dark',3.0,5)
+ v.vfx.quad(Vfx.BOLT,middle-Vector2(0,v.layout.h*0.23),Vector2(330,v.layout.h*0.50),0.50,'arcane')
+ v.vfx.quad(Vfx.CRACKS,middle,Vector2.ONE*420,2.4,'arcane',{'ground':true})
+ v.vfx.shake(3)
 
 # The defeated hero falls before the result is shown.
 func finale(side: int) -> void:
