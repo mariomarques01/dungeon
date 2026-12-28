@@ -261,6 +261,17 @@ func run() -> void:
  game.rules.check_end()
  game.check_result()
  check(game.profile.campaign==4 and game.profile.trophies==trophies,'A defeat keeps the road and the trophies')
+ # The back gesture of a phone walks the screens one step at a time.
+ game.activate_button('home')
+ game.panel=''
+ game.start_match();game.go_back()
+ check(game.panel=='pause','Back in a duel must pause, never leave')
+ game.go_back()
+ check(game.panel.is_empty() and game.screen=='battle','Back again resumes')
+ game.activate_button('home');game.panel='credits';game.go_back()
+ check(game.panel=='settings','Back from the credits returns to the settings')
+ game.go_back();game.activate_button('collection');game.go_back()
+ check(game.screen=='home','Back from the collection returns home')
  game.queue_free()
  await process_frame
  print('Concurrent actions: %d failures'%failures)

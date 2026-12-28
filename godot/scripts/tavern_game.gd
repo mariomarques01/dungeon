@@ -3,9 +3,11 @@ const Rules=preload('res://scripts/tavern_rules.gd')
 const View=preload('res://scripts/tavern_view.gd')
 const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Audio=preload('res://scripts/combat_audio.gd')
+const Cloud=preload('res://scripts/tavern_cloud.gd')
+const Dialog=preload('res://scripts/tavern_dialog.gd')
 const STORAGE='dungeon_tavern_v3'
 const EMOTES=['Olá!','Boa jogada!','Obrigado!','Belo duelo!']
-const PANEL_BUTTONS={'pause':['resume','surrender'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','close'],'credits':['close'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2'],'campaign':['close','road_previous','road_next','stage_0','stage_1','stage_2','stage_3','stage_4','stage_5','stage_6','stage_7','stage_8','stage_9','stage_10','stage_11']}
+const PANEL_BUTTONS={'pause':['resume','surrender'],'settings':['mute','speed','motion','credits','theme','tilt','difficulty','backup','cloud','close'],'credits':['close','licenses'],'result':['home','chests'],'rewards':['close','open_0','open_1','open_2'],'chest_reveal':['close_chest'],'missions':['close','claim_0','claim_1','claim_2'],'shop':['close','buy_0','buy_1','buy_2'],'campaign':['close','road_previous','road_next','stage_0','stage_1','stage_2','stage_3','stage_4','stage_5','stage_6','stage_7','stage_8','stage_9','stage_10','stage_11']}
 var title_font=preload('res://assets/title.ttf')
 var body_font=preload('res://tavern_assets/reading.ttf')
 var cards: Dictionary
@@ -89,6 +91,10 @@ func _ready() -> void:
  cards=JSON.parse_string(FileAccess.get_file_as_string('res://tavern_assets/cards.json'))
  rules=Rules.new(cards)
  load_profile()
+ dialog=Dialog.new();add_child(dialog)
+ dialog.chosen.connect(func(id,value):
+  if dialog_answer.is_valid():dialog_answer.call(id,value))
+ cloud=Cloud.new();add_child(cloud);cloud.setup(self)
  art_layer=Control.new();art_layer.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(art_layer)
  overlay=TopLayer.new();overlay.z_index=100;overlay.game=self;add_child(overlay)
  view=View.new(self)
@@ -394,6 +400,46 @@ func show_backup() -> void:
  })();
  """.replace('BACKUP_TEXT',JSON.stringify(export_profile())))
 
+# Outside the browser the sound and the speed belong to the device, not to the profile.
+const DEVICE_FILE='user://device.cfg'
+func save_device() -> void:
+ if OS.has_feature('web'):return
+ var device=ConfigFile.new()
+ device.set_value('device','sound',sound_on)
+ device.set_value('device','speed',speed)
+ device.save(DEVICE_FILE)
+
+# Phones: the back gesture walks the screens, and a call or another app pauses the duel.
+func _notification(what: int) -> void:
+ if what==NOTIFICATION_WM_GO_BACK_REQUEST:go_back()
+ elif what==NOTIFICATION_APPLICATION_PAUSED and screen=='battle' and panel.is_empty() and rules and not rules.done:set_match_paused(true)
+
+func go_back() -> void:
+ if dialog and dialog.shown:dialog.close()
+ elif panel=='credits':panel='settings'
+ elif screen=='home' and panel.is_empty():get_tree().quit()
+ elif screen=='collection' and panel.is_empty() and inspect_id.is_empty():activate_button('home')
+ else:escape()
+
+var cloud
+var dialog
+var dialog_answer=Callable()
+
+func open_dialog(view_info: Dictionary,answer=Callable()) -> void:
+ dialog_answer=answer
+ drag={};press={}
+ dialog.open(view_info)
+
+# The project's own list and everything the engine asks to be shown with the game.
+func license_text() -> String:
+ var lines=[FileAccess.get_file_as_string('res://tavern_assets/licenses.txt'),'\n\n==== GODOT ENGINE ====\n',Engine.get_license_text(),'\n==== COMPONENTES DO GODOT ====\n']
+ for part in Engine.get_copyright_info():
+  lines.append('\n'+str(part.name))
+  for piece in part.parts:lines.append('  (c) '+'\n  (c) '.join(piece.copyright)+'\n  Licença: '+str(piece.license))
+ var texts=Engine.get_license_info()
+ for title in texts:lines.append('\n---- '+str(title)+' ----\n'+str(texts[title]))
+ return '\n'.join(lines)
+
 func load_profile() -> void:
  var raw=''
  if OS.has_feature('web'):
@@ -401,7 +447,13 @@ func load_profile() -> void:
   sound_on=str(JavaScriptBridge.eval("localStorage.getItem('dungeon_sound') || 'on'"))!='off'
   var saved=str(JavaScriptBridge.eval("localStorage.getItem('dungeon_battle_speed') || '1'")).to_float()
   if saved in [1.0,1.5,2.0]:speed=saved
- elif FileAccess.file_exists('user://tavern-profile.json'):raw=FileAccess.get_file_as_string('user://tavern-profile.json')
+ else:
+  if FileAccess.file_exists('user://tavern-profile.json'):raw=FileAccess.get_file_as_string('user://tavern-profile.json')
+  var device=ConfigFile.new()
+  if device.load(DEVICE_FILE)==OK:
+   sound_on=device.get_value('device','sound',true)==true
+   var pace: Variant=device.get_value('device','speed',1.0)
+   if pace in [1.0,1.5,2.0]:speed=pace
  var data=JSON.parse_string(raw) if not raw.is_empty() else null
  if not data is Dictionary and OS.has_feature('web'):
   data=JSON.parse_string(str(JavaScriptBridge.eval("localStorage.getItem('dungeon_cards_v15') || '{}'")))
@@ -441,6 +493,7 @@ func card_unlocked(id: String) -> bool:
  return profile.unlocked_cards.has(id)
 
 func save_profile() -> void:
+ if cloud:cloud.touched()
  profile.reduced_motion=reduced_motion
  profile.difficulty=difficulty
  profile.arena_theme=ArenaRoom.THEMES[arena_theme].id
@@ -464,6 +517,13 @@ func layout_board() -> void:
     var ratio=size.x/maxf(1,float(JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().width")))
     safe_origin=Vector2(inset[3],inset[0])*ratio
     safe_margin=Vector2(inset[1],inset[2])*ratio
+  elif OS.has_feature('mobile'):
+   # The camera cutout and the rounded corners, in pixels of the window.
+   var whole: Vector2=DisplayServer.window_get_size()
+   var safe: Rect2=DisplayServer.get_display_safe_area()
+   if whole.x>0 and safe.size.x>0 and safe.size.y>0:
+    safe_origin=(safe.position/whole*size).max(Vector2.ZERO)
+    safe_margin=((whole-safe.end)/whole*size).max(Vector2.ZERO)
  var usable=size-safe_origin-safe_margin
  portrait=usable.y>usable.x*1.05
  var height=760.0*usable.y/maxf(1,usable.x) if portrait else 800.0
@@ -776,6 +836,9 @@ func target_at(point: Vector2) -> Dictionary:
 
 func _input(event: InputEvent) -> void:
  if not view:return
+ if dialog and dialog.shown:
+  if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:dialog.close()
+  return
  if event is InputEventScreenTouch:
   if event.index!=0:return
   pointer=board_transform.affine_inverse()*event.position
@@ -806,13 +869,16 @@ func _input(event: InputEvent) -> void:
  elif event is InputEventMouseMotion and event.device!=-1:
   pointer=board_transform.affine_inverse()*event.position;pointer_move()
  elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
-  if panel=='result':activate_button('home')
-  elif panel=='chest_reveal':activate_button('close_chest')
-  elif panel=='rewards':activate_button('close')
-  elif panel=='pause':set_match_paused(false)
-  elif screen=='battle' and panel.is_empty() and inspect_id.is_empty():set_match_paused(true)
-  else:drag={};press={};selected_card=-1;selected_attacker=-1;inspect_id='';panel=''
+  escape()
   get_viewport().set_input_as_handled()
+
+func escape() -> void:
+ if panel=='result':activate_button('home')
+ elif panel=='chest_reveal':activate_button('close_chest')
+ elif panel=='rewards':activate_button('close')
+ elif panel=='pause':set_match_paused(false)
+ elif screen=='battle' and panel.is_empty() and inspect_id.is_empty():set_match_paused(true)
+ else:drag={};press={};selected_card=-1;selected_attacker=-1;inspect_id='';panel=''
 
 func pointer_down() -> void:
  if qa_load_preview:return
@@ -1027,6 +1093,9 @@ func activate_button(id: String) -> void:
   'opponent_tip':notify(rules.OPPONENTS[opponent_id].tip)
   'backup':
    if screen=='home' and OS.has_feature('web'):show_backup()
+  'cloud':
+   if screen=='home' and cloud.available():open_dialog(cloud.first_screen(),cloud.act)
+  'licenses':open_dialog({'title':'Licenças','long':license_text(),'buttons':[['close','Fechar']]})
   'settings':panel='settings'
   'rewards','missions','shop':
    if screen=='home':
@@ -1048,11 +1117,11 @@ func activate_button(id: String) -> void:
    for number in view.floats:view.animate_number(number)
    save_profile()
   'mute':
-   sound_on=not sound_on;audio_engine.set_enabled(sound_on)
+   sound_on=not sound_on;audio_engine.set_enabled(sound_on);save_device()
    if OS.has_feature('web'):JavaScriptBridge.eval("localStorage.setItem('dungeon_sound','"+('on' if sound_on else 'off')+"')")
   'speed':
    speed=1.5 if speed==1.0 else 2.0 if speed==1.5 else 1.0
-   view.update_burst_speed()
+   view.update_burst_speed();save_device()
    if OS.has_feature('web'):JavaScriptBridge.eval("localStorage.setItem('dungeon_battle_speed','"+str(speed)+"')")
   'previous':collection_page=maxi(0,collection_page-1)
   'next':collection_page+=1
@@ -1274,7 +1343,15 @@ func request_power(target: Dictionary,side=0) -> void:
  schedule({'kind':'power','side':side,'id':id,'card_kind':'spell' if side==0 else 'minion','element':'fire' if side==0 else cards[id].element,'origin':view.layout.power.get_center() if side==0 else view.layout.enemy_hero.get_center(),'destination':destination,'target':target},CAST_IMPACT,0.95)
 
 func vibrate(pattern: Variant) -> void:
- if reduced_motion or not OS.has_feature('web'):return
+ if reduced_motion:return
+ if not OS.has_feature('web'):
+  # Handhelds take one duration: the pulses without the silences between them.
+  var span=0
+  if pattern is Array:
+   for i in range(0,pattern.size(),2):span+=int(pattern[i])
+  else:span=int(pattern)
+  Input.vibrate_handheld(span)
+  return
  JavaScriptBridge.eval("if (typeof navigator.vibrate === 'function') navigator.vibrate("+JSON.stringify(pattern)+");")
 
 func play_events(events: Array,element: String,before: Array=[],action: Dictionary={}) -> void:

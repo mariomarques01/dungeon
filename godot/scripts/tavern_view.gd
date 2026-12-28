@@ -49,6 +49,14 @@ const HOME_BUTTONS=[
 ]
 # Only the sky, the gap above the menu and the floor absorb extra height.
 const HOME_STRETCH_BANDS=[Vector2(32,98),Vector2(436,481),Vector2(1121,1239)]
+# Title, text and the height of the text. The full list with links is in tavern_assets/licenses.txt.
+const CREDITS=[
+ ['Música','“Dark Descent”, de Matthew Pablo (matthewpablo.com). Licença CC BY 3.0. Convertida e com volume ajustado.',62.0],
+ ['Efeitos sonoros','“8 RPG Battle Magic SFX”, de leohpaz. Licença CC BY 4.0. Cortados, afinados e misturados. “80 CC0 RPG SFX”, de rubberduck, e “Freeze Spell”, de artisticdude. Domínio público (CC0).',106.0],
+ ['Ilustrações','Pinturas criadas com ferramentas de inteligência artificial e editadas para o jogo.',62.0],
+ ['Letras','Noto Serif e Noto Sans (licença SIL OFL 1.1) e DejaVu.',40.0],
+ ['Motor','Feito com Godot Engine, de Juan Linietsky, Ariel Manzur e colaboradores. Licença MIT.',62.0],
+]
 const HOME_PANELS={'rewards':'Recompensas','missions':'Missões','shop':'Loja'}
 const ArenaRoom=preload("res://scripts/tavern_environment.gd")
 const Rules=preload("res://scripts/tavern_rules.gd")
@@ -836,7 +844,7 @@ func prepare() -> void:
   button('mute',Rect2(rect.position+Vector2(45,105),Vector2(rect.size.x-90,55)),'SOM LIGADO' if game.sound_on else 'SOM DESLIGADO')
   button('speed',Rect2(rect.position+Vector2(45,169),Vector2(rect.size.x-90,55)),'VELOCIDADE DAS ANIMAÇÕES\n×'+str(game.speed))
   button('motion',Rect2(rect.position+Vector2(45,297),Vector2(rect.size.x-90,55)),'REDUZIR MOVIMENTO · '+('SIM' if game.reduced_motion else 'NÃO'))
-  button('credits',Rect2(rect.position+Vector2(45,233),Vector2(rect.size.x-90,55)),'CRÉDITOS DE ÁUDIO')
+  button('credits',Rect2(rect.position+Vector2(45,233),Vector2(rect.size.x-90,55)),'CRÉDITOS E LICENÇAS')
   button('theme',Rect2(rect.position+Vector2(45,361),Vector2(rect.size.x-90,55)),'TEMA · '+ArenaRoom.THEMES[game.arena_theme].name.to_upper())
   if game.screen=='home':
    button('difficulty',Rect2(rect.position+Vector2(45,425),Vector2(rect.size.x-90,55)),'IA · '+game.rules.AI_LEVELS[game.difficulty].name)
@@ -846,6 +854,8 @@ func prepare() -> void:
    button('tilt',Rect2(rect.position+Vector2(45,tilt_y),Vector2(rect.size.x-90,55)),label,not game.reduced_motion)
   if game.screen=='home' and OS.has_feature('web'):
    button('backup',Rect2(rect.position+Vector2(45,553 if game.tilt_available else 489),Vector2(rect.size.x-90,55)),'COPIAR OU RESTAURAR PERFIL')
+  if game.screen=='home' and game.cloud.available():
+   button('cloud',Rect2(rect.position+Vector2(45,489+64*(int(game.tilt_available)+int(OS.has_feature('web')))),Vector2(rect.size.x-90,55)),'PROGRESSO NA NUVEM' if game.cloud.signed_in() else 'SALVAR NA NUVEM',true,not game.cloud.conflict.is_empty())
   button('close',Rect2(rect.position+Vector2(rect.size.x-58,14),Vector2(42,42)),'×')
  if game.panel=='campaign':
   var rect=panel_rect()
@@ -875,7 +885,9 @@ func prepare() -> void:
  if game.panel=='chest_reveal':
   var rect=panel_rect()
   button('close_chest',Rect2(rect.position+Vector2(55,355),Vector2(rect.size.x-110,55)),'CONTINUAR',game.reduced_motion or game.chest_time>=0.65,true)
- if game.panel=='credits': button('close',Rect2(panel_rect().position+Vector2(panel_rect().size.x-58,14),Vector2(42,42)),'×')
+ if game.panel=='credits':
+  button('licenses',Rect2(panel_rect().position+Vector2(45,560),Vector2(panel_rect().size.x-90,55)),'LICENÇAS COMPLETAS')
+  button('close',Rect2(panel_rect().position+Vector2(panel_rect().size.x-58,14),Vector2(42,42)),'×')
  if game.panel=='pause':
   var r=panel_rect()
   button('resume',Rect2(r.position+Vector2(55,105),Vector2(r.size.x-110,60)),'CONTINUAR',true,true)
@@ -1103,7 +1115,8 @@ func panel_rect() -> Rect2:
  if game.panel=='campaign':return Rect2(Vector2(layout.w/2-330,layout.h/2-360),Vector2(660,720))
  if game.panel=='pause':return Rect2(Vector2(layout.w/2-240,layout.h/2-148),Vector2(480,296))
  var height=520.0
- if game.panel=='settings':height=(568.0+(64.0 if OS.has_feature('web') and game.tilt_available else 0.0)) if game.screen=='home' else 504.0
+ if game.panel=='settings':height=(504.0+64.0*(int(OS.has_feature('web'))+int(game.tilt_available)+int(game.cloud.available()))) if game.screen=='home' else 504.0
+ if game.panel=='credits':height=640.0
  if game.panel in HOME_PANELS:height=320.0
  if game.panel in ['shop','rewards','chest_reveal','missions']:height=440.0
  return Rect2(Vector2(layout.w/2-280,layout.h/2-height/2),Vector2(560,height))
@@ -2474,7 +2487,11 @@ func paint_panel() -> void:
    var label='+%d moedas'%reward.coins if reward.coins>0 else 'NOVA CARTA'
    if progress>=0.99:text(label,Rect2(rect.position+Vector2(205 if lone else 44+i*161,313),Vector2(150,32)),18,GOLD,true,true)
  elif game.panel=='credits':
-  text('Créditos de áudio',Rect2(rect.position+Vector2(25,35),Vector2(rect.size.x-50,45)),28,PAPER,true,true)
-  wrapped('Dark Descent — Matthew Pablo, matthewpablo.com. CC BY 3.0. Música convertida e normalizada.\n\nEfeitos elementais — leohpaz, CC BY 4.0. Impactos e criaturas — rubberduck e artisticdude, CC0.\n\nFontes, links e alterações estão descritos no projeto.'.replace('\n',' '),Rect2(rect.position+Vector2(45,110),Vector2(rect.size.x-90,340)),21,PAPER)
+  text('Créditos',Rect2(rect.position+Vector2(25,30),Vector2(rect.size.x-50,45)),30,GOLD,true,true)
+  var y=92.0
+  for item in CREDITS:
+   text(item[0],Rect2(rect.position+Vector2(45,y),Vector2(rect.size.x-90,26)),19,Color('ffd77a'),false,true)
+   wrapped(item[1],Rect2(rect.position+Vector2(45,y+27),Vector2(rect.size.x-90,item[2])),17,PAPER)
+   y+=27+item[2]
  for button_info in buttons:
   if button_info.id in game.PANEL_BUTTONS[game.panel]:paint_button(button_info)

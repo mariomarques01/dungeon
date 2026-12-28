@@ -3,3 +3,8 @@ web/godot/
 site/
 artifacts/
 __pycache__/
+build/
+*.keystore
+*.jks
+*.aab
+*.apk
