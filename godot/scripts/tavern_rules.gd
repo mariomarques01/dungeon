@@ -18,7 +18,7 @@ var realtime=false
 const MAX_HAND=5
 const DECK_SIZE=30
 # Two consecutive cards of one element resonate and release a bonus. Realtime only.
-const RESONANCE_NAMES={'fire':'2 de dano ao herói','water':'criatura congelada','earth':'+3 de armadura','wind':'+1 de energia','nature':'+3 de vida'}
+const RESONANCE_NAMES={'fire':'2 de dano à mesa rival','water':'criatura congelada','earth':'+3 de armadura','wind':'+1 de energia','nature':'+3 de vida'}
 const INSIGHT_CARDS=2
 const OPENING_COST=2
 const INSIGHT_DISCOUNT=2
@@ -44,12 +44,12 @@ const AWAKENINGS=[
  {'key':'nevia','name':'Inverno Súbito','text':'Fere em 2 e congela suas 2 mais fortes','element':'water','fx':'ice'},
  {'key':'malgruk','name':'Pacto Final','text':'Rouba 2 de vida e ergue Esqueletos','element':'earth','fx':'dark'},
 ]
-const HERO_AWAKENING={'key':'elyra','name':'Chama de Elyra','text':'2 de energia e 3 de armadura','element':'fire','fx':'gold'}
+const HERO_AWAKENING={'key':'elyra','name':'Última Chama','text':'2 de energia e 3 de armadura','element':'fire','fx':'gold'}
 # Who the player faces, -1 when the match has no named rival (its hero never awakens).
 var opponent=-1
 
 # Defending a blow of the rival takes this much from it. The recharge makes the player choose
-# which blow to stop; see docs/equilibrio-taverna.md for the measures behind the numbers.
+# which blow to stop; see docs/equilibrio.md for the measures behind the numbers.
 const GUARD_AMOUNT=2
 const GUARD_COST=1
 const GUARD_SECONDS=8.0

@@ -1066,7 +1066,7 @@ func combo(element: String,side: int) -> void:
 func downfall(key: String,at: Vector2) -> void:
  match key:
   'elyra':
-   # Her flame goes out: the wings close and the feathers fall burnt.
+   # The flame of the player goes out: the wings close and the feathers fall burnt.
    x.quad(Vfx.VORTEX,at,Vector2.ONE*560,1.30,'dark')
    x.quad(WINGS,at,Vector2(640,400),0.90,'holyfire',{'opacity':0.8})
    x.quad(ORB,at,Vector2.ONE*300,0.60,'holyfire',{'delay':0.35})

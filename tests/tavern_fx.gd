@@ -105,7 +105,7 @@ func run() -> void:
  game.rules.players[1].health=9
  var hit={'kind':'damage','amount':3,'element':'fire','target':{'side':1,'hero':true}}
  game.view.ingest([hit,hit],snapshot)
- if game.view.floats.size()!=1 or game.view.floats[0].text!='−6' or game.view.banners!=['PRIMEIRO SANGUE','HERÓI RIVAL EM PERIGO']:
+ if game.view.floats.size()!=1 or game.view.floats[0].text!='−6' or game.view.banners!=['PRIMEIRO SANGUE','MESA RIVAL EM PERIGO']:
   push_error('Incorrect damage accumulation or event order');failures+=1
  var advantaged=hit.duplicate()
  advantaged.modifier=1
@@ -175,7 +175,21 @@ func check_summon_attack(game) -> void:
   push_error('Immediate hero attack must deal damage and start cooldown at impact');failures+=1
 
 
+# Each half of the table is the life of its player.
+func check_living_table(game) -> void:
+ game.start_match()
+ game.view.prepare()
+ var struck=game.rules.players.duplicate(true)
+ game.rules.players[0].health=18
+ game.view.ingest([{'kind':'damage','amount':12,'element':'fire','target':{'side':0,'hero':true}}],struck)
+ if game.view.table.hits[0]<=0 or game.view.table.skins[0].x!=12 or game.view.table.skins[1]!=Vector4.ZERO:
+  push_error('A blow must light and burn only the half that was struck');failures+=1
+ for step in range(60):game.view.table.advance(0.05)
+ if absf(game.view.table.harm[0]-0.4)>0.01 or game.view.table.harm[1]!=0 or game.view.table.hits[0]!=0:
+  push_error('The cracks must follow the lost life');failures+=1
+
 func check_hit_feedback(game) -> void:
+ check_living_table(game)
  game.start_match()
  var attacker=game.rules.spawn(0,'golem')
  var unit=game.rules.spawn(1,'dragon')
@@ -184,14 +198,10 @@ func check_hit_feedback(game) -> void:
  var idle_portrait: TextureRect=game.view.nodes['unit'+str(attacker.uid)]
  if idle_portrait.material.get_shader_parameter('breath_phase')<0:
   push_error('Idle units must breathe');failures+=1
- var hero=game.view.hero_views[0]
- var recoil_age=game.view.HIT_RECOIL_SECONDS*0.35
- if game.view.hero_hit_rect(hero,recoil_age).get_center().y<=hero.rect.get_center().y:
-  push_error('Player hero must recoil away from the board center');failures+=1
  game.reduced_motion=true
  game.view.prepare()
- if idle_portrait.material.get_shader_parameter('breath_phase')>=0 or game.view.hero_hit_rect(hero,recoil_age)!=hero.rect:
-  push_error('Reduced motion must disable breathing and recoil');failures+=1
+ if idle_portrait.material.get_shader_parameter('breath_phase')>=0:
+  push_error('Reduced motion must disable breathing');failures+=1
  game.reduced_motion=false
  var attacker_width: float=game.view.unit_views[attacker.uid].draw_rect.size.x
  var target_height: float=game.view.unit_views[unit.uid].draw_rect.size.y

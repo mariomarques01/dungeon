@@ -26,7 +26,7 @@
     "keywords": [
       "shield"
     ],
-    "text": "Escudo Celestial. Quando o escudo quebra, seu herói recebe 2 de armadura.",
+    "text": "Escudo Celestial. Quando o escudo quebra, sua mesa recebe 2 de armadura.",
     "ability": "Casca de Musgo",
     "short": "Escudo. Ao quebrar: +2 de armadura.",
     "on_break": "armor"
@@ -90,10 +90,10 @@
     "art": 6,
     "element": "nature",
     "keywords": [],
-    "text": "Ao entrar: restaura 3 de vida do seu herói.",
+    "text": "Ao entrar: restaura 3 de vida da sua mesa.",
     "battlecry": "heal",
     "ability": "Abraço Verde",
-    "short": "Ao entrar: cura 3 do seu herói."
+    "short": "Ao entrar: cura 3 da sua mesa."
   },
   "panther": {
     "id": "panther",
@@ -288,7 +288,7 @@
     "art": 20,
     "element": "fire",
     "keywords": [],
-    "text": "Ao entrar: causa 2 de dano a todos os inimigos, inclusive ao herói. Família: Dragões.",
+    "text": "Ao entrar: causa 2 de dano a todos os inimigos e à mesa rival. Família: Dragões.",
     "battlecry": "dragonfire",
     "legendary": true,
     "family": "dragons",
@@ -342,7 +342,7 @@
     "keywords": [
       "lifesteal"
     ],
-    "text": "Roubo de Vida. Ao morrer: cura seu herói em 5 e renasce uma única vez com 2 de vida.",
+    "text": "Roubo de Vida. Ao morrer: cura sua mesa em 5 e renasce uma única vez com 2 de vida.",
     "deathrattle": "rebirth",
     "legendary": true,
     "ability": "Renascer",
@@ -393,7 +393,7 @@
     "element": "water",
     "fx": "steel",
     "keywords": [],
-    "text": "Ao entrar: seu herói recebe 2 de armadura para cada criatura sua em campo.",
+    "text": "Ao entrar: sua mesa recebe 2 de armadura para cada criatura sua em campo.",
     "battlecry": "phalanx",
     "ability": "Falange",
     "short": "Ao entrar: +2 de armadura por criatura sua."
@@ -503,10 +503,10 @@
     "target": "none",
     "element": "earth",
     "fx": "shield",
-    "text": "Seu herói recebe 7 de armadura.",
+    "text": "Sua mesa recebe 7 de armadura.",
     "keywords": [],
     "ability": "Muralha",
-    "short": "Seu herói ganha 7 de armadura."
+    "short": "Sua mesa ganha 7 de armadura."
   },
   "missiles": {
     "id": "missiles",
@@ -768,7 +768,7 @@
     "trigger": "enemy_spell",
     "effect": "heal",
     "amount": 2,
-    "text": "Armadilha. Quando o rival joga um feitiço, cura 2 PV do seu herói."
+    "text": "Armadilha. Quando o rival joga um feitiço, cura 2 PV da sua mesa."
   },
   "trap_embers": {
     "id": "trap_embers",
@@ -780,7 +780,7 @@
     "trigger": "low_health",
     "effect": "heal",
     "amount": 4,
-    "text": "Armadilha. Ao cair abaixo de 10 PV, cura 4 PV do seu herói.",
+    "text": "Armadilha. Ao cair abaixo de 10 PV, cura 4 PV da sua mesa.",
     "threshold": 10
   },
   "trap_last_stand": {

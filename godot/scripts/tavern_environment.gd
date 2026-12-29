@@ -1,7 +1,7 @@
 extends Node2D
 
 const THEMES=[
- {'name':'Taverna','id':'tavern','wide':"res://tavern_assets/environments/tavern_wide.webp",'portrait':"res://tavern_assets/environments/tavern_portrait.webp",'tray':Color('ffe3bb'),'torch':Color('ffb76b'),'motes':Color('ffd692')},
+ {'name':'Castelo','id':'tavern','wide':"res://tavern_assets/environments/tavern_wide.webp",'portrait':"res://tavern_assets/environments/tavern_portrait.webp",'tray':Color('ffe3bb'),'torch':Color('ffb76b'),'motes':Color('ffd692')},
  {'name':'Masmorra','id':'dungeon','wide':"res://tavern_assets/environments/dungeon_wide.webp",'portrait':"res://tavern_assets/environments/dungeon_portrait.webp",'tray':Color('a5a8dd'),'torch':Color('ff8d51'),'motes':Color('c9b4ed')},
  {'name':'Floresta','id':'forest','wide':"res://tavern_assets/environments/forest_wide.webp",'portrait':"res://tavern_assets/environments/forest_portrait.webp",'tray':Color('94c5a7'),'torch':Color('e5dc8a'),'motes':Color('c6ee9e')},
 ]
@@ -41,6 +41,8 @@ func _ready() -> void:
  uniform vec4 wave_b=vec4(0.0);
  uniform vec4 whirl=vec4(0.0);
  uniform float aspect=1.0;
+ // The half of the loser (player, rival) breaks in two.
+ uniform vec2 split=vec2(0.0);
  vec3 ripple(vec4 w,vec2 uv) {
   vec2 q=(uv-w.xy)*vec2(1.0,aspect);
   float dist=length(q)+0.0001;
@@ -63,7 +65,18 @@ func _ready() -> void:
    bent=whirl.xy+q/vec2(1.0,aspect);
    hole=exp(-dot(q,q)*60.0)*whirl.z;
   }
-  if (glow!=0.0 || whirl.z>0.0) {
+  float broken=p.y<0.452?split.y:split.x;
+  float abyss=0.0;
+  if (broken>0.0 && p.y>0.13 && p.y<0.735) {
+   float far=p.y<0.452?(0.452-p.y)/0.32:(p.y-0.452)/0.28;
+   float seam=0.5+0.022*sin(p.y*47.0)+0.013*sin(p.y*113.0+1.0)+0.006*sin(p.y*291.0);
+   float gap=broken*0.062*(0.25+0.9*far);
+   float d=p.x-seam;
+   abyss=1.0-smoothstep(gap-0.004,gap,abs(d));
+   bent.x-=sign(d)*gap*smoothstep(0.46,0.05,abs(d));
+   glow+=(1.0-smoothstep(gap,gap+0.012,abs(d)))*(1.0-abyss)*1.4;
+  }
+  if (glow!=0.0 || whirl.z>0.0 || broken>0.0) {
    COLOR=texture(TEXTURE,clamp(bent,vec2(0.002),vec2(0.998)));
    COLOR.rgb*=(1.0+glow*0.55)*(1.0-hole*0.88);
   }
@@ -73,6 +86,7 @@ func _ready() -> void:
   float crest=smoothstep(0.25,0.39,p.x)*(1.0-smoothstep(0.60,0.75,p.x));
   float heroes=crest*max(1.0-smoothstep(0.13,0.17,p.y),smoothstep(0.59,0.63,p.y)*(1.0-smoothstep(0.75,0.79,p.y)));
   COLOR.a *= max(heroes,max(0.91-rim*0.55-floor_mix*0.20,rim*0.35));
+  COLOR=mix(COLOR,vec4(0.015,0.006,0.025,0.97),abyss);
  }
  """)
  front.material=material("""

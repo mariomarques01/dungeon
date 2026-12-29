@@ -1201,7 +1201,7 @@ func activate_button(id: String) -> void:
    notify('Nova carta: '+str(cards[result.id].name))
   'solar':request_solar()
   'combo':notify('Combo: jogue 2 cartas seguidas do mesmo elemento.')
-  'clock':notify(['Aos 1:30 a energia acelera. Aos 3:00 começa a tempestade.','Energia mais rápida. Aos 3:00 raios atingem os dois heróis.','Raios cada vez mais fortes atingem os dois heróis.'][rules.phase()])
+  'clock':notify(['Aos 1:30 a energia acelera. Aos 3:00 começa a tempestade.','Energia mais rápida. Aos 3:00 raios atingem as duas mesas.','Raios cada vez mais fortes atingem as duas mesas.'][rules.phase()])
   'start':start_match()
   'collection':screen='collection';panel='';collection_page=0;selected_card=-1
   'home':

@@ -104,6 +104,7 @@ class CutinLayer extends Node2D:
 const VERSUS_SECONDS=1.55
 const VERSUS_CLASH=0.34
 var versus={}
+var table
 # Crystals of energy on their way: from the bar to the card, or from a gift to the bar.
 var crystals=[]
 var echo_wait={}
@@ -118,7 +119,6 @@ var known_hand_size=0
 var bursts: Array[CPUParticles2D]=[]
 var torches: Array[CPUParticles2D]=[]
 var next_burst=0
-var hit_until=[0.0,0.0]
 var river_until=0.0
 var river_x=0.5
 var crowd_until=0.0
@@ -175,7 +175,6 @@ func stop_motion() -> void:
  pointer_trail.clear()
  energy_pulse_end=0
  pulse_ends.fill(0)
- hit_until.fill(0)
  river_until=0
  crowd_until=0
  sun_until=0
@@ -542,6 +541,7 @@ func reset_effects() -> void:
  banners.clear()
  cutin.clear()
  versus.clear()
+ table.reset()
  crystals.clear()
  echo_wait.clear()
  known_hand_size=0
@@ -560,6 +560,8 @@ func _init(owner) -> void:
  game=owner
  room=ArenaRoom.new()
  game.art_layer.add_child(room)
+ table=preload('res://scripts/tavern_table.gd').new(self)
+ game.art_layer.add_child(table)
  arena_layer=BaseLayer.new()
  arena_layer.owner_view=weakref(self)
  arena_layer.terrain=true
@@ -653,6 +655,7 @@ func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: Sh
 func tick(delta: float) -> void:
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
  room.advance(delta,game.environment_lean(),game.reduced_motion,clock)
+ table.advance(delta*game.speed)
  var lit=game.screen=='battle' and not game.reduced_motion
  if lit and torches.is_empty():
   for i in range(2):torches.append(emitter(5,true))
@@ -704,8 +707,11 @@ func tick(delta: float) -> void:
 func geometry() -> void:
  var w=game.logical_size.x; var h=game.logical_size.y; var mobile=game.portrait
  layout={'w':w,'h':h,'mobile':mobile}
- layout.enemy_hero=Rect2(w*0.40,h*0.032,w*0.20,h*0.128)
- layout.player_hero=Rect2(w*0.374,h*0.614,w*0.252,h*0.139)
+ # Nobody sits at the table: the free cloth of each half is the target and takes the blow.
+ layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
+ layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
+ # The life stands on the golden rail, at the edge of each half.
+ layout.life=[Vector2(w*0.5,h*0.729),Vector2(w*0.5,h*0.118)]
  # Coordinates measured on a 384 x 512 reference of the painted arena.
  var arena_scale=Vector2(w/384.0,h/512.0)
  layout.slot_sizes=[]
@@ -1246,6 +1252,14 @@ func paint_wounds(at: Vector2,size: Vector2,ratio: float,pattern: int,glow: Colo
   canvas.draw_polyline(line,Color(0.05,0.02,0.03,0.90),3.4,true)
   canvas.draw_polyline(line,Color(glow.lightened(0.45),0.75*beat*depth),1.2,true)
 
+# The greatest creature of the deck speaks for the player.
+func champion() -> String:
+ var best='wolf'
+ for id in game.profile.deck:
+  var card: Dictionary=game.cards.get(id,{})
+  if card.get('kind','')=='minion' and int(card.cost)+int(card.get('legendary',false))*10>int(game.cards[best].cost)+int(game.cards[best].get('legendary',false))*10:best=id
+ return best
+
 func versus_panel(top: bool,shift: float,color: Color) -> void:
  var w: float=layout.w
  var h: float=layout.h
@@ -1288,13 +1302,10 @@ func paint_versus() -> void:
   var color=red if side==1 else GOLD
   canvas.draw_style_box(style(Color('140d18'),color.lightened(0.3),18,5),frame.grow(7))
   if side==1:rounded_card_picture(slice(creatures,int(game.cards[foe.portrait].art),5,5),frame,14,Color.WHITE)
-  else:
-   var source=hero_source(layout.player_hero)
-   var cut=minf(source.size.x,source.size.y)*0.86
-   canvas.draw_texture_rect_region(ROYAL_ARENA,frame,Rect2(source.get_center()-Vector2.ONE*cut/2,Vector2.ONE*cut))
+  else:rounded_card_picture(slice(creatures,int(game.cards[champion()].art),5,5),frame,14,Color.WHITE)
   var words=Rect2(frame.end.x+18,spot.y-edge*0.24,minf(w*0.44,w-frame.end.x+a-26),edge*0.30) if side==1 else Rect2(frame.position.x-18-minf(w*0.42,480),spot.y-edge*0.24,minf(w*0.42,480),edge*0.30)
   if leave<=0 and enter<0.02:
-   outlined((foe.name if side==1 else 'Elyra').to_upper(),words,int(edge*0.27),color.lightened(0.55))
+   outlined((foe.name if side==1 else 'Você').to_upper(),words,int(edge*0.27),color.lightened(0.55))
    outlined(power.name if side==1 else game.rules.HERO_AWAKENING.name,Rect2(words.position+Vector2(0,edge*0.32),Vector2(words.size.x,edge*0.15)),int(edge*0.115),PAPER)
  if since>0 and leave<1:
   var at=Vector2(w*0.5,h*0.45)
@@ -1371,7 +1382,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  for side in range(2):
   var health=game.rules.players[side].health
   if before[side].health>=10 and health>0 and health<10:
-   banner('SEU HERÓI EM PERIGO' if side==0 else 'HERÓI RIVAL EM PERIGO')
+   banner('SUA MESA EM PERIGO' if side==0 else 'MESA RIVAL EM PERIGO')
  var causes={}
  var death_styles={}
  var hits=0
@@ -1412,9 +1423,10 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
     vfx.signs.finish(action,event.id,action.destination)
     freeze_left=maxf(freeze_left,0.085)
   if kind=='damage':
+   if event.target.get('hero',false):table.strike(int(event.target.side),Rules.canonical_element(str(event.get('element','earth'))),int(event.amount))
    if not game.reduced_motion:
     sun_until=clock+0.28
-    if event.target.get('hero',false):hit_until[event.target.side]=clock+HIT_RECOIL_SECONDS
+    if event.target.get('hero',false):stage.wave(target_center(event.target),minf(1.6,0.5+0.14*int(event.amount)))
    if not first_blood:
     first_blood=true
     banners.push_front('PRIMEIRO SANGUE')
@@ -1567,6 +1579,7 @@ func paint_terrain(c: CanvasItem) -> void:
  for side in range(2):
   for column in range(SLOT_COLUMNS.size()):
    var slot: Rect2=layout.slots[side][column]
+   slot.position.x+=table.parted(side)*(1 if column>=2 else -1)
    var rim=Color('e2603f') if side==1 else Color('4a9dff')
    canvas.draw_style_box(style(Color(0.05,0.03,0.07,0.34),Color(rim,0.42),int(card_radius(slot)),2),slot.grow(-2))
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(1.0,0.82,0.52,0.20),int(card_radius(slot))-4,1),slot.grow(-9))
@@ -1587,54 +1600,12 @@ func fall_zoom() -> float:
 func falling() -> bool:
  return game.panel=='result' and result_time<0 and not game.reduced_motion
 
-func hero_hit_age(side: int) -> float:
- return clampf(clock+HIT_RECOIL_SECONDS-hit_until[side],0,HIT_RECOIL_SECONDS)
-
-func hero_source(rect: Rect2) -> Rect2:
- var scale_factor: Vector2=ROYAL_ARENA.get_size()/game.logical_size
- return Rect2(rect.position*scale_factor,rect.size*scale_factor)
-
-# The oval of the portrait, fading at the rim. An empty source paints plain light.
-func soft_portrait(dest: Rect2,source: Rect2,tint: Color) -> void:
- var textured=source.has_area()
- var whole=ROYAL_ARENA.get_size()
- var rings=[0.0,0.66,0.96]
- for i in range(28):
-  for ring in range(2):
-   var points=PackedVector2Array()
-   var uvs=PackedVector2Array()
-   var colors=PackedColorArray()
-   var corners=[[rings[ring],i],[rings[ring+1],i],[rings[ring+1],i+1]]
-   if ring>0:corners.append([rings[ring],i+1])
-   for corner in corners:
-    var part=Vector2(0.5,0.5)+Vector2.from_angle(corner[1]*TAU/28)*0.5*corner[0]
-    points.append(dest.position+dest.size*part)
-    uvs.append((source.position+source.size*part)/whole)
-    colors.append(Color(tint,0.0 if corner[0]>0.9 else tint.a))
-   canvas.draw_polygon(points,colors,uvs if textured else PackedVector2Array(),ROYAL_ARENA if textured else null)
-
-func hero_hit_rect(hero: Dictionary,age: float) -> Rect2:
- var rect: Rect2=hero.rect
- if game.reduced_motion:return rect
- var idle=1+0.008*(1+sin(clock*2+hero.side))
- var dest=Rect2(rect.get_center()-rect.size*idle/2,rect.size*idle)
- var progress=age/HIT_RECOIL_SECONDS
- dest.position.y+=(1 if hero.side==0 else -1)*rect.size.y*0.14*sin(PI*progress)*(1-progress)
- return impact_stretch(dest,progress)
-
 func paint_base(c: CanvasItem) -> void:
  var started := Time.get_ticks_usec() if game.perf else 0
  canvas=c
  if game.screen=='battle':
   if not game.reduced_motion:
    fx.environment()
-   for hero in hero_views:
-    var age=hero_hit_age(hero.side)
-    var hit=1-age/HIT_RECOIL_SECONDS
-    if hit>0:
-     soft_portrait(hero_hit_rect(hero,age),hero_source(hero.rect),room.room_light*Color(1,1-hit*0.55,1-hit*0.55))
-     if age<HIT_FLASH_SECONDS:soft_portrait(hero_hit_rect(hero,age),Rect2(),Color(1,0.94,0.86,0.80))
-    if falling() and game.rules.players[hero.side].health<=0:soft_portrait(hero.rect.grow(4),Rect2(),Color(0.05,0.01,0.06,0.90*smoothstep(-FALL_SECONDS+0.15,-FALL_SECONDS+0.75,result_time)))
    if river_until>clock:
     var t=1-(river_until-clock)/0.55
     canvas.draw_set_transform_matrix(Transform2D(0,Vector2(1,0.12),0,Vector2(layout.w*river_x,layout.h*0.452)))
@@ -2166,6 +2137,21 @@ func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
 var heart=PackedVector2Array([Vector2(0,24),Vector2(-21,4),Vector2(-24,-6),Vector2(-21,-16),Vector2(-12,-20),Vector2(-5,-18),Vector2(0,-12),Vector2(5,-18),Vector2(12,-20),Vector2(21,-16),Vector2(24,-6),Vector2(21,4)])
 var shield=PackedVector2Array([Vector2(-22,-18),Vector2(0,-23),Vector2(22,-18),Vector2(19,6),Vector2(12,17),Vector2(0,25),Vector2(-12,17),Vector2(-19,6)])
 
+# The life of a half: a number on the rail, over a bar that empties.
+func paint_life(side: int,player: Dictionary) -> void:
+ var at: Vector2=layout.life[side]
+ var share=clampf(player.health/30.0,0,1)
+ var bar=Rect2(at-Vector2(minf(layout.w*0.13,150),9),Vector2(minf(layout.w*0.26,300),18))
+ canvas.draw_style_box(style(Color(0.05,0.02,0.06,0.90),GOLD,9,2),bar.grow(3))
+ if share>0:
+  var full=Color('d8364a').lerp(Color('ff8a3a'),0.5+0.5*sin(clock*5)) if share<=0.34 and not game.reduced_motion else Color('c62f45')
+  canvas.draw_style_box(style(full,full.lightened(0.35),7,1),Rect2(bar.position,Vector2(maxf(14,bar.size.x*share),bar.size.y)))
+ hero_stat(at,player.health,false)
+ if player.armor>0:
+  var armor_at=Vector2(at.x-50,at.y)
+  fx.armor_plates(armor_at,player.armor)
+  hero_stat(armor_at,player.armor,true)
+
 func hero_stat(at: Vector2,value: int,armor: bool) -> void:
  var pulse=1.0
  if not armor and value<=10 and not game.reduced_motion:pulse+=0.12*pow(maxf(0,sin(clock*5)),2)
@@ -2237,9 +2223,7 @@ func paint_cutin() -> void:
  canvas.draw_style_box(style(Color('140d18'),color.lightened(0.35),10,3),frame.grow(4))
  if side==1:rounded_card_picture(slice(creatures,int(game.cards[game.rules.OPPONENTS[game.opponent_id].portrait].art),5,5),frame,8,Color.WHITE)
  else:
-  var source=hero_source(layout.player_hero)
-  var edge=minf(source.size.x,source.size.y)*0.86
-  canvas.draw_texture_rect_region(ROYAL_ARENA,frame,Rect2(source.get_center()-Vector2.ONE*edge/2,Vector2.ONE*edge))
+  rounded_card_picture(slice(creatures,int(game.cards[champion()].art),5,5),frame,8,Color.WHITE)
  var words=Rect2(frame.end.x+14,y+tall*0.06,right-slant-frame.end.x-22,tall*0.52)
  var title: String=power.name.to_upper()
  outlined(title,words,int(tall*0.42),color.lightened(0.65))
@@ -2279,13 +2263,7 @@ func paint_battle() -> void:
  text(opponent.name,name_rect,mini(name_size,int(fitting_size(opponent.name,name_rect.size)*0.90)),GOLD,true,true)
  name_rect.position.y+=name_size*1.2
  text(opponent.element+' · dica',name_rect,mini(maxi(10,int(name_size*0.65)),fitting_size(opponent.element+' · dica',Vector2(name_rect.size.x-4,40))),PAPER,true)
- for hero in hero_views:
-  var p=state.players[int(hero.side)]
-  paint_wounds(hero.rect.get_center(),hero.rect.size*Vector2(0.58,0.74),p.health/30.0,41+int(hero.side)*(game.opponent_id+3),Color('ff9a4a') if hero.side==0 else vfx.signs.tint(Vfx.style_of(state.AWAKENINGS[game.opponent_id].fx)))
-  hero_stat(hero.rect.position+hero.rect.size*Vector2(0.84,0.86),p.health,false)
-  var armor_at: Vector2=hero.rect.position+hero.rect.size*Vector2(0.16,0.86)
-  fx.armor_plates(armor_at,p.armor)
-  hero_stat(armor_at,p.armor,true)
+ for side in range(2):paint_life(side,state.players[side])
  for uid in unit_views:
   var info=unit_views[uid];var rect: Rect2=info.get('draw_rect',info.rect);var unit=info.unit
   if info.side==0 and (game.selected_attacker==uid or (game.drag.get('kind','')=='unit' and game.drag.uid==uid)):
@@ -2471,6 +2449,7 @@ func paint_attack_targets() -> void:
   var corner=int(card_radius(bounds))+4
   for band in range(4):
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(rim,snappedf(beat*(0.95-band*0.24),0.05)),corner+band*4,5),bounds.grow(5+band*4))
+  if target.get('hero',false) and not pointed:outlined('ATACAR A MESA',Rect2(bounds.position+Vector2(0,bounds.size.y*0.34),Vector2(bounds.size.x,34)),27,rim.lightened(0.6))
 
 func paint_targets(selection: Dictionary) -> void:
  var candidates=[]
