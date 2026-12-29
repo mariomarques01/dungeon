@@ -943,6 +943,7 @@ func target_at(point: Vector2) -> Dictionary:
   if item.rect.grow(9).has_point(point):return {'side':item.side,'uid':uid}
  for hero in view.hero_views:
   if hero.rect.grow(8).has_point(point):return {'side':hero.side,'hero':true}
+ if not view.hero_views.is_empty() and view.on_rival_table(point):return {'side':1,'hero':true}
  return {}
 
 func _input(event: InputEvent) -> void:
@@ -1054,7 +1055,7 @@ func pointer_down() -> void:
    if not unit:return
    press={'kind':'unit','uid':unit.uid,'id':unit.id,'origin':view.target_center(target),'time':clock}
   elif unit:inspect_id=unit.id
- elif target.is_empty():view.stage.poke(pointer)
+ elif target.is_empty() or (int(target.side)==1 and not view.layout.enemy_hero.has_point(pointer)):view.stage.poke(pointer)
 
 func pointer_move() -> void:
  hover_card=hand_at(pointer) if screen=='battle' and press.is_empty() else -1

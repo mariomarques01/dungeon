@@ -93,6 +93,7 @@ func run() -> void:
  game.speed=1.0
 
  check_manual_targets(game)
+ check_table_call(game)
  check_match_controls(game)
  check_quick_controls(game)
  check_fluid_combat(game)
@@ -331,6 +332,29 @@ func check_manual_targets(game) -> void:
   game.pointer_down()
   check(game.selected_attacker==-1 and game.active_actions.size()==1,'A valid second tap schedules the attack and clears targets')
  game.profile.trophies=trophies
+
+func check_table_call(game) -> void:
+ game.start_match()
+ var wolf=game.rules.spawn(0,'wolf')
+ game.view.prepare()
+ var hero={'side':1,'hero':true}
+ var heart: Vector2=game.view.layout.life[1]
+ var slot: Vector2=game.view.layout.slots[1][0].get_center()
+ check(game.view.called_sides().is_empty(),'The table is still while nothing is selected')
+ game.selected_attacker=wolf.uid
+ check(game.view.called_sides()==[1],'The rival table waves when it can be struck')
+ check(game.target_at(heart)==hero,'The heart of the rival is part of the target')
+ check(game.target_at(slot)==hero,'Without creatures the whole rival half is the target')
+ game.rules.spawn(1,'stoneguard')
+ game.view.prepare()
+ check(game.target_at(slot).is_empty(),'With creatures an empty slot still cancels')
+ game.selected_attacker=-1
+ game.drag={'kind':'unit','uid':wolf.uid,'origin':Vector2.ZERO}
+ game.pointer=heart
+ check(game.view.aimed_side()==1,'The aim over the heart is seen')
+ game.pointer_up()
+ check(game.active_actions.size()==1 and game.active_actions[0].target==hero,'Releasing on the heart strikes the table')
+ game.active_actions.clear()
 
 func check_match_controls(game) -> void:
  for level in range(3):

@@ -26,6 +26,7 @@ uniform vec4 skin_player;
 uniform vec4 skin_rival;
 uniform float clock;
 uniform float flip;
+"""+v.ArenaRoom.CALL_WAVES+"""
 void fragment(){
  vec2 P=vec2(0.065,0.135)+UV*vec2(0.87,0.583);
  bool rival=P.y<0.452;
@@ -34,7 +35,8 @@ void fragment(){
  float place=smoothstep(0.135,0.155,P.y)*(1.0-smoothstep(0.700,0.718,P.y))*smoothstep(0.065,0.095,min(P.x,1.0-P.x))*smoothstep(0.016,0.030,abs(P.y-0.452));
  if((h<=0.001 && blow<=0.001) || place<=0.0) discard;
  vec4 skin=rival?skin_rival:skin_player;
- vec2 q=vec2(mix(P.x,1.0-P.x,flip),P.y);
+ vec2 S=P+call_wave(P).xy;
+ vec2 q=vec2(mix(S.x,1.0-S.x,flip),S.y);
  vec4 t=texture(wounds,q);
  float under=texture(wounds,q+vec2(0.0022,0.0026)).r;
  float reach=h*1.12+blow*0.10;
