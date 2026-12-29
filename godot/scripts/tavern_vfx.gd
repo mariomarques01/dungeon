@@ -31,10 +31,12 @@ const PALETTES={
  'bone':[Color('ffffff'),Color('e6dab8'),Color('5a4a36')],
  'spirit':[Color('f0ffff'),Color('4fe3e0'),Color('0b4a6e')],
  'blossom':[Color('ffffff'),Color('ff9fd0'),Color('2f7a35')],
+ 'tide':[Color('ecfff8'),Color('1fc4c0'),Color('05424f')],
+ 'ruin':[Color('ffe3b8'),Color('e2472a'),Color('260a10')],
 }
 const STYLE_ALIASES={'storm':'lightning','wind':'lightning','water':'ice','shield':'gold'}
-const CORE={'fire':FIRE,'ice':ICE,'lightning':ARCANE,'arcane':ARCANE,'dark':VORTEX,'nature':BLOOM,'heal':BLOOM,'gold':RAYS,'earth':DUST,'steel':SLASH,'bite':CLAWS}
-const DEBRIS={'fire':EMBER,'ice':SHARD,'lightning':STREAK,'arcane':STAR,'dark':SMOKE,'nature':LEAF,'heal':CROSS,'gold':STAR,'earth':ROCK,'steel':STREAK,'bite':STREAK}
+const CORE={'fire':FIRE,'ice':ICE,'lightning':ARCANE,'arcane':ARCANE,'dark':VORTEX,'nature':BLOOM,'heal':BLOOM,'gold':RAYS,'earth':DUST,'steel':SLASH,'bite':CLAWS,'tide':RING}
+const DEBRIS={'fire':EMBER,'ice':SHARD,'lightning':STREAK,'arcane':STAR,'dark':SMOKE,'nature':LEAF,'heal':CROSS,'gold':STAR,'earth':ROCK,'steel':STREAK,'bite':STREAK,'tide':DROP}
 const BLAST_SIZE=[215.0,310.0,440.0,640.0]
 const BLAST_SECONDS=[0.42,0.56,0.78,1.05]
 const DEBRIS_COUNT=[8,14,24,36]

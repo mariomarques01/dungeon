@@ -211,6 +211,7 @@ func _initialize() -> void:
  test_attack_readiness()
  test_ai_levels()
  test_next_card_and_costs()
+ test_table_cards()
  test_elements()
  var legacy=Rules.DEFAULT_DECK.duplicate()
  legacy[1]='trap_spikes'
@@ -347,6 +348,44 @@ func test_next_card_and_costs() -> void:
  player.hand=['barrier']
  player.mana=1
  check(rules.play(0,0).ok and player.mana==0,'Barreira custa exatamente 1')
+
+# The cards born with the living table.
+func test_table_cards() -> void:
+ for fixture in [[30,1],[24,2],[10,5],[7,5]]:
+  fresh();rules.players[0].mana=9;rules.players[0].hand=['firelord'];rules.players[1].health=fixture[0]
+  rules.play(0,0)
+  check(rules.players[1].health==fixture[0]-fixture[1],'Arauto das Fendas fere mais a mesa já rachada: '+str(fixture))
+ fresh();var foe=ready(1,'treant');foe.shield=false;rules.players[0].mana=9;rules.players[0].hand=['bolt','bolt']
+ var target={'side':1,'uid':foe.uid}
+ check(rules.health_preview(0,{'kind':'card','index':0},target)=='−2','Raio Caçador anuncia 2 em criatura inteira')
+ rules.play(0,0,target)
+ check(foe.health==4 and rules.health_preview(0,{'kind':'card','index':0},target)=='−4','Raio Caçador anuncia 4 em criatura ferida')
+ rules.play(0,0,target)
+ check(rules.players[1].board.is_empty(),'Raio Caçador causa 4 em criatura ferida')
+ fresh();rules.players[1].health=10;rules.players[0].mana=9;rules.players[0].hand=['bolt'];rules.play(0,0,{'side':1,'hero':true})
+ check(rules.players[1].health==8,'Mesa ferida não conta como criatura ferida')
+ fresh();var row=[]
+ for i in range(4):
+  var unit=ready(1,'panther');unit.health=9;unit.max_health=9;row.append(unit)
+ rules.players[0].mana=9;rules.players[0].hand=['tide'];target={'side':1,'uid':row[1].uid}
+ check(rules.health_preview(0,{'kind':'card','index':0},target)=='−4' and rules.health_preview(0,{'kind':'card','index':0,'spill':true},{'side':1,'uid':row[0].uid})=='−2','Ressaca anuncia o alvo e as vizinhas')
+ rules.play(0,0,target)
+ check(row.map(func(u):return u.health)==[7,5,7,9],'Ressaca atinge o alvo e só as vizinhas')
+ for fixture in [[30,2],[24,3],[12,5],[1,6]]:
+  fresh();var ally=ready(0,'wolf');rules.players[0].health=fixture[0];rules.players[0].mana=9;rules.players[0].hand=['rune_blade']
+  rules.play(0,0,{'side':0,'uid':ally.uid})
+  check(ally.attack==3+fixture[1],'Lâmina da Ruína cresce com a mesa rachada: '+str(fixture))
+ fresh();var keeper=ready(0,'frostling');var wolf=ready(1,'wolf');rules.active=1
+ var hero={'side':0,'hero':true}
+ check(rules.health_preview(1,{'kind':'unit','uid':wolf.uid},hero)=='−2','A prévia conta a Guardiã da Geleira')
+ rules.attack(1,wolf.uid,hero)
+ check(rules.players[0].health==28 and announced('frostling'),'Guardiã da Geleira tira 1 do golpe na mesa')
+ wolf.attacks=1;wolf.delay=0;keeper.health=0;rules.attack(1,wolf.uid,hero)
+ check(rules.players[0].health==25,'Sem a Guardiã o golpe passa inteiro')
+ check(rules.migrate_deck(['wolf','thunderstorm'])==['wolf','tide'],'Baralho salvo troca Tempestade Arcana por Ressaca')
+ var profile={'wins':1,'coins':0,'deck':[]}
+ var kept=rules.migrate_collection(profile,['thunderstorm'])
+ check('tide' in kept and 'thunderstorm' not in kept,'Coleção salva troca Tempestade Arcana por Ressaca')
 
 func test_elements() -> void:
  var wheel=['fire','nature','earth','wind','water']

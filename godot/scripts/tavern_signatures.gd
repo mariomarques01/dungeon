@@ -85,10 +85,10 @@ const LEAK={
  'serpent':[Vfx.DROP,'venom',300],'dragon':[Vfx.EMBER,'amber',-230],'archmage':[Vfx.STAR,'star',-110],'demon':[Vfx.EMBER,'fire',-260],
  'phoenix':[Vfx.FEATHER,'holyfire',-60],'wyrm':[Vfx.SHARD,'ice',90],
  'saboteur':[Vfx.PLATE,'lightning',260],'sentinel':[Vfx.DROP,'ice',240],'warlord':[Vfx.EMBER,'bite',-170],
- 'fireball':[Vfx.EMBER,'fire',-230],'meteor':[Vfx.EMBER,'fire',-200],'bolt':[Vfx.STREAK,'lightning',0],'thunderstorm':[Vfx.STREAK,'lightning',60],
+ 'fireball':[Vfx.EMBER,'fire',-230],'meteor':[Vfx.EMBER,'fire',-200],'bolt':[Vfx.STREAK,'lightning',0],'tide':[Vfx.DROP,'tide',220],
  'healing':[Vfx.CROSS,'heal',-150],'frost':[Vfx.SHARD,'ice',110],'blizzard':[Vfx.SHARD,'ice',60],'barrier':[Vfx.STAR,'gold',-60],
  'missiles':[Vfx.STREAK,'arcane',-90],'wisdom':[Vfx.RUNE,'arcane',-120],'roots':[Vfx.LEAF,'nature',90],'blessing':[Vfx.FEATHER,'gold',-60],
- 'vortex':[Vfx.SMOKE,'dark',-40],'pack':[Vfx.STAR,'spirit',-80],'rune_blade':[Vfx.STREAK,'gold',-60],'crystal':[Vfx.SHARD,'ice',-90],
+ 'vortex':[Vfx.SMOKE,'dark',-40],'pack':[Vfx.STAR,'spirit',-80],'rune_blade':[Vfx.ROCK,'ruin',-90],'crystal':[Vfx.SHARD,'ice',-90],
 }
 
 func leak(id: String,rect: Rect2,count: int) -> void:
@@ -674,11 +674,25 @@ func ability(id: String,at: Vector2,side: int) -> void:
    x.quad(Vfx.RING,at,Vector2.ONE*340,0.45,'bite')
    x.quad(SHOCK,at,Vector2.ONE*330,0.45,'bite',{'rotation':-PI/2 if side==0 else PI/2})
    x.emit(Vfx.PLATE,at,tint('gold'),12,{'speed':380,'gravity':Vector2(0,800),'scale':0.42})
-  'firelord','demon':
+  'firelord':
+   # Fire runs up through the cracks of the rival's table, further the more it is broken.
+   var broken=clampf(v.game.rules.lost_life(1-side)/25.0,0.0,1.0)
+   x.quad(Vfx.CRACKS,hero_of(1-side),Vector2(v.layout.w*(0.45+0.5*broken),260),1.7,'fire',{'ground':true})
+   for i in range(2+int(broken*5)):
+    var across=(i-(1+int(broken*5))/2.0)*v.layout.w*0.13
+    x.quad(FLAMES,hero_of(1-side)+Vector2(across,-30-14*(i%2)),Vector2(88,190+50*(i%3)),0.70,'fire',{'delay':0.10+0.05*i})
+   x.emit(Vfx.EMBER,hero_of(1-side),tint('fire'),14+int(broken*18),{'speed':330,'direction':Vector2.UP,'spread':34.0,'gravity':Vector2(0,260),'scale':0.5,'life':1.0,'radius':120.0})
+  'demon':
    # A tide of fire runs along the whole enemy row.
    for i in range(5):
-    x.quad(FLAMES,Vector2(v.layout.slots[1-side][i].get_center().x,foes.y-40),Vector2(230,260 if id=='firelord' else 380),0.95,'fire',{'delay':0.055*i})
-  'frostling','wyrm':pass # The frozen victims draw the ice prisons.
+    x.quad(FLAMES,Vector2(v.layout.slots[1-side][i].get_center().x,foes.y-40),Vector2(230,380),0.95,'fire',{'delay':0.055*i})
+  'frostling':
+   # A crust of ice rises along the edge of the table and takes part of the blow.
+   var edge=hero+Vector2(0,-1 if side==0 else 1)*52
+   for i in range(5):x.quad(SPIKES,edge+Vector2((i-2)*v.layout.w*0.115,0),Vector2(120,96-absf(i-2)*14),0.95,'ice',{'delay':0.03*absf(i-2)})
+   beam(TETHER,at,hero,60,0.55,'ice')
+   x.emit(Vfx.SHARD,edge,tint('ice'),12,{'speed':300,'direction':Vector2(0,-1 if side==0 else 1),'spread':60.0,'gravity':Vector2(0,500),'scale':0.42})
+  'wyrm':pass # The frozen victims draw the ice prisons.
   'treant':
    # The roots drink and the bark closes again.
    x.quad(ROOTS,at+Vector2(0,unit_size().y*0.20),Vector2(unit_size().x*2.1,unit_size().y*0.95),1.05,'heal')
@@ -723,6 +737,9 @@ func ability(id: String,at: Vector2,side: int) -> void:
    x.quad(WINGS,at,Vector2(560,380),1.1,'holyfire',{'delay':0.10})
    x.emit(Vfx.FEATHER,at,Color('ffcf7d'),22,{'speed':310,'gravity':Vector2(0,-60),'scale':0.55,'life':1.4})
 
+func hero_of(side: int) -> Vector2:
+ return x.hero_at(side)
+
 # An effect that an ability caused on somebody.
 func size_of_row() -> float:
  return unit_size().x*1.5
@@ -748,12 +765,14 @@ func reach(id: String,kind: String,from: Vector2,to: Vector2,amount: int,index: 
    beam(Vfx.BOLT,from,to,150,0.40,'lightning',{'delay':delay})
    x.quad(Vfx.BOLT,to-Vector2(0,190),Vector2(170,420),0.40,'lightning',{'delay':0.06+delay})
    x.quad(Vfx.ARCANE,to,Vector2.ONE*220,0.45,'lightning',{'delay':0.08+delay})
-  ['firelord','damage'],['demon','damage'],['dragon','damage']:
-   x.quad(Vfx.FIRE,to,Vector2.ONE*(250 if id=='firelord' else 320),0.65,'amber' if id=='dragon' else 'fire',{'delay':0.08+delay})
+  ['firelord','damage']:
+   x.quad(PILLAR,to-Vector2(0,110),Vector2(170+22*mini(amount,6),420),0.60,'fire',{'delay':0.12})
+   x.quad(Vfx.FIRE,to,Vector2.ONE*(210+30*mini(amount,6)),0.60,'fire',{'delay':0.14})
+  ['demon','damage'],['dragon','damage']:
+   x.quad(Vfx.FIRE,to,Vector2.ONE*320,0.65,'amber' if id=='dragon' else 'fire',{'delay':0.08+delay})
    x.emit(Vfx.EMBER,to,tint('fire'),12,{'speed':300,'gravity':Vector2(0,-200),'scale':0.5,'delay':0.08+delay})
-  ['frostling','freeze'],['wyrm','freeze']:
-   if id=='frostling':beam(TETHER,from,to,110,0.55,'ice')
-   elif index==0:x.quad(Vfx.BLIZZARD,Vector2(v.layout.w/2,to.y),Vector2(v.layout.w*1.15,380),1.5,'ice')
+  ['wyrm','freeze']:
+   if index==0:x.quad(Vfx.BLIZZARD,Vector2(v.layout.w/2,to.y),Vector2(v.layout.w*1.15,380),1.5,'ice')
    prison(to,0.10+delay)
   ['knight','shield_gain']:
    beam(TETHER,from,to,100,0.60,'gold')
@@ -790,7 +809,17 @@ func spell(action: Dictionary) -> void:
   'bolt':
    x.quad(Vfx.DUST,to-Vector2(0,270),Vector2(330,160),0.75,'dark')
    x.quad(Vfx.FLARE,to-Vector2(0,250),Vector2.ONE*200,hit,'lightning')
-  'thunderstorm':x.quad(Vfx.DUST,foes-Vector2(0,200),Vector2(v.layout.w*1.05,300),1.4,'dark')
+   # The bolt sniffs out its prey: a ring of light closes on the target.
+   for i in range(2):x.quad(Vfx.RING,to,Vector2.ONE*(330-120*i),hit*0.75,'lightning',{'delay':hit*0.22*i})
+  'tide':
+   # The river leaves its bed and breaks over the target.
+   var bed=Vector2(to.x,v.layout.h*0.452)
+   var way=signf(to.y-bed.y)
+   for i in range(3):
+    var start=bed+Vector2((i-1)*unit_size().x*0.95,0)
+    x.quad(SPLASH,to,Vector2(unit_size().x*2.1,unit_size().y*1.1),hit+0.30,'tide',{'from':start,'to':Vector2(start.x,to.y+way*18),'fall':hit})
+   x.quad(Vfx.RING,bed,Vector2(v.layout.w*0.8,120),hit+0.2,'tide',{'ground':true})
+   x.emit(Vfx.DROP,bed,tint('tide'),20,{'speed':420,'direction':Vector2(0,way),'spread':44.0,'gravity':Vector2(0,300),'scale':0.45,'life':0.8,'radius':110.0})
   'frost':
    x.quad(Vfx.CIRCLE,to,Vector2.ONE*260,hit+0.2,'ice',{'ground':true})
    x.emit(Vfx.SHARD,to,tint('ice'),14,{'speed':-260,'gravity':Vector2.ZERO,'radius':120.0,'life':hit,'scale':0.45})
@@ -815,8 +844,14 @@ func spell(action: Dictionary) -> void:
    x.quad(Vfx.SHIELD,hero,Vector2.ONE*270,hit+0.45,'gold',{'delay':0.10})
   'vortex':x.quad(Vfx.VORTEX,to,Vector2.ONE*560,1.05,'dark')
   'rune_blade':
-   spirit(id,to-Vector2(0,210),300,hit+0.45,'gold',{'from':to-Vector2(0,230),'to':to-Vector2(0,60),'fall':hit})
-   x.quad(BLADE,to,Vector2(180,420),hit+0.45,'gold',{'from':to-Vector2(0,370),'to':to-Vector2(0,90),'fall':hit})
+   # The shards of the player's own table fly up and forge the blade.
+   var worn=clampf(v.game.rules.lost_life(side)/30.0,0.0,1.0)
+   x.quad(Vfx.CRACKS,hero,Vector2(260+420*worn,200),hit+0.7,'ruin',{'ground':true})
+   for i in range(3+int(worn*5)):
+    var shard=hero+Vector2((i-(2+int(worn*5))/2.0)*62,0)
+    x.quad(TETHER,shard.lerp(to,0.5),Vector2(shard.distance_to(to),26),hit+0.05,'ruin',{'rotation':(to-shard).angle(),'delay':0.03*i})
+   x.emit(Vfx.ROCK,hero,Color('8a5a48'),8+int(worn*16),{'speed':420,'direction':(to-hero).normalized(),'spread':24.0,'gravity':Vector2.ZERO,'scale':0.42,'life':hit+0.1,'radius':90.0})
+   x.quad(BLADE,to,Vector2(180+70*worn,420),hit+0.45,'ruin',{'from':to+Vector2(0,150),'to':to-Vector2(0,60),'fall':hit})
   'wisdom':
    spirit(id,hero-Vector2(0,170),330,1.25,'arcane',{'grow':0.15})
    x.emit(Vfx.RUNE,hero-Vector2(0,150),tint('arcane'),12,{'speed':190,'gravity':Vector2(0,-60),'scale':0.55,'life':1.1})
@@ -835,14 +870,21 @@ func touch(action: Dictionary,kind: String,at: Vector2,amount: int,index: int) -
  var side: int=action.get('side',0)
  var delay=0.08*index
  match [id,kind]:
-  ['bolt','damage'],['bolt','shield_break'],['thunderstorm','damage'],['thunderstorm','shield_break']:
-   var tall=560.0 if id=='bolt' else 700.0
-   for i in range(2):x.quad(Vfx.BOLT,at+Vector2((i*2-1)*12,-tall/2+14),Vector2(260,tall),0.42,'lightning',{'delay':delay+0.09*i})
+  ['bolt','damage'],['bolt','shield_break']:
+   # A wounded prey takes a second fork.
+   var tall=560.0
+   for i in range(3 if amount>=4 else 1):x.quad(Vfx.BOLT,at+Vector2((i-1)*30 if amount>=4 else 0,-tall/2+14),Vector2(260,tall),0.42,'lightning',{'delay':delay+0.09*i})
    x.quad(Vfx.ARCANE,at,Vector2.ONE*300,0.55,'lightning',{'delay':delay})
    x.quad(Vfx.CRACKS,at,Vector2.ONE*300,1.5,'lightning',{'ground':true,'delay':delay})
    x.emit(Vfx.STREAK,at,tint('lightning',0),16,{'speed':560,'life':0.4,'scale':0.75,'delay':delay})
-   x.shake(2 if id=='bolt' else 3)
+   x.shake(3 if amount>=4 else 2)
    if index==0:x.flash(tint('lightning'),0.34)
+  ['tide','damage'],['tide','shield_break']:
+   var main=index==0
+   x.quad(SPLASH,at,Vector2(unit_size().x*(2.6 if main else 1.7),unit_size().y*(1.5 if main else 1.0)),0.85,'tide',{'delay':delay})
+   x.quad(Vfx.RING,at,Vector2(360,230) if main else Vector2(230,150),0.50,'tide',{'delay':delay})
+   x.emit(Vfx.DROP,at,tint('tide'),20 if main else 10,{'speed':430,'direction':Vector2.UP,'spread':70.0,'gravity':Vector2(0,1000),'scale':0.40,'life':0.8,'delay':delay})
+   if main:x.shake(3)
   ['frost','damage'],['frost','shield_break'],['blizzard','damage'],['blizzard','shield_break']:
    x.quad(Vfx.ICE,at,Vector2.ONE*300,0.75,'ice',{'delay':delay})
    if index==0:x.shake(2)
@@ -863,9 +905,9 @@ func touch(action: Dictionary,kind: String,at: Vector2,amount: int,index: int) -
    x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.95,'gold')
    x.emit(Vfx.FEATHER,at-Vector2(0,120),Color('fff3c8'),18,{'speed':170,'gravity':Vector2(0,120),'scale':0.5,'life':1.5,'radius':80.0})
   ['rune_blade','buff']:
-   x.quad(Vfx.RAYS,at,Vector2.ONE*350,0.70,'gold')
-   x.quad(Vfx.SLASH,at,Vector2.ONE*300,0.45,'gold',{'rotation':-0.6})
-   x.emit(Vfx.RUNE,at,tint('gold'),9,{'speed':230,'gravity':Vector2(0,-160),'scale':0.55,'life':1.0})
+   x.quad(FLAMES,at-Vector2(0,40),Vector2(210,230+22*mini(amount,7)),0.80,'ruin')
+   x.quad(Vfx.SLASH,at,Vector2.ONE*(230+26*mini(amount,7)),0.45,'ruin',{'rotation':-0.6})
+   x.emit(Vfx.ROCK,at,Color('8a5a48'),6+2*mini(amount,7),{'speed':-260,'gravity':Vector2.ZERO,'scale':0.36,'life':0.4,'radius':110.0})
    x.shake(1)
   ['roots','debuff']:
    # Thorns close around the creature and hold it.

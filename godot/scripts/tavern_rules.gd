@@ -24,6 +24,8 @@ const OPENING_COST=2
 const INSIGHT_DISCOUNT=2
 const DEFAULT_DECK=['ember_spark','ember_spark','stoneguard','stoneguard','wolf','wolf','apprentice','apprentice','drake','drake','familiar','familiar','dryad','dryad','panther','panther','beetle','beetle','serpent','serpent','fireball','fireball','frost','frost','healing','healing','wisdom','wisdom','treant','dragon']
 const RIVAL_POWER_CARD='token_pebble'
+# A card that left the game and the one that took its place in decks and collections.
+const REPLACED_CARDS={'thunderstorm':'tide'}
 const RETIRED_CARDS={'scout':'ember_spark','shieldbearer':'familiar','orc':'serpent','skeleton':'ember_spark'}
 # The match quickens: energy comes faster, and at the end the storm strikes both heroes.
 const SURGE_SECONDS=90.0
@@ -115,7 +117,7 @@ const OPPONENTS=[
  {'name':'Brasa','portrait':'drake','element':'Fogo','min':0,'cards':['firelord','meteor','demon'],'tip':'Espalhe as invocações para resistir ao dano em área.'},
  {'name':'Musgár','portrait':'treant','element':'Natureza','min':30,'cards':['pack','roots','blessing'],'tip':'Use feitiços para enfraquecer as criaturas do bosque.'},
  {'name':'Granito','portrait':'golem','element':'Terra','min':60,'cards':['golem','knight','barrier'],'tip':'Quebre os escudos com golpes baratos antes dos mais fortes.'},
- {'name':'Zéfira','portrait':'gryphon','element':'Vento','min':90,'cards':['gryphon','bolt','thunderstorm'],'tip':'Pressione cedo, antes que as magias em área cheguem.'},
+ {'name':'Zéfira','portrait':'gryphon','element':'Vento','min':90,'cards':['gryphon','bolt','missiles'],'tip':'Criaturas feridas atraem o Raio Caçador: não deixe uma forte pela metade.'},
  {'name':'Névia','portrait':'wyrm','element':'Água','min':120,'cards':['wyrm','blizzard','frostling'],'tip':'Guarde criaturas na mão para repor o campo após o gelo.'},
  {'name':'Malgruk','portrait':'necro','element':'Sombras','min':150,'cards':['necro','vortex','phoenix'],'tip':'Considere as fichas invocadas antes de derrotar o necromante.'},
 ]
@@ -213,7 +215,8 @@ func starter_collection() -> Array:
 func migrate_collection(profile: Dictionary,stored: Variant) -> Array:
  var unlocked=starter_collection()
  if stored is Array:
-  for id in stored:
+  for old in stored:
+   var id=REPLACED_CARDS.get(old,old)
    if collectible(id) and not unlocked.has(id):
     unlocked.append(id)
  elif profile.wins>0:
@@ -237,6 +240,7 @@ func valid_deck(deck: Array,unlocked: Variant=null) -> bool:
  return true
 
 func migrate_deck(saved: Array) -> Array:
+ saved=saved.map(func(id):return REPLACED_CARDS.get(id,id))
  var deck=saved.filter(func(id):return collectible(id))
  var fallback=DEFAULT_DECK.duplicate()
  for id in deck:fallback.erase(id)
@@ -327,6 +331,37 @@ func spellpower(side: int) -> int:
  for unit in players[side].board: total+=int(cards[unit.id].get('spellpower',0))
  return total
 
+# Life that the table of this side has lost: how far it is cracked.
+func lost_life(side: int) -> int:
+ return maxi(0,30-int(players[side].health))
+
+# What a damaging spell does to this target, before elements.
+func spell_amount(side: int,card: Dictionary,target: Dictionary) -> int:
+ var amount=int(card.get('amount',0))+spellpower(side)
+ if card.has('wounded') and not target.get('hero',false):
+  var unit=find_unit(int(target.side),int(target.uid))
+  if unit and unit.health<unit.max_health:amount+=int(card.wounded)
+ return amount
+
+# The creatures right beside this one.
+func neighbours(target: Dictionary) -> Array:
+ var board: Array=players[int(target.side)].board
+ var found=[]
+ for i in range(board.size()):
+  if board[i].uid!=int(target.get('uid',-1)):continue
+  for beside in [i-1,i+1]:
+   if beside>=0 and beside<board.size():found.append({'side':int(target.side),'uid':board[beside].uid})
+ return found
+
+# Living creatures that shelter the table of this side from the blows of creatures.
+func table_guards(side: int) -> Array:
+ return players[side].board.filter(func(unit):return unit.health>0 and cards[unit.id].has('table_guard'))
+
+func table_guard(side: int) -> int:
+ var total=0
+ for unit in table_guards(side):total+=int(cards[unit.id].table_guard)
+ return total
+
 func card_cost(side: int,id: String) -> int:
  var cut=INSIGHT_DISCOUNT if players[side].get('discount',0)>0 else 0
  return maxi(0,int(cards[id].cost)-cut)
@@ -415,7 +450,7 @@ func play(side: int,index: int,target: Dictionary={},position = -1) -> Dictionar
   if c.has('battlecry'):announce(side,players[side].board.filter(func(u):return u.uid==next_uid-1)[0])
   battlecry(side,c.get('battlecry',''))
  else:
-  if c.effect in ['damage','frost','aoe','blizzard','missiles']:
+  if c.effect in ['damage','frost','aoe','blizzard','missiles','splash']:
    for unit in p.board:
     if unit.id=='apprentice' and unit.health>0:announce(side,unit)
   cast(side,c,target)
@@ -440,11 +475,9 @@ func battlecry(side: int,ability: String) -> void:
    if not allies.is_empty():grant_shield(side,allies[0])
   'dragonfire':
    for target in enemy_targets(side):damage(target,2,'fire')
-  'blast','inferno':
-   for unit in players[1-side].board.duplicate(): damage({'side':1-side,'uid':unit.uid},3 if ability=='inferno' else 2,'fire')
-  'freeze':
-   var board: Array=players[1-side].board
-   if not board.is_empty(): freeze_unit(1-side,int(board[random.randi_range(0,board.size()-1)].uid))
+  'rift':damage({'side':1-side,'hero':true},1+lost_life(1-side)/5,'fire')
+  'inferno':
+   for unit in players[1-side].board.duplicate(): damage({'side':1-side,'uid':unit.uid},3,'fire')
   'frost_all':
    for unit in players[1-side].board: freeze_unit(1-side,int(unit.uid))
   'sap':
@@ -466,7 +499,12 @@ func cast(side: int,c: Dictionary,target: Dictionary) -> void:
  var power=spellpower(side)
  var amount=int(c.amount)
  match c.effect:
-  'damage': card_damage(target,amount+power,c)
+  'damage': card_damage(target,spell_amount(side,c,target),c)
+  'splash':
+   # The neighbours are chosen before the first one falls.
+   var beside=neighbours(target)
+   card_damage(target,amount+power,c)
+   for other in beside:card_damage(other,int(c.spill)+power,c)
   'heal': heal(target,amount)
   'frost': card_damage(target,amount+power,c); freeze_unit(int(target.side),int(target.uid))
   'aoe','blizzard':
@@ -496,6 +534,7 @@ func cast(side: int,c: Dictionary,target: Dictionary) -> void:
   'buff','buff_attack':
    var unit=find_unit(int(target.side),int(target.uid))
    if unit:
+    if c.has('ruin'):amount+=lost_life(side)/int(c.ruin)
     unit.attack+=amount
     if c.effect=='buff': unit.max_health+=amount; unit.health+=amount
     events.append({'kind':'buff','target':target,'amount':amount,'vital':c.effect=='buff'})
@@ -560,7 +599,8 @@ func health_preview(side: int,selection: Dictionary,target: Dictionary) -> Strin
     'heal':
      healing=true
      amount=int(card.amount)
-    'damage','frost':amount=int(card.amount)+spellpower(side)
+    'damage','frost':amount=spell_amount(side,card,target)
+    'splash':amount=int(card.spill if selection.get('spill',false) else card.amount)+spellpower(side)
     'aoe','blizzard':
      if target.side==side or target.get('hero',false):return ''
      amount=int(card.amount)+spellpower(side)
@@ -571,6 +611,7 @@ func health_preview(side: int,selection: Dictionary,target: Dictionary) -> Strin
    if not can_aim(side,selection.uid,target).ok:return ''
    var unit=find_unit(side,selection.uid)
    amount=maxi(0,effective_attack(side,unit)-int(selection.get('guard',0)))
+   if target.get('hero',false):amount=maxi(0,amount-table_guard(int(target.side)))
    element=cards[unit.id].element
    poison='poison' in unit.keywords
   'power':
@@ -844,7 +885,11 @@ func attack(side: int,uid: int,target: Dictionary,guard=0,perfect=false) -> Dict
  if guard>0:
   events.append({'kind':'guard','target':target.duplicate(),'amount':mini(guard,strength),'perfect':perfect})
   strength=maxi(0,strength-guard)
+ var sheltered: int=table_guard(int(target.side)) if target.get('hero',false) and strength>0 else 0
+ strength=maxi(0,strength-sheltered)
  var dealt=card_damage(target,strength,cards[attacker.id],'poison' in attacker.keywords)
+ if sheltered>0:
+  for unit in table_guards(int(target.side)):announce(int(target.side),unit)
  if defender and dealt>0 and 'poison' in attacker.keywords:announce(side,attacker)
  if 'lifesteal' in attacker.keywords: heal({'side':side,'hero':true},dealt,target)
  if defender and not ambush:
@@ -941,10 +986,10 @@ func ai_target(c: Dictionary) -> Dictionary:
   return {}
  var enemies=players[0].board.duplicate()
  enemies.sort_custom(func(a,b): return a.attack>b.attack)
- if rule=='enemy' and (int(c.get('amount',0))+spellpower(1)>=int(players[0].health)+int(players[0].armor) or ai_level==2):
+ if rule=='enemy' and (spell_amount(1,c,{'side':0,'hero':true})>=int(players[0].health)+int(players[0].armor) or ai_level==2):
   return {'side':0,'hero':true}
  for unit in enemies:
-  if c.effect in ['destroy','weaken','frost'] or int(c.get('amount',0))+spellpower(1)>=int(unit.health): return {'side':0,'uid':unit.uid}
+  if c.effect in ['destroy','weaken','frost'] or spell_amount(1,c,{'side':0,'uid':unit.uid})>=int(unit.health): return {'side':0,'uid':unit.uid}
  if rule=='enemy': return {'side':0,'hero':true}
  if not enemies.is_empty(): return {'side':0,'uid':enemies[0].uid}
  return {}
@@ -1005,7 +1050,7 @@ func ai_attack(locked=Callable()) -> Dictionary:
    if locked.is_valid() and locked.call(target):continue
    if not can_attack(1,int(unit.uid),target).ok: continue
    var score=float(attack_value)*0.5
-   if target.get('hero',false): score+=10000 if attack_value>=players[0].health+players[0].armor else AI_LEVELS[ai_level].hero_bonus
+   if target.get('hero',false): score+=10000 if attack_value-table_guard(0)>=players[0].health+players[0].armor else AI_LEVELS[ai_level].hero_bonus
    else:
     var enemy=find_unit(0,int(target.uid))
     var outgoing=maxi(0,attack_value+elemental_modifier(target,cards[unit.id].element))

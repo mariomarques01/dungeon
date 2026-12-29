@@ -242,12 +242,13 @@ const Vfx=preload("res://scripts/tavern_vfx.gd")
 const FRAME_SIZE=Vector2(400,597)
 const ELEMENT_ORDER=['fire','water','earth','wind','nature']
 const UI_CELLS=['cost','heart','attack','armor','fire','water','earth','wind','nature','entry','skull','claws','rune','poison','life','swift','frost','burst','shield','eye','crystal','plus','sword']
-const EFFECT_ICONS={'damage':'burst','aoe':'burst','frost':'frost','blizzard':'frost','heal':'plus','armor':'shield','missiles':'rune','draw':'eye','weaken':'claws','buff':'sword','buff_attack':'sword','destroy':'skull','summon_wolves':'claws','mana':'crystal'}
+const EFFECT_ICONS={'damage':'burst','aoe':'burst','splash':'burst','frost':'frost','blizzard':'frost','heal':'plus','armor':'shield','missiles':'rune','draw':'eye','weaken':'claws','buff':'sword','buff_attack':'sword','destroy':'skull','summon_wolves':'claws','mana':'crystal'}
 const ROYAL_ARENA = preload("res://tavern_assets/royal/arena.webp")
 const CARD_RATIO=0.67
 const UNIT_NORMAL=0
 const UNIT_FLASH=1
 const UNIT_FROZEN=2
+const SPELLS_EXTRA=preload("res://tavern_assets/spells_extra.png")
 const CREATURES_EXTRA=preload("res://tavern_assets/creatures_extra.png")
 var creatures: Texture2D
 var spells: Texture2D
@@ -615,6 +616,7 @@ func _init(owner) -> void:
 
 func slice(texture: Texture2D,index: int,columns: int,rows: int) -> AtlasTexture:
  # Paintings 25 and up are on the second sheet, in one line.
+ if texture==spells and index>=16:return slice(SPELLS_EXTRA,index-16,1,1)
  if texture==creatures and index>=25:return slice(CREATURES_EXTRA,index-25,3,1)
  if not atlas_cache.has(texture):atlas_cache[texture]={}
  var cache: Dictionary=atlas_cache[texture]
@@ -1785,6 +1787,7 @@ func ability_icon(card: Dictionary) -> String:
  var keys: Array=card.get('keywords',[])
  if card.has('on_attack') or card.has('on_kill') or card.get('ambush',false):return 'claws'
  if card.has('spellpower'):return 'rune'
+ if card.has('table_guard'):return 'shield'
  if card.has('battlecry'):return 'entry'
  if 'poison' in keys:return 'poison'
  if 'windfury' in keys:return 'swift'
@@ -2004,6 +2007,11 @@ func loss_on(side: int,selection: Dictionary,target: Dictionary) -> Dictionary:
 # An area spell over the board announces the loss of every victim at once.
 func area_preview() -> Array:
  var drag=game.drag
+ if drag.get('kind','')=='card' and game.cards[drag.id].get('effect','')=='splash' and not game.card_locked(0,drag.index):
+  # The creatures beside the target show what the wave does to them.
+  var target=game.target_at(game.pointer)
+  if target.is_empty() or target.get('hero',false) or not game.rules.can_play(0,drag.index,target).ok:return []
+  return game.rules.neighbours(target).map(func(beside):return loss_on(0,drag.merged({'spill':true}),beside)).filter(func(item):return not item.is_empty())
  if drag.get('kind','')!='card' or game.cards[drag.id].get('effect','') not in ['aoe','blizzard'] or not layout.board_zone.has_point(game.pointer):return []
  if game.card_locked(0,drag.index):return []
  return game.rules.players[1].board.map(func(unit):return loss_on(0,drag,{'side':1,'uid':unit.uid})).filter(func(item):return not item.is_empty())
@@ -2483,7 +2491,8 @@ func paint_battle() -> void:
    arrow(game.drag.origin,game.pointer,Color('ed694a'))
   var area=area_preview()
   for item in area:paint_drag_result(item,layout.slot_sizes[1].x*0.94)
-  var preview=drag_preview() if area.is_empty() else {}
+  var splash: bool=game.drag.kind=='card' and game.cards[game.drag.id].get('effect','')=='splash'
+  var preview=drag_preview() if area.is_empty() or splash else {}
   if not preview.is_empty():
    paint_drag_result(preview)
    paint_counter(game.drag,preview.target)
