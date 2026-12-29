@@ -712,8 +712,9 @@ func geometry() -> void:
  # Nobody sits at the table: the free cloth of each half is the target and takes the blow.
  layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
  layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
- # The life stands on the golden rail, at the edge of each half.
- layout.life=[Vector2(w*0.5,h*0.729),Vector2(w*0.5,h*0.118)]
+ # The heart of each half: between the two sockets below, between the torches above.
+ layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.1065 if mobile else 0.122))]
+ layout.life_scale=[minf(w/941.0,h/1672.0) if mobile else h*0.00090,minf(w/941.0,h/1672.0) if mobile else h*0.00105]
  # Coordinates measured on a 384 x 512 reference of the painted arena.
  var arena_scale=Vector2(w/384.0,h/512.0)
  layout.slot_sizes=[]
@@ -2139,12 +2140,108 @@ func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
 
 # The life of a half: a number on the rail, over a bar that empties.
 const LIFE_PLATE=preload("res://tavern_assets/royal/life_plate.webp")
-const LIFE_WINDOW=[Vector2(70,44),Vector2(570,44),Vector2(608,88),Vector2(570,132),Vector2(70,132),Vector2(32,88)]
+# Cuts of the ornament: rounded end, beam, heart with its leaves, beam, rounded end.
+const LIFE_CUTS=[0,70,156,628,714,784]
+const LIFE_AXIS=201.0
 var life_level=[1.0,1.0]
 var life_trail=[1.0,1.0]
 var life_clock=[0.0,0.0]
+# The golden border of the arena, right half, on the 1086 x 1448 painting: from the
+# socket (below) or the torch (above) to the gate of the river, halfway.
+const LIFE_BORDER=[
+ [Vector2(892,941),Vector2(940,929),Vector2(982,912),Vector2(1008,886),Vector2(1019,845),Vector2(1025,790),Vector2(1026,745),Vector2(1019,716),Vector2(1002,696)],
+ [Vector2(812,172),Vector2(845,185),Vector2(885,195),Vector2(920,202),Vector2(950,212),Vector2(976,232),Vector2(996,251),Vector2(1003,278),Vector2(1014,310),Vector2(1021,350),Vector2(1025,390),Vector2(1027,500),Vector2(1026,592)]]
+var life_paths=[]
+var life_paths_for=Vector2.ZERO
 
-# The life of each half: molten light held in a golden frame on the rail.
+# Both borders smoothed for this screen: points, normals and the length up to each point.
+func life_border(side: int,wing: int) -> Dictionary:
+ var screen=Vector2(layout.w,layout.h)
+ if life_paths_for!=screen:
+  life_paths_for=screen
+  life_paths=[]
+  for border in LIFE_BORDER:
+   for way in [1,-1]:
+    var line=PackedVector2Array()
+    for point in border:line.append(Vector2(543+(point.x-543)*way,point.y)*screen/Vector2(1086,1448))
+    for turn in range(2):
+     var soft=PackedVector2Array([line[0]])
+     for i in range(line.size()-1):
+      soft.append(line[i].lerp(line[i+1],0.25));soft.append(line[i].lerp(line[i+1],0.75))
+     soft.append(line[-1]);line=soft
+    var normals=PackedVector2Array();var lengths=PackedFloat32Array();var total=0.0
+    for i in range(line.size()):
+     var tangent=(line[mini(i+1,line.size()-1)]-line[maxi(i-1,0)]).normalized()
+     var normal=tangent.orthogonal()
+     normals.append(normal)
+     if i>0:total+=line[i-1].distance_to(line[i])
+     lengths.append(total)
+    life_paths.append({'points':line,'normals':normals,'lengths':lengths,'total':total,'strips':{}})
+ return life_paths[side*2+wing]
+
+# A strip along the border between two lengths. Bands mirror around the spine and go from
+# the lit edge to the shaded one; the light comes from above, whichever way the border turns.
+# What did not change since the last frame is drawn again without being rebuilt.
+func life_strip(path: Dictionary,slot: int,from: float,to: float,bands: Array) -> void:
+ if to-from<0.5:return
+ var key=[from,to,bands]
+ var strip: Dictionary=path.strips.get(slot,{})
+ if strip.is_empty() or strip.key!=key:
+  strip=build_life_strip(path,from,to,bands)
+  strip.key=key
+  path.strips[slot]=strip
+ if not strip.indices.is_empty():RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),strip.indices,strip.points,strip.colors)
+
+func build_life_strip(path: Dictionary,from: float,to: float,bands: Array) -> Dictionary:
+ var spine=PackedVector2Array();var across=PackedVector2Array()
+ for i in range(path.points.size()):
+  var here: float=path.lengths[i]
+  if i>0:
+   var before: float=path.lengths[i-1]
+   for cut in [from,to]:
+    if cut>before and cut<here:
+     var t: float=(cut-before)/(here-before)
+     spine.append(path.points[i-1].lerp(path.points[i],t));across.append(path.normals[i-1].lerp(path.normals[i],t).normalized())
+  if here>=from and here<=to:spine.append(path.points[i]);across.append(path.normals[i])
+ var points=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
+ var wide=bands.size()
+ for i in range(spine.size()):
+  var lit=smoothstep(-0.45,0.45,across[i].dot(Vector2(-0.45,-0.89)))
+  for n in range(wide):
+   points.append(spine[i]+across[i]*bands[n][0]);colors.append(bands[wide-1-n][1].lerp(bands[n][1],lit))
+  if i==0:continue
+  for n in range(wide-1):
+   var a=(i-1)*wide+n
+   indices.append_array([a,a+1,a+wide,a+1,a+wide+1,a+wide])
+ return {'points':points,'colors':colors,'indices':indices}
+
+# The bar goes on around the arena, up to the middle, where the rival's begins.
+func paint_life_border(side: int,filled: float,trail: float,top: Color,low: Color,tint: Color) -> void:
+ var u: float=clampf(layout.life_scale[side],0.5,1.1)
+ var inner=8.0*u
+ var rim=13.0*u
+ for wing in range(2):
+  var path=life_border(side,wing)
+  var total: float=path.total
+  life_strip(path,0,0,total,[[rim+5*u,Color(0,0,0,0)],[rim,Color(0.08,0.02,0.03,0.75)],[-rim,Color(0.08,0.02,0.03,0.85)],[-rim-5*u,Color(0,0,0,0)]])
+  life_strip(path,1,0,total,[[rim,Color('8a4a16')*tint],[rim-1.5*u,Color('ffe9a0')*tint],[inner+1.0*u,Color('c47a22')*tint],[inner,Color('2a0c10')],[-inner,Color('3a1418')],[-inner-1.0*u,Color('f2b84c')*tint],[-rim+1.5*u,Color('a35c1a')*tint],[-rim,Color('4a200c')*tint]])
+  var burn=Color('ffe0ae')
+  life_strip(path,2,filled*total,trail*total,[[inner-1,burn],[-inner+1,burn.darkened(0.45)]])
+  life_strip(path,3,0,filled*total,[[inner-1,top.darkened(0.15)],[inner*0.35,top.lightened(0.28)],[-inner*0.35,top.lerp(low,0.4)],[-inner+1,low]])
+  if filled>0.01 and filled<0.99:
+   life_strip(path,4,maxf(0,filled*total-3*u),filled*total,[[inner-1,Color('ffe3b0')],[-inner+1,Color('ffb070')]])
+  # A ruby closes the bar at the gate; below, a collar joins it to the socket.
+  life_jewel(path.points[-1],15*u,tint)
+  life_strip(path,5,0,7*u,[[rim+2.5*u,Color('ffe9a0')*tint],[0,Color('d08a2c')*tint],[-rim-2.5*u,Color('6a3410')*tint]])
+
+func life_jewel(at: Vector2,size: float,tint: Color) -> void:
+ var ring=[Vector2(0,-1.35),Vector2(1,0),Vector2(0,1.35),Vector2(-1,0)]
+ var tones=[[Color('d8902e'),Color('ff7a78')],[Color('8a4a16'),Color('a00c2c')],[Color('6a3410'),Color('6a0620')],[Color('ffe59a'),Color('e63a50')]]
+ for layer in range(2):
+  var r=size*(1.0 if layer==0 else 0.62)
+  for i in range(4):canvas.draw_colored_polygon(PackedVector2Array([at,at+ring[(i+3)%4]*r,at+ring[i]*r]),tones[(i+3)%4 if i!=0 else 3][layer]*tint)
+
+# The life of each half: a cut heart on a golden beam, with the bar running to both sides.
 func paint_life(side: int,player: Dictionary) -> void:
  var at: Vector2=layout.life[side]
  var still: bool=game.reduced_motion
@@ -2152,63 +2249,62 @@ func paint_life(side: int,player: Dictionary) -> void:
  var step=clampf(clock-life_clock[side],0,0.1)
  life_clock[side]=clock
  life_level[side]=share if still else lerpf(life_level[side],share,1-exp(-step*14))
+ if absf(life_level[side]-share)<0.001:life_level[side]=share
  life_trail[side]=share if still else maxf(life_level[side],move_toward(life_trail[side],share,step*0.8))
- var k=clampf(layout.w*0.32,172,300)/640.0
+ # The art is drawn at twice the size of the layout it comes from.
+ var k: float=layout.life_scale[side]*0.5
  var danger=share<=0.34 and share>0
  var beat=pow(maxf(0,sin(clock*5)),2) if danger and not still else 0.0
- var window=PackedVector2Array()
- for point in LIFE_WINDOW:window.append(at+(point-Vector2(320,88))*k)
- canvas.draw_colored_polygon(window,Color('16070f'))
- if life_trail[side]-life_level[side]>0.004:life_liquid(window,life_trail[side],k,Color('d98a3c'),Color('7c3a14'),0.0)
- if life_level[side]>0.004:
-  var top=Color('ff6a70').lerp(Color('ffb04a'),0.35+0.65*beat if danger else 0.0)
-  var low=Color('8a0f35').lerp(Color('b8280f'),0.5 if danger else 0.0)
-  life_liquid(window,life_level[side],k,top,low,0.0 if still else 1.0)
- # Glass: one soft band of light along the top.
- canvas.draw_colored_polygon(PackedVector2Array([window[0]+Vector2(-4,8)*k,window[1]+Vector2(4,8)*k,window[1]+Vector2(16,24)*k,window[0]+Vector2(-16,24)*k]),Color(1,1,1,0.16))
- canvas.draw_texture_rect(LIFE_PLATE,Rect2(at-Vector2(320,88)*k,Vector2(640,176)*k),false,Color(1,1,1).lerp(Color(1.35,0.85,0.75),beat*0.6))
- var armored: bool=player.armor>0
- if armored:
-  var armor_at=at+Vector2(-150,0)*k
-  life_number(armor_at,player.armor,true,side,k)
- life_number(at+Vector2(110 if armored else 0,0)*k,player.health,false,side,k)
+ # Below, it ends at the sockets of the next card and the power.
+ # Only the beams stretch, so the heart keeps its shape on any screen.
+ var half=maxf(layout.w*(0.2083 if side==1 else (0.200 if game.portrait else 0.176)),320*k)
+ var reach=half-15*k
+ var thick=27*k
+ var bar=Rect2(at-Vector2(reach,thick),Vector2(reach,thick)*2)
+ # One length, from the heart to the middle of the border: the beam holds the first stretch.
+ var beam=reach-100*k
+ var whole: float=beam+life_border(side,0).total
+ var top=Color('f0304f').lerp(Color('ff9a3c'),0.25+0.6*beat if danger else 0.0)
+ var low=Color('b00a2c').lerp(Color('b8280f'),0.5 if danger else 0.0)
+ var tint=Color.WHITE.lerp(Color(1.35,0.85,0.75),beat*0.6)
+ var around=func(level: float):return clampf((level*whole-beam)/(whole-beam),0,1)
+ paint_life_border(side,around.call(life_level[side]),around.call(life_trail[side]),top,low,tint)
+ canvas.draw_colored_polygon(capsule(bar),Color('16070f'))
+ if life_trail[side]-life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_trail[side]*whole/beam),Color('ffe0ae'),Color('b98a5c'))
+ if life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_level[side]*whole/beam),top,low)
+ var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
+ for i in range(5):
+  canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
+ life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
+ if player.armor>0:
+  var armor_at=at+Vector2(128,62)*k
+  ui_icon('armor',armor_at,116*k)
+  life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
 
-# Fills the window up to the level; its surface sways.
-func life_liquid(window: PackedVector2Array,level: float,k: float,top: Color,low: Color,sway: float) -> void:
- var left=window[5].x
- var edge=left+(window[2].x-left)*level
- var high=window[0].y
- var depth=window[3].y-high
- var body=PackedVector2Array([Vector2(left-4,high+depth+2),Vector2(left-4,high-2)])
- for i in range(9):
-  var y=i/8.0
-  body.append(Vector2(edge+sin(y*5.0+clock*3.4)*5.0*k*sway,high-2+(depth+4)*y))
- for piece in Geometry2D.intersect_polygons(window,body):
-  if piece.size()<3:continue
-  var colors=PackedColorArray()
-  for point in piece:colors.append(top.lerp(low,clampf((point.y-high)/depth,0,1)))
-  canvas.draw_polygon(piece,colors)
- if level<0.985 and sway>0:
-  var crest=PackedVector2Array()
-  for i in range(1,8):
-   var y=i/8.0
-   crest.append(Vector2(edge+sin(y*5.0+clock*3.4)*5.0*k,high+depth*y))
-  if edge>window[0].x and edge<window[1].x:canvas.draw_polyline(crest,Color(1,0.90,0.70,0.85),3.0*k+1.0,true)
+func capsule(rect: Rect2) -> PackedVector2Array:
+ var line=PackedVector2Array()
+ var radius=rect.size.y/2
+ for i in range(9):line.append(Vector2(rect.end.x-radius,rect.get_center().y)+Vector2.from_angle(-PI/2+PI*i/8)*radius)
+ for i in range(9):line.append(Vector2(rect.position.x+radius,rect.get_center().y)+Vector2.from_angle(PI/2+PI*i/8)*radius)
+ return line
 
-func life_number(at: Vector2,value: int,armor: bool,side: int,k: float) -> void:
+# The stretch on the beam, from the heart, which hides its beginning.
+func life_fill(bar: Rect2,hidden: float,level: float,top: Color,low: Color) -> void:
+ var reach=lerpf(hidden,bar.size.x/2,level)
+ var body=capsule(Rect2(bar.get_center()-Vector2(reach,bar.size.y/2),Vector2(reach*2,bar.size.y)))
+ var colors=PackedColorArray()
+ for point in body:colors.append(top.lerp(low,(point.y-bar.position.y)/bar.size.y))
+ canvas.draw_polygon(body,colors)
+
+func life_number(at: Vector2,value: int,armor: bool,side: int,size: float) -> void:
  var key=[armor,side]
  var shown: Array=hero_shown.get(key,[value,-9.0])
  if shown[0]!=value:shown=[value,clock]
  hero_shown[key]=shown
  var pulse=1.0
  if not game.reduced_motion:pulse+=0.45*pow(1.0-clampf((clock-shown[1])/0.38,0,1),2)
- var size=int((112 if not armor else 86)*k)
- var width=game.title_font.get_string_size(str(value),HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
- var icon=(94 if not armor else 80)*k
- var start=-(icon+width+6*k)/2
  canvas.draw_set_transform(at,0,Vector2.ONE*pulse)
- ui_icon('armor' if armor else 'heart',Vector2(start+icon/2,0),icon)
- outlined(str(value),Rect2(start+icon+4*k,-50*k,width+4*k,100*k),size,Color('dcecff') if armor else Color('fff6e4'))
+ outlined(str(value),Rect2(-size,-size,size*2,size*2),int(size),Color('f2f7ff') if armor else Color('fff6e4'))
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func clock_rect() -> Rect2:

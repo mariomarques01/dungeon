@@ -192,8 +192,21 @@ func check_living_table(game) -> void:
  if game.view.life_level!=[1.0,1.0] or game.view.life_trail!=[1.0,1.0] or game.view.table.harm[0]!=0:
   push_error('A new match must start with whole tables and full life plates');failures+=1
 
+# The bar goes round the arena: both wings end halfway, where the rival's begin, and mirror each other.
+func check_life_border(game) -> void:
+ game.start_match()
+ game.view.prepare()
+ var layout=game.view.layout
+ for side in range(2):
+  var right=game.view.life_border(side,0)
+  var left=game.view.life_border(side,1)
+  var gate: Vector2=right.points[-1]
+  if absf(gate.y/layout.h-0.4475)>0.05 or absf(gate.x+left.points[-1].x-layout.w)>1 or absf(right.total-left.total)>1:
+   push_error('Each life bar must run both sides up to the middle of the arena');failures+=1
+
 func check_hit_feedback(game) -> void:
  check_living_table(game)
+ check_life_border(game)
  game.start_match()
  var attacker=game.rules.spawn(0,'golem')
  var unit=game.rules.spawn(1,'dragon')

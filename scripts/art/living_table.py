@@ -2,7 +2,6 @@
 
 Usage: living_table.py portraits arena.webp   (once, on the painting with portraits)
        living_table.py wounds table_wounds.png
-       living_table.py plate life_plate.webp
 The map holds, for each point of the table: R the cracks, G when it gives way
 (0 first, 1 last), B grain for fire, ice and roots, A one random value per tile.
 """
@@ -95,57 +94,4 @@ def wounds(path):
     cv2.imwrite(path, (np.clip(rgba, 0, 1) * 255).astype(np.uint8))
 
 
-WINDOW = [(70, 44), (570, 44), (608, 88), (570, 132), (70, 132), (32, 88)]
-
-
-def plate(path):
-    """The golden frame of the life: bevelled metal lit from above, with a cut gem at each end."""
-    k, w, h = 3, 640, 176
-    def area(points, grow=0):
-        m = np.zeros((h * k, w * k), np.uint8)
-        cv2.fillPoly(m, [np.int32(np.array(points) * k)], 255)
-        if grow:
-            m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow * k + 1,) * 2))
-        return m
-    hole = area(WINDOW)
-    body = area(WINDOW, 17)
-    for x in (32, 608):   # horns that hold the gems
-        body |= area([(x - 30, 88), (x, 46), (x + 30, 88), (x, 130)])
-    for y, d in ((27, -1), (149, 1)):   # crests above and below
-        body |= area([(262, y), (296, y + 7 * d), (320, y + 23 * d), (344, y + 7 * d), (378, y), (320, y - 6 * d)])
-    metal = cv2.subtract(body, hole)
-    edge = cv2.distanceTransform(metal, cv2.DIST_L2, 5) / k
-    height = np.minimum(edge, 5) + 0.35 * np.minimum(np.maximum(edge - 5, 0), 4)
-    height = cv2.GaussianBlur(height, (0, 0), 1.3 * k)
-    gy, gx = np.gradient(height * k)
-    light = (-gx * -0.45 + -gy * -0.85 + 0.62) / np.sqrt(gx ** 2 + gy ** 2 + 1)
-    rng = np.random.default_rng(4)
-    brushed = cv2.GaussianBlur(rng.normal(0, 1, light.shape).astype(np.float32), (0, 0), sigmaX=14 * k, sigmaY=0.5 * k)
-    light = np.clip(light + brushed / brushed.std() * 0.025, 0, 1.25)
-    stops = [0, 0.25, 0.5, 0.72, 0.95, 1.25]
-    ramp = [(38, 14, 18), (104, 48, 22), (186, 104, 34), (232, 164, 62), (255, 220, 128), (255, 250, 218)]
-    color = np.dstack([np.interp(light, stops, [c[n] for c in ramp]) for n in range(3)])
-    groove = np.exp(-((edge - 8.0) / 1.0) ** 2) * (edge > 0)
-    color *= 1 - 0.28 * groove[..., None]
-    for x in (32, 608):   # ruby: four facets
-        cut = [(x, 66), (x + 16, 88), (x, 110), (x - 16, 88)]
-        color[area([(a + (a - x) * 0.3, 88 + (b - 88) * 1.25) for a, b in cut]) > 0] = (58, 16, 20)
-        for n, tone in enumerate([(255, 132, 120), (150, 14, 38), (96, 6, 30), (226, 52, 70)]):
-            color[area([cut[n], cut[(n + 1) % 4], (x, 88)]) > 0] = tone
-        body |= area(cut)
-    keep = cv2.subtract(body, hole)
-    for x in (32, 608):
-        keep |= area([(x, 60), (x + 21, 88), (x, 116), (x - 21, 88)])
-    shadow = cv2.GaussianBlur(np.roll(body, 4 * k, 0), (0, 0), 5 * k).astype(np.float32) * 0.6
-    inner = cv2.GaussianBlur(cv2.subtract(body, hole), (0, 0), 5 * k).astype(np.float32) * 0.75
-    under = np.where(hole > 0, inner, shadow) / 255
-    top = keep.astype(np.float32) / 255
-    alpha = top + under * (1 - top)
-    rgb = color * top[..., None]
-    out = np.dstack([rgb[..., ::-1], alpha * 255])
-    out = cv2.resize(out, (w, h), interpolation=cv2.INTER_AREA)
-    out[..., :3] /= np.maximum(out[..., 3:] / 255, 1e-3)
-    cv2.imwrite(path, np.clip(out, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 95])
-
-
-{'plate': plate, 'portraits': portraits, 'wounds': wounds}[sys.argv[1]](sys.argv[2])
+{'portraits': portraits, 'wounds': wounds}[sys.argv[1]](sys.argv[2])
