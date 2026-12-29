@@ -73,7 +73,7 @@ def ping(d, f, decay, partials=((1, 1), (2.76, 0.5), (5.4, 0.25), (8.93, 0.12)))
 def mix(d, *parts):
     out = np.zeros(int(d * SR))
     for start, gain, x in parts:
-        s = int(start * SR)
+        s = min(int(start * SR), len(out))
         e = min(len(out), s + len(x))
         out[s:e] += gain * x[:e - s]
     return out
@@ -111,3 +111,44 @@ def whoosh(d, f0, f1, peak=0.6, q=1.1):
     x = moving(white(d), f0, f1, q)
     m = min(len(x), len(e))
     return norm(x[:m] * e[:m])
+
+
+# ------------------------------------------------------------- matter without notes
+# No sound of the game may ring like a chord (see check_chords.py). Magic, metal
+# and light are told by grain, air and movement. The tones passed here only
+# colour the noise, so each card keeps a timbre of its own.
+def glints(tones, d, step=0.04, size=0.014):
+    """Splinters of light: dry ticks, one for each tone, and their dust."""
+    out = np.zeros(int(d * SR))
+    for i, f in enumerate(tones):
+        for j in range(3):
+            s = int((i * step + j * step * 0.31 + rng.random() * 0.012) * SR)
+            lo = min(f * rng.uniform(1.5, 2.6), 8500)
+            p = norm(band(white(0.09), lo, lo * 1.7) * env(0.09, 0.0006, size)) * (1 - 0.28 * j)
+            p = p[:max(0, len(out) - s)]
+            out[s:s + len(p)] += p
+    dust = crackle(d, 90, min(tones) * 2.2, 13000, True)
+    return norm(norm(out) + 0.35 * norm(dust))
+
+
+def breath(tones, d, rise=0.35):
+    """A swell of air that opens from the lowest tone to the highest."""
+    air = moving(white(d), tones[0] * 1.4, tones[-1] * 3.0, 0.8)
+    low = band(white(d), tones[0] * 0.5, tones[0] * 1.5)
+    shape = np.interp(np.linspace(0, 1, int(d * SR)), (0, rise, 1), (0, 1, 0)) ** 1.4
+    return norm((norm(air) + 0.6 * norm(low)) * shape)
+
+
+def clank(d, f, decay=0.045):
+    """Struck metal: a crowd of unrelated partials that dies before any is heard as a note."""
+    t = T(d)
+    x = sum(rng.uniform(0.4, 1) * np.sin(2 * np.pi * f * r * t + rng.random() * 6) * np.exp(-t / (decay / r ** 0.4)) for r in rng.uniform(0.7, 6.5, 22) if f * r < 15000)
+    return norm(x + 1.6 * band(white(d), f * 1.5, 12000) * env(d, 0.0006, decay * 0.5))
+
+
+def glide(d, f0, f1, k, decay, warp=3.0):
+    """Arcane matter: a warped voice that never rests on a pitch."""
+    t = T(d)
+    f = f1 + (f0 - f1) * np.exp(-t * k)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    return norm(np.sin(ph + warp * np.exp(-t * 5) * np.sin(ph * 1.37)) * env(d, 0.003, decay))

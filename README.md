@@ -74,6 +74,8 @@ Efeitos gravados por elemento e trilha orquestral em loop, com mute e controle d
 
 Cada carta tem coreografia e sons próprios. O elemento dá cor e matéria; a habilidade dá a forma. `godot/scripts/tavern_signatures.gd` define como a criatura se move, o que surge na invocação, no ataque, na defesa e quando a habilidade dispara.
 
+Nenhum efeito sonoro pode soar como acorde: magia, metal e luz são feitos de estilhaços, sopro e choque, não de notas. `python3 scripts/art/check_chords.py godot/tavern_assets/premium/*/*.ogg --max 0.15` aponta notas simultâneas. Os uivos dos lobos e do Senhor da Horda ainda aparecem na lista, mas são uma voz só. A trilha musical fica fora dessa regra.
+
 Os sons por carta (`in_`, `atk_`, `def_`, `abl_`, `sp_`) começam no gesto e já trazem o contato gravado no instante do golpe: 0,34 s no ataque (`ATTACK_IMPACT`) e 0,42 s no feitiço (`CAST_IMPACT`). Ao mudar um desses tempos, gere os sons de novo. Um limitador na página evita distorção quando vários golpes coincidem. O volume do dano segue em quatro tamanhos de explosão. Molduras, texturas e sons podem ser refeitos com Python:
 
 ```sh
