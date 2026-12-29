@@ -660,6 +660,7 @@ func tick(delta: float) -> void:
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
  room.advance(delta,game.environment_lean(),game.reduced_motion,clock)
  table.advance(delta*game.speed)
+ advance_call(delta)
  var lit=game.screen=='battle' and not game.reduced_motion
  if lit and torches.is_empty():
   for i in range(2):torches.append(emitter(5,true))
@@ -2151,6 +2152,8 @@ const LIFE_PLATE=preload("res://tavern_assets/royal/life_plate.webp")
 # Cuts of the ornament: rounded end, beam, heart with its leaves, beam, rounded end.
 const LIFE_CUTS=[0,70,156,628,714,784]
 const LIFE_AXIS=201.0
+# Right half of the golden rim of the heart in the art, from the dip to the tip.
+const HEART_RIM=[Vector2(392,128),Vector2(414,104),Vector2(441,94),Vector2(471,98),Vector2(496,117),Vector2(507,148),Vector2(503,182),Vector2(484,220),Vector2(451,262),Vector2(392,311)]
 var life_level=[1.0,1.0]
 var life_trail=[1.0,1.0]
 var life_clock=[0.0,0.0]
@@ -2283,11 +2286,26 @@ func paint_life(side: int,player: Dictionary) -> void:
  var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
  for i in range(5):
   canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
+ if calling[side]>0.01:
+  # The heart beats while its table can be struck.
+  var pulse=0.35 if still else pow(maxf(0,sin(clock*5.0)),2)
+  life_heart(at,k*(1.0+calling[side]*(0.05+0.17*pulse+0.08*call_heat)),Color.WHITE.lerp(Color(1.45,1.3,1.1),pulse*calling[side]))
  life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
  if player.armor>0:
   var armor_at=at+Vector2(128,62)*k
   ui_icon('armor',armor_at,116*k)
   life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
+
+# Only the heart of the plate, cut along its rim, so it can grow over the still beam.
+func life_heart(at: Vector2,k: float,tint: Color) -> void:
+ var line=PackedVector2Array(HEART_RIM)
+ for i in range(HEART_RIM.size()-2,0,-1):line.append(Vector2(784-HEART_RIM[i].x,HEART_RIM[i].y))
+ var places=PackedVector2Array()
+ var spots=PackedVector2Array()
+ for point in line:
+  places.append(at+(point-Vector2(392,LIFE_AXIS))*k)
+  spots.append(point/LIFE_PLATE.get_size())
+ canvas.draw_colored_polygon(places,tint,spots,LIFE_PLATE)
 
 func capsule(rect: Rect2) -> PackedVector2Array:
  var line=PackedVector2Array()
@@ -2472,6 +2490,7 @@ func paint_battle() -> void:
   if game.selected_card>=0:
    paint_targets({'kind':'card','index':game.selected_card,'id':state.players[0].hand[game.selected_card]})
 
+ paint_table_call()
  paint_attack_targets()
  paint_prepared()
  paint_intent()
@@ -2577,6 +2596,73 @@ func paint_drop_preview() -> void:
   var picture=slice(creatures if creature else spells,int(card.art),5 if creature else 4,5 if creature else 4)
   draw_card_picture(picture,landing.grow(-4),Color(1,1,1,0.40))
 
+# How strongly each half calls for the blow, how far down the rival cloth it goes, and the aim on it.
+var calling=[0.0,0.0]
+var call_reach=0.27
+var call_heat=0.0
+
+# The halves that the current selection can reach.
+func called_sides() -> Array:
+ if game.screen!='battle' or not game.panel.is_empty() or not game.inspect_id.is_empty() or game.rules.done:return []
+ var hero=[{'side':0,'hero':true},{'side':1,'hero':true}]
+ var drag: Dictionary=game.drag
+ var index=int(drag.index) if drag.get('kind','')=='card' else game.selected_card if drag.is_empty() else -1
+ if index>=0:
+  var hand: Array=game.rules.players[0].hand
+  if index>=hand.size() or game.cards[hand[index]].get('target','none')=='none':return []
+  return [0,1].filter(func(side):return not game.target_locked(hero[side]) and game.rules.can_play(0,index,hero[side]).ok)
+ if drag.get('kind','')=='power':
+  return [0,1].filter(func(side):return not game.target_locked(hero[side]) and game.rules.can_power(0,hero[side]).ok)
+ return [1] if manual_attack_targets().any(func(target):return target.get('hero',false)) else []
+
+func aimed_side() -> int:
+ if game.drag.is_empty():return -1
+ var target=game.target_at(game.pointer)
+ return int(target.side) if target.get('hero',false) else -1
+
+func advance_call(delta: float) -> void:
+ var sides=called_sides() if not layout.is_empty() else []
+ var calm: bool=game.reduced_motion
+ for side in range(2):
+  var wanted=1.0 if side in sides else 0.0
+  calling[side]=wanted if calm else move_toward(calling[side],wanted,delta*5.0)
+ # Without creatures in the way, the whole half is the target.
+ var open: bool=game.screen=='battle' and game.rules.players[1].board.is_empty()
+ call_reach=lerpf(call_reach,0.40 if open else 0.27,1.0 if calm else 1.0-exp(-delta*8.0))
+ var aim=aimed_side()
+ call_heat=move_toward(call_heat,1.0 if aim in sides else 0.0,1.0 if calm else delta*7.0)
+ room.call_table(Vector2(calling[0],calling[1]),call_reach,Color('ffc23d').lerp(Color('ff4a24') if aim!=0 else Color('7dff9a'),call_heat),0.0 if calm else clock,table.material)
+
+# The free cloth of the rival, its heart, and the empty slots when nobody defends them.
+func on_rival_table(point: Vector2) -> bool:
+ if layout.enemy_hero.grow(8).has_point(point):return true
+ var heart=Rect2(layout.life[1]-Vector2(layout.w*0.21,layout.h*0.045),Vector2(layout.w*0.42,layout.h*0.09))
+ if heart.has_point(point):return true
+ return game.rules.players[1].board.is_empty() and Rect2(layout.w*0.06,layout.h*0.146,layout.w*0.88,layout.h*0.27).has_point(point)
+
+# What the waving cloth means: the life above it is what the blow takes.
+func paint_table_call() -> void:
+ if calling[1]<=0.01:return
+ var power: float=calling[1]
+ var aimed=aimed_side()==1
+ var tone=Color('ffdf74').lerp(Color('ff6a42'),call_heat)
+ var still: bool=game.reduced_motion
+ var bounds: Rect2=layout.enemy_hero
+ if not aimed:
+  var size=clampf(bounds.size.y*0.27,26,44)
+  var sway=0.0 if still else sin(clock*4.0)*bounds.size.y*0.03
+  var middle=bounds.position.y+bounds.size.y*0.64+sway
+  outlined('ATACAR A MESA',Rect2(bounds.position.x,middle-size*0.65,bounds.size.x,size*1.3),int(size),Color(tone.lightened(0.55),power))
+  # Chevrons climb from the words to the heart, where the screen has room for them.
+  for i in range(3 if game.portrait else 0):
+   var run=(i+(0.5 if still else fposmod(clock*1.3,1.0)))/3.0
+   var y=lerpf(middle-size*0.85,bounds.position.y+bounds.size.y*0.10,run)
+   var wing=size*0.42
+   var line=PackedVector2Array([Vector2(bounds.get_center().x-wing,y+wing*0.55),Vector2(bounds.get_center().x,y),Vector2(bounds.get_center().x+wing,y+wing*0.55)])
+   var seen=power*sin(run*PI)
+   canvas.draw_polyline(line,Color(0.10,0.02,0.02,seen*0.7),9,true)
+   canvas.draw_polyline(line,Color(tone,seen),5,true)
+
 func manual_attack_targets() -> Array:
  if game.screen!='battle' or not game.panel.is_empty() or not game.inspect_id.is_empty():return []
  var uid=int(game.drag.uid) if game.drag.get('kind','')=='unit' else game.selected_attacker
@@ -2585,24 +2671,19 @@ func manual_attack_targets() -> Array:
 
 func paint_attack_targets() -> void:
  for target in manual_attack_targets():
-  var bounds: Rect2
-  if target.get('hero',false):
-   bounds=layout.enemy_hero
-  elif unit_views.has(target.uid):
-   bounds=unit_views[target.uid].rect
-  else:continue
+  # The table answers with its own cloth, never with a frame.
+  if target.get('hero',false) or not unit_views.has(target.uid):continue
+  var bounds: Rect2=unit_views[target.uid].rect
   var pointed=bounds.grow(8).has_point(game.pointer) and not game.drag.is_empty()
   var beat=1.0 if game.reduced_motion or pointed else 0.72+0.28*sin(clock*6)
   var rim=Color('ff5b3a') if pointed else Color('ffdf74')
   var corner=int(card_radius(bounds))+4
   for band in range(4):
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(rim,snappedf(beat*(0.95-band*0.24),0.05)),corner+band*4,5),bounds.grow(5+band*4))
-  if target.get('hero',false) and not pointed:outlined('ATACAR A MESA',Rect2(bounds.position+Vector2(0,bounds.size.y*0.34),Vector2(bounds.size.x,34)),27,rim.lightened(0.6))
 
 func paint_targets(selection: Dictionary) -> void:
  var candidates=[]
  for uid in unit_views:candidates.append({'side':unit_views[uid].side,'uid':uid})
- for side in range(2):candidates.append({'side':side,'hero':true})
  for target in candidates:
   if game.target_locked(target):continue
   var valid=false
