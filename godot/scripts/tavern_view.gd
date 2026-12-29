@@ -543,6 +543,7 @@ func reset_effects() -> void:
  cutin.clear()
  versus.clear()
  table.reset()
+ great_heart.reset()
  life_level=[1.0,1.0]
  life_trail=[1.0,1.0]
  crystals.clear()
@@ -565,6 +566,8 @@ func _init(owner) -> void:
  game.art_layer.add_child(room)
  table=preload('res://scripts/tavern_table.gd').new(self)
  game.art_layer.add_child(table)
+ great_heart=preload('res://scripts/tavern_heart.gd').new(self)
+ game.art_layer.add_child(great_heart)
  arena_layer=BaseLayer.new()
  arena_layer.owner_view=weakref(self)
  arena_layer.terrain=true
@@ -715,6 +718,10 @@ func geometry() -> void:
  # Nobody sits at the table: the free cloth of each half is the target and takes the blow.
  layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
  layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
+ # The great heart fills the free cloth and the space around the life of the rival.
+ var heart_height=h*0.202
+ var heart_width=minf(w*0.55,heart_height*2.1)
+ layout.great_heart=Rect2((w-heart_width)/2,h*0.054,heart_width,heart_height)
  # The heart of each half: between the two sockets below, between the torches above.
  layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.1065 if mobile else 0.122))]
  layout.life_scale=[minf(w/941.0,h/1672.0) if mobile else h*0.00090,minf(w/941.0,h/1672.0) if mobile else h*0.00105]
@@ -2597,6 +2604,7 @@ func paint_drop_preview() -> void:
   draw_card_picture(picture,landing.grow(-4),Color(1,1,1,0.40))
 
 # How strongly each half calls for the blow, how far down the rival cloth it goes, and the aim on it.
+var great_heart
 var calling=[0.0,0.0]
 var call_reach=0.27
 var call_heat=0.0
@@ -2631,13 +2639,13 @@ func advance_call(delta: float) -> void:
  call_reach=lerpf(call_reach,0.40 if open else 0.27,1.0 if calm else 1.0-exp(-delta*8.0))
  var aim=aimed_side()
  call_heat=move_toward(call_heat,1.0 if aim in sides else 0.0,1.0 if calm else delta*7.0)
- room.call_table(Vector2(calling[0],calling[1]),call_reach,Color('ffc23d').lerp(Color('ff4a24') if aim!=0 else Color('7dff9a'),call_heat),0.0 if calm else clock,table.material)
+ if not layout.is_empty():room.call_table(Vector2(calling[0],calling[1]),call_reach,layout.great_heart,Color('ffc23d').lerp(Color('ff4a24') if aim!=0 else Color('7dff9a'),call_heat),0.0 if calm else clock,table.material)
+ great_heart.advance(delta*game.speed)
 
 # The free cloth of the rival, its heart, and the empty slots when nobody defends them.
 func on_rival_table(point: Vector2) -> bool:
  if layout.enemy_hero.grow(8).has_point(point):return true
- var heart=Rect2(layout.life[1]-Vector2(layout.w*0.21,layout.h*0.045),Vector2(layout.w*0.42,layout.h*0.09))
- if heart.has_point(point):return true
+ if layout.great_heart.has_point(point):return true
  return game.rules.players[1].board.is_empty() and Rect2(layout.w*0.06,layout.h*0.146,layout.w*0.88,layout.h*0.27).has_point(point)
 
 # What the waving cloth means: the life above it is what the blow takes.
