@@ -94,6 +94,7 @@ func run() -> void:
 
  check_manual_targets(game)
  check_table_call(game)
+ check_great_heart(game)
  check_match_controls(game)
  check_quick_controls(game)
  check_fluid_combat(game)
@@ -355,6 +356,30 @@ func check_table_call(game) -> void:
  game.pointer_up()
  check(game.active_actions.size()==1 and game.active_actions[0].target==hero,'Releasing on the heart strikes the table')
  game.active_actions.clear()
+
+func check_great_heart(game) -> void:
+ game.start_match()
+ game.view.prepare()
+ var heart=game.view.great_heart
+ var whole=func():return heart.gone.count(0.0)
+ heart.advance(0.01)
+ check(heart.shards.size()==30 and whole.call()==30,'The heart starts whole, with one shard for each point of life')
+ check(heart.shards.all(func(shard):return not shard.pieces.is_empty()),'Every shard is seen')
+ game.rules.players[1].health=18
+ heart.advance(0.05)
+ check(whole.call()==18,'Twelve of damage tears twelve shards at once')
+ for i in range(60):heart.advance(0.05)
+ check(heart.gone.count(1.0)==12,'The torn shards disappear')
+ game.rules.players[1].health=21
+ for i in range(60):heart.advance(0.05)
+ check(whole.call()==21,'Healing brings shards back')
+ game.rules.players[1].health=-4
+ for i in range(60):heart.advance(0.05)
+ check(heart.gone.count(1.0)==30,'Nothing is left at the defeat')
+ game.start_match()
+ game.view.prepare()
+ heart.advance(0.01)
+ check(whole.call()==30,'A new duel starts with the whole heart')
 
 func check_match_controls(game) -> void:
  for level in range(3):

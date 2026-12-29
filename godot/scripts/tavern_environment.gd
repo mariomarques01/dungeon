@@ -21,11 +21,13 @@ const CALL_WAVES="""
  uniform float call_floor=0.27;
  uniform float call_clock=0.0;
  uniform float call_aspect=1.0;
+ // The great heart: middle, tip, width and height.
+ uniform vec4 heart_box=vec4(0.5,0.257,0.55,0.2);
  float square(vec2 v) { return dot(v,v); }
  // Distance to the embroidered heart, in widths of the table: negative inside.
  float stitched_heart(vec2 uv) {
-  float size=call_aspect<1.0?0.150*call_aspect:0.074*call_aspect;
-  vec2 p=(uv-vec2(0.5,call_aspect<1.0?0.254:0.246))*vec2(1.0,-call_aspect)/size;
+  float size=heart_box.w/1.10355*call_aspect;
+  vec2 p=vec2((uv.x-heart_box.x)/heart_box.z*1.2071,(heart_box.y-uv.y)/heart_box.w*1.10355);
   p.x=abs(p.x);
   if (p.x+p.y>1.0) return (sqrt(square(p-vec2(0.25,0.75)))-0.35355)*size;
   return sqrt(min(square(p-vec2(0.0,1.0)),square(p-0.5*max(p.x+p.y,0.0))))*sign(p.x-p.y)*size;
@@ -125,29 +127,17 @@ func _ready() -> void:
   float crest=smoothstep(0.25,0.39,p.x)*(1.0-smoothstep(0.60,0.75,p.x));
   float heroes=crest*max(1.0-smoothstep(0.13,0.17,p.y),smoothstep(0.59,0.63,p.y)*(1.0-smoothstep(0.75,0.79,p.y)));
   COLOR.a *= max(heroes,max(0.91-rim*0.55-floor_mix*0.20,rim*0.35));
-  // The heart sewn on the rival cloth: it is there during the whole match.
+  // Golden threads repeat the great heart over the cloth during the whole match.
   if (UV.y>0.10 && UV.y<0.33) {
    float cloth=smoothstep(0.085,0.16,min(UV.x,1.0-UV.x))*smoothstep(0.112,0.150,UV.y)*(1.0-smoothstep(0.262,0.315,UV.y))*(1.0-abyss);
    float d=stitched_heart(bent);
    float fine=aspect<1.0?0.55:1.0;
    float soft=0.0016*fine;
-   float weave=0.86+0.14*sin((bent.x+bent.y*aspect)*900.0);
-   float inside=1.0-smoothstep(-soft,soft,d);
-   float deep=clamp(-d/0.045,0.0,1.0);
-   vec3 silk=mix(vec3(0.42,0.02,0.07),vec3(0.95,0.10,0.18),deep)*weave;
-   COLOR=mix(COLOR,vec4(silk,1.0),inside*cloth*0.88);
-   // A golden cord around it, and lighter threads that repeat the heart over the cloth.
-   float cord=1.0-smoothstep(0.0032*fine,0.0032*fine+soft,abs(d-0.002));
-   float shade=1.0-smoothstep(0.0032*fine,0.012*fine,abs(d-0.004));
-   COLOR.rgb*=1.0-shade*cloth*0.45;
    float step_=0.036;
    float lane=floor((d-0.002)/step_+0.5);
    float near=abs(d-0.002-lane*step_);
    float thread=(1.0-smoothstep(0.0014*fine,0.0014*fine+soft,near))*step(0.5,lane)*exp(-lane*0.10);
-   // A dashed seam runs just inside the cord.
-   float stitch=(1.0-smoothstep(0.0009*fine,0.0009*fine+soft,abs(d+0.011*fine)))*step(0.0,sin(atan(bent.y-0.205,(bent.x-0.5)/aspect)*46.0));
-   vec3 gold=mix(vec3(0.72,0.40,0.10),vec3(1.0,0.84,0.42),weave);
-   COLOR=mix(COLOR,vec4(gold,1.0),max(max(cord,thread*0.72),stitch*0.85)*cloth);
+   COLOR=mix(COLOR,vec4(0.96,0.76,0.36,1.0),thread*0.72*cloth);
   }
   COLOR.rgb+=call_tint*call.w*(0.10+0.62*call.z)*(UV.y<0.452?mix(0.35,1.0,smoothstep(-0.02,0.01,stitched_heart(bent))):1.0);
   COLOR.a=mix(COLOR.a,0.96,call.w*0.7);
@@ -266,11 +256,12 @@ func bend(waves: Array,whirl: Vector4) -> void:
  middle.material.set_shader_parameter('whirl',whirl)
  middle.material.set_shader_parameter('aspect',board_size.y/maxf(1.0,board_size.x))
 
-func call_table(strength: Vector2,reach: float,tint: Color,time: float,cracks: ShaderMaterial) -> void:
+func call_table(strength: Vector2,reach: float,heart: Rect2,tint: Color,time: float,cracks: ShaderMaterial) -> void:
  for surface in [middle.material,cracks]:
   surface.set_shader_parameter('calls',strength)
   surface.set_shader_parameter('call_floor',reach)
   surface.set_shader_parameter('call_clock',time)
+  surface.set_shader_parameter('heart_box',Vector4(heart.get_center().x/board_size.x,heart.end.y/board_size.y,heart.size.x/board_size.x,heart.size.y/board_size.y))
   surface.set_shader_parameter('call_aspect',board_size.y/maxf(1.0,board_size.x))
  middle.material.set_shader_parameter('call_tint',tint)
 
