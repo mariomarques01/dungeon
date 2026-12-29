@@ -84,26 +84,43 @@ func status(unit: Dictionary,rect: Rect2,ice_growth: float) -> void:
  if icons.is_empty():return
  var motion=not v.game.reduced_motion
  if unit.shield:
-  divine_bubble(rect.get_center(),rect.size/2+Vector2.ONE*7,1.0)
+  divine_frame(rect.get_center(),rect.size/2+Vector2.ONE*7,1.0)
  if frozen(unit):grow_ice(rect,ice_growth if motion else 1.0)
  if motion and 'poison' in unit.keywords:poison_drops(rect,int(unit.uid))
 
-func divine_bubble(at: Vector2,radii: Vector2,alpha: float) -> void:
+# The shield follows the shape of the card: a golden frame with firm corners.
+func divine_frame(at: Vector2,radii: Vector2,alpha: float) -> void:
  var color: Color=STATUS_COLORS[&"shield"]
- var outline=PackedVector2Array()
- for i in range(40):outline.append(at+Vector2.from_angle(i*TAU/40)*radii)
- c.draw_colored_polygon(outline,Color(color,0.09*alpha))
- outline.append(outline[0])
- c.draw_polyline(outline,Color(color,0.78*alpha),2,true)
+ var rect=Rect2(at-radii,radii*2)
+ var corner: float=v.card_radius(rect)+3
+ for ring in [[0.0,Color(color,0.92*alpha),3.5],[-5.0,Color('fff4cf',0.45*alpha),1.5]]:
+  var line=rounded(rect.grow(ring[0]),corner+ring[0])
+  c.draw_polyline(line,ring[1],ring[2],true)
+ # A glint walks around the frame.
+ var turn=-2.3 if v.game.reduced_motion else v.clock*1.1+at.x*0.01
  var shine=PackedVector2Array()
- for i in range(9):shine.append(at+Vector2.from_angle(-2.75+i*0.11)*radii*0.9)
- c.draw_polyline(shine,Color('fff4cf',0.86*alpha),3,true)
+ for step in range(9):shine.append(at+on_frame(turn+step*0.05)*radii)
+ c.draw_polyline(shine,Color('fff8e0',0.90*alpha),4,true)
+
+func rounded(rect: Rect2,radius: float) -> PackedVector2Array:
+ var line=PackedVector2Array()
+ var inner=rect.grow(-radius)
+ var corners=[inner.end,Vector2(inner.position.x,inner.end.y),inner.position,Vector2(inner.end.x,inner.position.y)]
+ for quarter in range(4):
+  for step in range(6):line.append(corners[quarter]+Vector2.from_angle((quarter+step/5.0)*PI/2)*radius)
+ line.append(line[0])
+ return line
+
+# The point of a rectangle, from -1 to 1, seen from its centre at this angle.
+func on_frame(angle: float) -> Vector2:
+ var way=Vector2.from_angle(angle)
+ return way/maxf(absf(way.x),absf(way.y))
 
 func shield_crack(at: Vector2,radii: Vector2,age: float) -> void:
  var t=clampf(age/0.58,0,1)
  if t>=1:return
  if t<0.27:
-  divine_bubble(at,radii,1-t)
+  divine_frame(at,radii,1-t)
   var crack=PackedVector2Array()
   for point in [Vector2(-0.86,-0.53),Vector2(-0.35,-0.38),Vector2(-0.46,-0.06),Vector2(0.08,0.08),Vector2(0.23,0.54),Vector2(0.60,0.8)]:
    crack.append(at+point*radii)
@@ -116,8 +133,8 @@ func shield_crack(at: Vector2,radii: Vector2,age: float) -> void:
   var angle=i*TAU/8
   var middle=Vector2.from_angle(angle+0.28)
   var offset=middle*drift*45+Vector2.DOWN*drift*drift*22
-  var end_a=at+offset+Vector2.from_angle(angle)*radii
-  var end_b=at+offset+Vector2.from_angle(angle+0.56)*radii
+  var end_a=at+offset+on_frame(angle)*radii
+  var end_b=at+offset+on_frame(angle+0.56)*radii
   var tip=at+offset+middle*radii*0.67
   var alpha=1-drift
   c.draw_colored_polygon(PackedVector2Array([end_a,tip,end_b]),Color(1,0.84,0.48,alpha*0.33))
@@ -141,17 +158,6 @@ func poison_drops(rect: Rect2,uid: int) -> void:
   var tint=Color(STATUS_COLORS[&"poison"],alpha)
   c.draw_colored_polygon(PackedVector2Array([at+Vector2(0,-8),at+Vector2(3,1),at+Vector2(-3,1)]),tint)
   c.draw_circle(at,3,tint,true,-1,true)
-
-func armor_plates(at: Vector2,armor: int) -> void:
- c=v.canvas
- var count=mini(armor,6)
- for i in range(count):
-  var offset=i-(count-1)/2.0
-  var center=at+Vector2(offset*14,-30+absf(offset)*2)
-  var plate=PackedVector2Array([center+Vector2(-8,-6),center+Vector2(8,-6),center+Vector2(6,4),center+Vector2(0,8),center+Vector2(-6,4),center+Vector2(-8,-6)])
-  c.draw_colored_polygon(plate.slice(0,5),Color('5c7992'))
-  c.draw_polyline(plate,Color('e3edf2'),1.5,true)
-  c.draw_circle(center,1.5,Color('d0ac67'))
 
 func life_thread(origin: Vector2,destination: Vector2,age: float) -> void:
  var progress=clampf(age/0.80,0,1)

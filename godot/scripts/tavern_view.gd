@@ -104,6 +104,7 @@ class CutinLayer extends Node2D:
 const VERSUS_SECONDS=1.55
 const VERSUS_CLASH=0.34
 var versus={}
+var table
 # Crystals of energy on their way: from the bar to the card, or from a gift to the bar.
 var crystals=[]
 var echo_wait={}
@@ -118,7 +119,6 @@ var known_hand_size=0
 var bursts: Array[CPUParticles2D]=[]
 var torches: Array[CPUParticles2D]=[]
 var next_burst=0
-var hit_until=[0.0,0.0]
 var river_until=0.0
 var river_x=0.5
 var crowd_until=0.0
@@ -175,7 +175,6 @@ func stop_motion() -> void:
  pointer_trail.clear()
  energy_pulse_end=0
  pulse_ends.fill(0)
- hit_until.fill(0)
  river_until=0
  crowd_until=0
  sun_until=0
@@ -542,6 +541,9 @@ func reset_effects() -> void:
  banners.clear()
  cutin.clear()
  versus.clear()
+ table.reset()
+ life_level=[1.0,1.0]
+ life_trail=[1.0,1.0]
  crystals.clear()
  echo_wait.clear()
  known_hand_size=0
@@ -560,6 +562,8 @@ func _init(owner) -> void:
  game=owner
  room=ArenaRoom.new()
  game.art_layer.add_child(room)
+ table=preload('res://scripts/tavern_table.gd').new(self)
+ game.art_layer.add_child(table)
  arena_layer=BaseLayer.new()
  arena_layer.owner_view=weakref(self)
  arena_layer.terrain=true
@@ -653,6 +657,7 @@ func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: Sh
 func tick(delta: float) -> void:
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
  room.advance(delta,game.environment_lean(),game.reduced_motion,clock)
+ table.advance(delta*game.speed)
  var lit=game.screen=='battle' and not game.reduced_motion
  if lit and torches.is_empty():
   for i in range(2):torches.append(emitter(5,true))
@@ -704,8 +709,12 @@ func tick(delta: float) -> void:
 func geometry() -> void:
  var w=game.logical_size.x; var h=game.logical_size.y; var mobile=game.portrait
  layout={'w':w,'h':h,'mobile':mobile}
- layout.enemy_hero=Rect2(w*0.40,h*0.032,w*0.20,h*0.128)
- layout.player_hero=Rect2(w*0.374,h*0.614,w*0.252,h*0.139)
+ # Nobody sits at the table: the free cloth of each half is the target and takes the blow.
+ layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
+ layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
+ # The heart of each half: between the two sockets below, between the torches above.
+ layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.1065 if mobile else 0.122))]
+ layout.life_scale=[minf(w/941.0,h/1672.0) if mobile else h*0.00090,minf(w/941.0,h/1672.0) if mobile else h*0.00105]
  # Coordinates measured on a 384 x 512 reference of the painted arena.
  var arena_scale=Vector2(w/384.0,h/512.0)
  layout.slot_sizes=[]
@@ -1246,6 +1255,14 @@ func paint_wounds(at: Vector2,size: Vector2,ratio: float,pattern: int,glow: Colo
   canvas.draw_polyline(line,Color(0.05,0.02,0.03,0.90),3.4,true)
   canvas.draw_polyline(line,Color(glow.lightened(0.45),0.75*beat*depth),1.2,true)
 
+# The greatest creature of the deck speaks for the player.
+func champion() -> String:
+ var best='wolf'
+ for id in game.profile.deck:
+  var card: Dictionary=game.cards.get(id,{})
+  if card.get('kind','')=='minion' and int(card.cost)+int(card.get('legendary',false))*10>int(game.cards[best].cost)+int(game.cards[best].get('legendary',false))*10:best=id
+ return best
+
 func versus_panel(top: bool,shift: float,color: Color) -> void:
  var w: float=layout.w
  var h: float=layout.h
@@ -1288,13 +1305,10 @@ func paint_versus() -> void:
   var color=red if side==1 else GOLD
   canvas.draw_style_box(style(Color('140d18'),color.lightened(0.3),18,5),frame.grow(7))
   if side==1:rounded_card_picture(slice(creatures,int(game.cards[foe.portrait].art),5,5),frame,14,Color.WHITE)
-  else:
-   var source=hero_source(layout.player_hero)
-   var cut=minf(source.size.x,source.size.y)*0.86
-   canvas.draw_texture_rect_region(ROYAL_ARENA,frame,Rect2(source.get_center()-Vector2.ONE*cut/2,Vector2.ONE*cut))
+  else:rounded_card_picture(slice(creatures,int(game.cards[champion()].art),5,5),frame,14,Color.WHITE)
   var words=Rect2(frame.end.x+18,spot.y-edge*0.24,minf(w*0.44,w-frame.end.x+a-26),edge*0.30) if side==1 else Rect2(frame.position.x-18-minf(w*0.42,480),spot.y-edge*0.24,minf(w*0.42,480),edge*0.30)
   if leave<=0 and enter<0.02:
-   outlined((foe.name if side==1 else 'Elyra').to_upper(),words,int(edge*0.27),color.lightened(0.55))
+   outlined((foe.name if side==1 else 'Você').to_upper(),words,int(edge*0.27),color.lightened(0.55))
    outlined(power.name if side==1 else game.rules.HERO_AWAKENING.name,Rect2(words.position+Vector2(0,edge*0.32),Vector2(words.size.x,edge*0.15)),int(edge*0.115),PAPER)
  if since>0 and leave<1:
   var at=Vector2(w*0.5,h*0.45)
@@ -1371,7 +1385,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  for side in range(2):
   var health=game.rules.players[side].health
   if before[side].health>=10 and health>0 and health<10:
-   banner('SEU HERÓI EM PERIGO' if side==0 else 'HERÓI RIVAL EM PERIGO')
+   banner('SUA MESA EM PERIGO' if side==0 else 'MESA RIVAL EM PERIGO')
  var causes={}
  var death_styles={}
  var hits=0
@@ -1412,9 +1426,10 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
     vfx.signs.finish(action,event.id,action.destination)
     freeze_left=maxf(freeze_left,0.085)
   if kind=='damage':
+   if event.target.get('hero',false):table.strike(int(event.target.side),Rules.canonical_element(str(event.get('element','earth'))),int(event.amount))
    if not game.reduced_motion:
     sun_until=clock+0.28
-    if event.target.get('hero',false):hit_until[event.target.side]=clock+HIT_RECOIL_SECONDS
+    if event.target.get('hero',false):stage.wave(target_center(event.target),minf(1.6,0.5+0.14*int(event.amount)))
    if not first_blood:
     first_blood=true
     banners.push_front('PRIMEIRO SANGUE')
@@ -1567,6 +1582,7 @@ func paint_terrain(c: CanvasItem) -> void:
  for side in range(2):
   for column in range(SLOT_COLUMNS.size()):
    var slot: Rect2=layout.slots[side][column]
+   slot.position.x+=table.parted(side)*(1 if column>=2 else -1)
    var rim=Color('e2603f') if side==1 else Color('4a9dff')
    canvas.draw_style_box(style(Color(0.05,0.03,0.07,0.34),Color(rim,0.42),int(card_radius(slot)),2),slot.grow(-2))
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(1.0,0.82,0.52,0.20),int(card_radius(slot))-4,1),slot.grow(-9))
@@ -1587,54 +1603,12 @@ func fall_zoom() -> float:
 func falling() -> bool:
  return game.panel=='result' and result_time<0 and not game.reduced_motion
 
-func hero_hit_age(side: int) -> float:
- return clampf(clock+HIT_RECOIL_SECONDS-hit_until[side],0,HIT_RECOIL_SECONDS)
-
-func hero_source(rect: Rect2) -> Rect2:
- var scale_factor: Vector2=ROYAL_ARENA.get_size()/game.logical_size
- return Rect2(rect.position*scale_factor,rect.size*scale_factor)
-
-# The oval of the portrait, fading at the rim. An empty source paints plain light.
-func soft_portrait(dest: Rect2,source: Rect2,tint: Color) -> void:
- var textured=source.has_area()
- var whole=ROYAL_ARENA.get_size()
- var rings=[0.0,0.66,0.96]
- for i in range(28):
-  for ring in range(2):
-   var points=PackedVector2Array()
-   var uvs=PackedVector2Array()
-   var colors=PackedColorArray()
-   var corners=[[rings[ring],i],[rings[ring+1],i],[rings[ring+1],i+1]]
-   if ring>0:corners.append([rings[ring],i+1])
-   for corner in corners:
-    var part=Vector2(0.5,0.5)+Vector2.from_angle(corner[1]*TAU/28)*0.5*corner[0]
-    points.append(dest.position+dest.size*part)
-    uvs.append((source.position+source.size*part)/whole)
-    colors.append(Color(tint,0.0 if corner[0]>0.9 else tint.a))
-   canvas.draw_polygon(points,colors,uvs if textured else PackedVector2Array(),ROYAL_ARENA if textured else null)
-
-func hero_hit_rect(hero: Dictionary,age: float) -> Rect2:
- var rect: Rect2=hero.rect
- if game.reduced_motion:return rect
- var idle=1+0.008*(1+sin(clock*2+hero.side))
- var dest=Rect2(rect.get_center()-rect.size*idle/2,rect.size*idle)
- var progress=age/HIT_RECOIL_SECONDS
- dest.position.y+=(1 if hero.side==0 else -1)*rect.size.y*0.14*sin(PI*progress)*(1-progress)
- return impact_stretch(dest,progress)
-
 func paint_base(c: CanvasItem) -> void:
  var started := Time.get_ticks_usec() if game.perf else 0
  canvas=c
  if game.screen=='battle':
   if not game.reduced_motion:
    fx.environment()
-   for hero in hero_views:
-    var age=hero_hit_age(hero.side)
-    var hit=1-age/HIT_RECOIL_SECONDS
-    if hit>0:
-     soft_portrait(hero_hit_rect(hero,age),hero_source(hero.rect),room.room_light*Color(1,1-hit*0.55,1-hit*0.55))
-     if age<HIT_FLASH_SECONDS:soft_portrait(hero_hit_rect(hero,age),Rect2(),Color(1,0.94,0.86,0.80))
-    if falling() and game.rules.players[hero.side].health<=0:soft_portrait(hero.rect.grow(4),Rect2(),Color(0.05,0.01,0.06,0.90*smoothstep(-FALL_SECONDS+0.15,-FALL_SECONDS+0.75,result_time)))
    if river_until>clock:
     var t=1-(river_until-clock)/0.55
     canvas.draw_set_transform_matrix(Transform2D(0,Vector2(1,0.12),0,Vector2(layout.w*river_x,layout.h*0.452)))
@@ -2163,23 +2137,174 @@ func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
  canvas.draw_circle(center,radius+2,Color('312317'));canvas.draw_circle(center,radius,color);canvas.draw_arc(center,radius,0,TAU,36,Color('e8d7a6'),2)
  text(value,Rect2(center-Vector2(radius,radius*0.77),Vector2(radius*2,radius*1.6)),int(radius*1.3),Color.WHITE,true,true)
 
-var heart=PackedVector2Array([Vector2(0,24),Vector2(-21,4),Vector2(-24,-6),Vector2(-21,-16),Vector2(-12,-20),Vector2(-5,-18),Vector2(0,-12),Vector2(5,-18),Vector2(12,-20),Vector2(21,-16),Vector2(24,-6),Vector2(21,4)])
-var shield=PackedVector2Array([Vector2(-22,-18),Vector2(0,-23),Vector2(22,-18),Vector2(19,6),Vector2(12,17),Vector2(0,25),Vector2(-12,17),Vector2(-19,6)])
 
-func hero_stat(at: Vector2,value: int,armor: bool) -> void:
- var pulse=1.0
- if not armor and value<=10 and not game.reduced_motion:pulse+=0.12*pow(maxf(0,sin(clock*5)),2)
- var key=[armor,at.y>layout.h*0.5]
+# The life of a half: a number on the rail, over a bar that empties.
+const LIFE_PLATE=preload("res://tavern_assets/royal/life_plate.webp")
+# Cuts of the ornament: rounded end, beam, heart with its leaves, beam, rounded end.
+const LIFE_CUTS=[0,70,156,628,714,784]
+const LIFE_AXIS=201.0
+var life_level=[1.0,1.0]
+var life_trail=[1.0,1.0]
+var life_clock=[0.0,0.0]
+# The golden border of the arena, right half, on the 1086 x 1448 painting: from the
+# socket (below) or the torch (above) to the gate of the river, halfway.
+const LIFE_BORDER=[
+ [Vector2(892,941),Vector2(940,929),Vector2(982,912),Vector2(1008,886),Vector2(1019,845),Vector2(1025,790),Vector2(1026,745),Vector2(1019,716),Vector2(1002,696)],
+ [Vector2(812,172),Vector2(845,185),Vector2(885,195),Vector2(920,202),Vector2(950,212),Vector2(976,232),Vector2(996,251),Vector2(1003,278),Vector2(1014,310),Vector2(1021,350),Vector2(1025,390),Vector2(1027,500),Vector2(1026,592)]]
+var life_paths=[]
+var life_paths_for=Vector2.ZERO
+
+# Both borders smoothed for this screen: points, normals and the length up to each point.
+func life_border(side: int,wing: int) -> Dictionary:
+ var screen=Vector2(layout.w,layout.h)
+ if life_paths_for!=screen:
+  life_paths_for=screen
+  life_paths=[]
+  for border in LIFE_BORDER:
+   for way in [1,-1]:
+    var line=PackedVector2Array()
+    for point in border:line.append(Vector2(543+(point.x-543)*way,point.y)*screen/Vector2(1086,1448))
+    for turn in range(2):
+     var soft=PackedVector2Array([line[0]])
+     for i in range(line.size()-1):
+      soft.append(line[i].lerp(line[i+1],0.25));soft.append(line[i].lerp(line[i+1],0.75))
+     soft.append(line[-1]);line=soft
+    var normals=PackedVector2Array();var lengths=PackedFloat32Array();var total=0.0
+    for i in range(line.size()):
+     var tangent=(line[mini(i+1,line.size()-1)]-line[maxi(i-1,0)]).normalized()
+     var normal=tangent.orthogonal()
+     normals.append(normal)
+     if i>0:total+=line[i-1].distance_to(line[i])
+     lengths.append(total)
+    life_paths.append({'points':line,'normals':normals,'lengths':lengths,'total':total,'strips':{}})
+ return life_paths[side*2+wing]
+
+# A strip along the border between two lengths. Bands mirror around the spine and go from
+# the lit edge to the shaded one; the light comes from above, whichever way the border turns.
+# What did not change since the last frame is drawn again without being rebuilt.
+func life_strip(path: Dictionary,slot: int,from: float,to: float,bands: Array) -> void:
+ if to-from<0.5:return
+ var key=[from,to,bands]
+ var strip: Dictionary=path.strips.get(slot,{})
+ if strip.is_empty() or strip.key!=key:
+  strip=build_life_strip(path,from,to,bands)
+  strip.key=key
+  path.strips[slot]=strip
+ if not strip.indices.is_empty():RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),strip.indices,strip.points,strip.colors)
+
+func build_life_strip(path: Dictionary,from: float,to: float,bands: Array) -> Dictionary:
+ var spine=PackedVector2Array();var across=PackedVector2Array()
+ for i in range(path.points.size()):
+  var here: float=path.lengths[i]
+  if i>0:
+   var before: float=path.lengths[i-1]
+   for cut in [from,to]:
+    if cut>before and cut<here:
+     var t: float=(cut-before)/(here-before)
+     spine.append(path.points[i-1].lerp(path.points[i],t));across.append(path.normals[i-1].lerp(path.normals[i],t).normalized())
+  if here>=from and here<=to:spine.append(path.points[i]);across.append(path.normals[i])
+ var points=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
+ var wide=bands.size()
+ for i in range(spine.size()):
+  var lit=smoothstep(-0.45,0.45,across[i].dot(Vector2(-0.45,-0.89)))
+  for n in range(wide):
+   points.append(spine[i]+across[i]*bands[n][0]);colors.append(bands[wide-1-n][1].lerp(bands[n][1],lit))
+  if i==0:continue
+  for n in range(wide-1):
+   var a=(i-1)*wide+n
+   indices.append_array([a,a+1,a+wide,a+1,a+wide+1,a+wide])
+ return {'points':points,'colors':colors,'indices':indices}
+
+# The bar goes on around the arena, up to the middle, where the rival's begins.
+func paint_life_border(side: int,filled: float,trail: float,top: Color,low: Color,tint: Color) -> void:
+ var u: float=clampf(layout.life_scale[side],0.5,1.1)
+ var inner=8.0*u
+ var rim=13.0*u
+ for wing in range(2):
+  var path=life_border(side,wing)
+  var total: float=path.total
+  life_strip(path,0,0,total,[[rim+5*u,Color(0,0,0,0)],[rim,Color(0.08,0.02,0.03,0.75)],[-rim,Color(0.08,0.02,0.03,0.85)],[-rim-5*u,Color(0,0,0,0)]])
+  life_strip(path,1,0,total,[[rim,Color('8a4a16')*tint],[rim-1.5*u,Color('ffe9a0')*tint],[inner+1.0*u,Color('c47a22')*tint],[inner,Color('2a0c10')],[-inner,Color('3a1418')],[-inner-1.0*u,Color('f2b84c')*tint],[-rim+1.5*u,Color('a35c1a')*tint],[-rim,Color('4a200c')*tint]])
+  var burn=Color('ffe0ae')
+  life_strip(path,2,filled*total,trail*total,[[inner-1,burn],[-inner+1,burn.darkened(0.45)]])
+  life_strip(path,3,0,filled*total,[[inner-1,top.darkened(0.15)],[inner*0.35,top.lightened(0.28)],[-inner*0.35,top.lerp(low,0.4)],[-inner+1,low]])
+  if filled>0.01 and filled<0.99:
+   life_strip(path,4,maxf(0,filled*total-3*u),filled*total,[[inner-1,Color('ffe3b0')],[-inner+1,Color('ffb070')]])
+  # A ruby closes the bar at the gate; below, a collar joins it to the socket.
+  life_jewel(path.points[-1],15*u,tint)
+  life_strip(path,5,0,7*u,[[rim+2.5*u,Color('ffe9a0')*tint],[0,Color('d08a2c')*tint],[-rim-2.5*u,Color('6a3410')*tint]])
+
+func life_jewel(at: Vector2,size: float,tint: Color) -> void:
+ var ring=[Vector2(0,-1.35),Vector2(1,0),Vector2(0,1.35),Vector2(-1,0)]
+ var tones=[[Color('d8902e'),Color('ff7a78')],[Color('8a4a16'),Color('a00c2c')],[Color('6a3410'),Color('6a0620')],[Color('ffe59a'),Color('e63a50')]]
+ for layer in range(2):
+  var r=size*(1.0 if layer==0 else 0.62)
+  for i in range(4):canvas.draw_colored_polygon(PackedVector2Array([at,at+ring[(i+3)%4]*r,at+ring[i]*r]),tones[(i+3)%4 if i!=0 else 3][layer]*tint)
+
+# The life of each half: a cut heart on a golden beam, with the bar running to both sides.
+func paint_life(side: int,player: Dictionary) -> void:
+ var at: Vector2=layout.life[side]
+ var still: bool=game.reduced_motion
+ var share=clampf(player.health/30.0,0,1)
+ var step=clampf(clock-life_clock[side],0,0.1)
+ life_clock[side]=clock
+ life_level[side]=share if still else lerpf(life_level[side],share,1-exp(-step*14))
+ if absf(life_level[side]-share)<0.001:life_level[side]=share
+ life_trail[side]=share if still else maxf(life_level[side],move_toward(life_trail[side],share,step*0.8))
+ # The art is drawn at twice the size of the layout it comes from.
+ var k: float=layout.life_scale[side]*0.5
+ var danger=share<=0.34 and share>0
+ var beat=pow(maxf(0,sin(clock*5)),2) if danger and not still else 0.0
+ # Below, it ends at the sockets of the next card and the power.
+ # Only the beams stretch, so the heart keeps its shape on any screen.
+ var half=maxf(layout.w*(0.2083 if side==1 else (0.200 if game.portrait else 0.176)),320*k)
+ var reach=half-15*k
+ var thick=27*k
+ var bar=Rect2(at-Vector2(reach,thick),Vector2(reach,thick)*2)
+ # One length, from the heart to the middle of the border: the beam holds the first stretch.
+ var beam=reach-100*k
+ var whole: float=beam+life_border(side,0).total
+ var top=Color('f0304f').lerp(Color('ff9a3c'),0.25+0.6*beat if danger else 0.0)
+ var low=Color('b00a2c').lerp(Color('b8280f'),0.5 if danger else 0.0)
+ var tint=Color.WHITE.lerp(Color(1.35,0.85,0.75),beat*0.6)
+ var around=func(level: float):return clampf((level*whole-beam)/(whole-beam),0,1)
+ paint_life_border(side,around.call(life_level[side]),around.call(life_trail[side]),top,low,tint)
+ canvas.draw_colored_polygon(capsule(bar),Color('16070f'))
+ if life_trail[side]-life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_trail[side]*whole/beam),Color('ffe0ae'),Color('b98a5c'))
+ if life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_level[side]*whole/beam),top,low)
+ var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
+ for i in range(5):
+  canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
+ life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
+ if player.armor>0:
+  var armor_at=at+Vector2(128,62)*k
+  ui_icon('armor',armor_at,116*k)
+  life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
+
+func capsule(rect: Rect2) -> PackedVector2Array:
+ var line=PackedVector2Array()
+ var radius=rect.size.y/2
+ for i in range(9):line.append(Vector2(rect.end.x-radius,rect.get_center().y)+Vector2.from_angle(-PI/2+PI*i/8)*radius)
+ for i in range(9):line.append(Vector2(rect.position.x+radius,rect.get_center().y)+Vector2.from_angle(PI/2+PI*i/8)*radius)
+ return line
+
+# The stretch on the beam, from the heart, which hides its beginning.
+func life_fill(bar: Rect2,hidden: float,level: float,top: Color,low: Color) -> void:
+ var reach=lerpf(hidden,bar.size.x/2,level)
+ var body=capsule(Rect2(bar.get_center()-Vector2(reach,bar.size.y/2),Vector2(reach*2,bar.size.y)))
+ var colors=PackedColorArray()
+ for point in body:colors.append(top.lerp(low,(point.y-bar.position.y)/bar.size.y))
+ canvas.draw_polygon(body,colors)
+
+func life_number(at: Vector2,value: int,armor: bool,side: int,size: float) -> void:
+ var key=[armor,side]
  var shown: Array=hero_shown.get(key,[value,-9.0])
  if shown[0]!=value:shown=[value,clock]
  hero_shown[key]=shown
- if not game.reduced_motion:pulse+=0.55*pow(1.0-clampf((clock-shown[1])/0.38,0,1),2)
+ var pulse=1.0
+ if not game.reduced_motion:pulse+=0.45*pow(1.0-clampf((clock-shown[1])/0.38,0,1),2)
  canvas.draw_set_transform(at,0,Vector2.ONE*pulse)
- var shape=shield if armor else heart
- canvas.draw_colored_polygon(shape,Color('355177') if armor else Color('9c2036'))
- canvas.draw_polyline(shape,Color('f6dfb5'),2,true)
- canvas.draw_line(shape[-1],shape[0],Color('f6dfb5'),2,true)
- text(str(value),Rect2(-22,-16,44,32),23,Color.WHITE,true,true)
+ outlined(str(value),Rect2(-size,-size,size*2,size*2),int(size),Color('f2f7ff') if armor else Color('fff6e4'))
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func clock_rect() -> Rect2:
@@ -2237,9 +2362,7 @@ func paint_cutin() -> void:
  canvas.draw_style_box(style(Color('140d18'),color.lightened(0.35),10,3),frame.grow(4))
  if side==1:rounded_card_picture(slice(creatures,int(game.cards[game.rules.OPPONENTS[game.opponent_id].portrait].art),5,5),frame,8,Color.WHITE)
  else:
-  var source=hero_source(layout.player_hero)
-  var edge=minf(source.size.x,source.size.y)*0.86
-  canvas.draw_texture_rect_region(ROYAL_ARENA,frame,Rect2(source.get_center()-Vector2.ONE*edge/2,Vector2.ONE*edge))
+  rounded_card_picture(slice(creatures,int(game.cards[champion()].art),5,5),frame,8,Color.WHITE)
  var words=Rect2(frame.end.x+14,y+tall*0.06,right-slant-frame.end.x-22,tall*0.52)
  var title: String=power.name.to_upper()
  outlined(title,words,int(tall*0.42),color.lightened(0.65))
@@ -2279,13 +2402,7 @@ func paint_battle() -> void:
  text(opponent.name,name_rect,mini(name_size,int(fitting_size(opponent.name,name_rect.size)*0.90)),GOLD,true,true)
  name_rect.position.y+=name_size*1.2
  text(opponent.element+' · dica',name_rect,mini(maxi(10,int(name_size*0.65)),fitting_size(opponent.element+' · dica',Vector2(name_rect.size.x-4,40))),PAPER,true)
- for hero in hero_views:
-  var p=state.players[int(hero.side)]
-  paint_wounds(hero.rect.get_center(),hero.rect.size*Vector2(0.58,0.74),p.health/30.0,41+int(hero.side)*(game.opponent_id+3),Color('ff9a4a') if hero.side==0 else vfx.signs.tint(Vfx.style_of(state.AWAKENINGS[game.opponent_id].fx)))
-  hero_stat(hero.rect.position+hero.rect.size*Vector2(0.84,0.86),p.health,false)
-  var armor_at: Vector2=hero.rect.position+hero.rect.size*Vector2(0.16,0.86)
-  fx.armor_plates(armor_at,p.armor)
-  hero_stat(armor_at,p.armor,true)
+ for side in range(2):paint_life(side,state.players[side])
  for uid in unit_views:
   var info=unit_views[uid];var rect: Rect2=info.get('draw_rect',info.rect);var unit=info.unit
   if info.side==0 and (game.selected_attacker==uid or (game.drag.get('kind','')=='unit' and game.drag.uid==uid)):
@@ -2471,6 +2588,7 @@ func paint_attack_targets() -> void:
   var corner=int(card_radius(bounds))+4
   for band in range(4):
    canvas.draw_style_box(style(Color.TRANSPARENT,Color(rim,snappedf(beat*(0.95-band*0.24),0.05)),corner+band*4,5),bounds.grow(5+band*4))
+  if target.get('hero',false) and not pointed:outlined('ATACAR A MESA',Rect2(bounds.position+Vector2(0,bounds.size.y*0.34),Vector2(bounds.size.x,34)),27,rim.lightened(0.6))
 
 func paint_targets(selection: Dictionary) -> void:
  var candidates=[]

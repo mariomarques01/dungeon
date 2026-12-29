@@ -1,4 +1,4 @@
-# Desempenho dos efeitos da taverna
+# Desempenho dos efeitos
 
 ## FPS antes e depois
 

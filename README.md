@@ -6,23 +6,25 @@ Jogo de cartas tático em **Godot 4.5.2 / GDScript**, com duelos em tempo real c
 
 ## Como jogar
 
-Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive o herói rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. O Guardião de Musgo tem esse escudo e o herói continua disponível como alvo. Para atacar, arraste a criatura até o alvo ou toque na criatura e depois em um alvo destacado. Toque novamente no atacante ou em uma área vazia para cancelar. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
+Arraste uma criatura da mão para o seu lado do tabuleiro. Uma criatura pode atacar inimigos, inclusive a mesa rival, assim que é invocada. **Escudo Celestial** absorve o primeiro dano recebido pela criatura e se quebra. O Guardião de Musgo tem esse escudo e a mesa continua disponível como alvo. Para atacar, arraste a criatura até o alvo ou toque na criatura e depois em um alvo destacado. Toque novamente no atacante ou em uma área vazia para cancelar. A criatura recarrega por 5 segundos após usar seus ataques disponíveis ou ser congelada. **Fúria dos Ventos** permite dois ataques antes da recarga. Arraste um feitiço até seu alvo; feitiços sem alvo podem ser soltos sobre o tabuleiro. Jogadas inválidas devolvem a carta sem gastar mana. Segure uma carta ou criatura para ler seus detalhes.
 
-Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza o herói quando pode. Esses intervalos usam o relógio de combate.
+Escolha a IA no menu antes de duelar. A Fácil age a cada 4,5 s e mantém o foco nas trocas do tabuleiro. A Normal age a cada 3 s. A Difícil age a cada 2 s, prioriza a mesa quando pode. Esses intervalos usam o relógio de combate.
 
 **Leitura do combate.** O rival anuncia cada ataque 0,9 s antes: a seta e a moldura mostram o alvo e o dano. Congelar, atordoar ou destruir a criatura nesse intervalo evita o golpe. Ao mirar com a sua criatura, a etiqueta sobre ela mostra o que o revide vai custar; feitiços em área mostram a perda de cada inimigo. A ordem de ataque pode ser dada até 1,5 s antes de a criatura ficar pronta.
 
 **Defesa.** Toque no alvo ameaçado (ou use a barra de espaço) para tirar 2 do golpe do rival. Antes do golpe custa 1 de energia; no instante do golpe, quando aparece **AGORA!**, é uma defesa perfeita e sai de graça. A defesa recarrega em 8 s, então escolha qual golpe parar. Se o ataque for evitado, a defesa volta.
 
-**Ritmo do duelo.** Aos 1:30 chega a **Maré de Energia** (1 de energia a cada 2 s). Aos 3:00 começa a **Tempestade Final** (1 a cada 1,5 s): a cada 8 s um raio atinge os dois heróis, um ponto mais forte por vez. O herói com menos vida é atingido primeiro, e por isso quem está na frente vence. O relógio abaixo do nome do rival mostra o que vem a seguir; toque nele para ler a regra.
+**Ritmo do duelo.** Aos 1:30 chega a **Maré de Energia** (1 de energia a cada 2 s). Aos 3:00 começa a **Tempestade Final** (1 a cada 1,5 s): a cada 8 s um raio atinge as duas mesas, um ponto mais forte por vez. A mesa com menos vida é atingida primeiro, e por isso quem está na frente vence. O relógio abaixo do nome do rival mostra o que vem a seguir; toque nele para ler a regra.
 
-**Cenas do duelo.** A partida abre com os dois heróis frente a frente (um toque pula). A energia gasta voa da barra até a carta, golpes rápidos deixam rastro do corpo, e criaturas e heróis feridos mostram rachaduras. Cada combo de elemento e cada queda de herói tem cena própria; `tests/tavern_match.gd` falha se duas se repetirem. "Movimento reduzido" desliga a abertura, a energia em voo e os rastros.
+**Mesa viva.** Ninguém se senta à mesa: cada metade é a vida de quem joga. Ela racha da borda para o rio conforme a vida cai e assume a matéria dos golpes que levou (fogo queima, água congela, natureza cria raízes, vento eletriza, terra só quebra). Perto do fim, pedaços caem; na derrota, a metade se parte em duas. A vida fica num coração lapidado, e a barra sai dele pelos dois lados e contorna a arena até a metade, onde começa a do rival; com o dano, recua até o coração (`scripts/art/life_plate.py`). O código está em `godot/scripts/tavern_table.gd` e a arte em `scripts/art/living_table.py`.
 
-**Despertar.** Na primeira vez que um herói chega a 15 de vida ou menos, ele desperta. Uma faixa anuncia o poder 1,6 s antes, e o rival não age nesse tempo.
+**Cenas do duelo.** A partida abre com os dois lados frente a frente (um toque pula). A energia gasta voa da barra até a carta, golpes rápidos deixam rastro do corpo, e criaturas feridas mostram rachaduras. Cada combo de elemento e cada queda de mesa tem cena própria; `tests/tavern_match.gd` falha se duas se repetirem. "Movimento reduzido" desliga a abertura, a energia em voo e os rastros.
 
-| Herói | Despertar | Efeito |
+**Despertar.** Na primeira vez que um lado chega a 15 de vida ou menos, ele desperta. Uma faixa anuncia o poder 1,6 s antes, e o rival não age nesse tempo.
+
+| Lado | Despertar | Efeito |
 | --- | --- | --- |
-| Elyra (você) | Chama de Elyra | 2 de energia e 3 de armadura |
+| Você | Última Chama | 2 de energia e 3 de armadura |
 | Brasa | Coração em Chamas | 2 de dano às suas criaturas |
 | Musgár | Bosque Desperto | Cura 5 e dá +1/+1 ao campo dele |
 | Granito | Pele de Montanha | 6 de armadura e um Escudo Celestial |
@@ -34,11 +36,11 @@ O indicador **Próxima carta** mostra o topo do baralho, o tempo até a compra e
 
 Uma carta solta enquanto outra ainda está no ar espera a vez com o selo **A seguir**, e um ataque contra um alvo ocupado sai assim que o golpe anterior acerta. A energia de uma carta em voo fica reservada. Segurar uma carta para ler congela regras e efeitos juntos. Cada mudança de estado aparece escrita sobre a criatura (`+2/+2`, `CONGELADA`, `ATORDOADA`, `SEM ESCUDO`).
 
-Cada herói começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10 (mais rápido no fim do duelo). Sua mão inicial tem ao menos uma criatura de custo 1 ou 2. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
+Cada mesa começa com 30 de vida. Cada jogador tem um baralho de 30 cartas, quatro cartas na mão e espaço para cinco criaturas no campo. Você começa com 1 de energia e recupera 1 a cada 3 segundos de jogo, até 10 (mais rápido no fim do duelo). Sua mão inicial tem ao menos uma criatura de custo 1 ou 2. Ao jogar uma carta, ela volta ao fundo do baralho e a próxima ocupa seu lugar na mão.
 
 Toque em uma carta pronta e escolha **Trocar · 1 energia** para colocá-la no fundo do baralho e receber a carta do topo no mesmo espaço. Ao selecionar uma criatura pronta para atacar ou um feitiço com alvo, os alvos válidos ficam destacados. Cada criatura mostra ataque em dourado e vida atual em vermelho.
 
-Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano ao herói rival e concede 4 de armadura à sua heroína. Você também pode guardar a carga para jogar cartas.
+Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da mão. A habilidade consome os 10 pontos, causa 6 de dano à mesa rival e concede 4 de armadura à sua mesa. Você também pode guardar a carga para jogar cartas.
 
 ### Campanha
 
@@ -50,7 +52,7 @@ Cada uma das 41 cartas tem uma habilidade com nome próprio, escrita na própria
 
 **Efeitos únicos.** Chegada, ataque, impacto, defesa, revide, golpe final, escudo e habilidade são próprios de cada carta (`godot/scripts/tavern_recipes.gd` e `tavern_signatures.gd`). `tests/tavern_fx.gd` compara as formas, sem olhar a cor, e falha se duas cartas repetirem o mesmo efeito.
 
-**Combo elemental:** duas cartas seguidas do mesmo elemento liberam um bônus. Fogo causa 2 ao herói rival, Água congela uma criatura, Terra dá 3 de armadura, Vento dá 1 de energia e Natureza cura 3. Vale para os dois lados. O medalhão ao lado da energia mostra o elemento preparado.
+**Combo elemental:** duas cartas seguidas do mesmo elemento liberam um bônus. Fogo causa 2 à mesa rival, Água congela uma criatura, Terra dá 3 de armadura, Vento dá 1 de energia e Natureza cura 3. Vale para os dois lados. O medalhão ao lado da energia mostra o elemento preparado.
 
 **Controles rápidos:** toque duas vezes em uma carta para jogá-la. Uma carta solta durante o intervalo de 1 s entre jogadas espera e entra sozinha. Soltar perto de um alvo válido conta como acerto.
 
@@ -62,7 +64,7 @@ A coleção permite adicionar cartas, remover pelo contador e restaurar o baralh
 
 ## Visual e animações
 
-Tabuleiro pintado de taverna, versões horizontal e vertical, cartas físicas com molduras e ilustrações próprias, retratos de criaturas no campo, setas de ataque, alvos válidos destacados, invocações, investidas, partículas elementais, efeitos de dano/cura, escudos e animações de morte. A mão é apresentada em leque; passar o mouse ou selecionar eleva a carta.
+Tabuleiro pintado, versões horizontal e vertical, cartas físicas com molduras e ilustrações próprias, retratos de criaturas no campo, setas de ataque, alvos válidos destacados, invocações, investidas, partículas elementais, efeitos de dano/cura, escudos e animações de morte. A mão é apresentada em leque; passar o mouse ou selecionar eleva a carta.
 
 As referências de Hearthstone orientaram a composição e o gênero. As artes, nomes e regras do projeto são próprios. Não são usados assets, logos ou personagens dessa franquia.
 
@@ -120,9 +122,9 @@ NODE_PATH=/tmp/dungeon-browser/node_modules node tests/tavern_browser.cjs
 
 `tests/tavern_match.gd` cobre a defesa, o relógio do duelo e os despertares, e falha se dois despertares repetirem as mesmas formas.
 
-O teste joga por gestos reais: arraste inválido, invocação, ataque imediato ao herói, ataque entre criaturas, feitiços com alvo, partida completa, recompensa, persistência e arraste por toque no celular. `DUNGEON_URL`, `SCREENSHOT_DIR` e `CHROMIUM_PATH` podem ser definidos. `?qa=1` expõe um retrato somente de leitura do estado do motor para as verificações; não injeta jogadas.
+O teste joga por gestos reais: arraste inválido, invocação, ataque imediato à mesa, ataque entre criaturas, feitiços com alvo, partida completa, recompensa, persistência e arraste por toque no celular. `DUNGEON_URL`, `SCREENSHOT_DIR` e `CHROMIUM_PATH` podem ser definidos. `?qa=1` expõe um retrato somente de leitura do estado do motor para as verificações; não injeta jogadas.
 
-O GitHub Actions executa os testes de regras e publica o Godot no Pages com pacotes exclusivos por tentativa e arquivos com versão, com redirecionamentos de `/classic/` e `/godot/` para a Taverna.
+O GitHub Actions executa os testes de regras e publica o Godot no Pages com pacotes exclusivos por tentativa e arquivos com versão, com redirecionamentos de `/classic/` e `/godot/` para o jogo.
 
 As texturas usam compressão com qualidade 0,78. `scripts/optimize_web.py` separa o motor do pacote de cartas usando nomes derivados do conteúdo: atualizar o jogo não invalida o download do motor. Os arquivos grandes são guardados no Cache Storage quando disponível; a abertura continua normalmente se o navegador negar armazenamento. A primeira visita ainda precisa baixar e inicializar o motor WebAssembly.
 

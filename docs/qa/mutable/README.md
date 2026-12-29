@@ -20,7 +20,7 @@ Os números de vida, energia, tempo, mão e recarga são valores vivos da simula
 - `tests/tavern_fx.gd`: 44 sequências de carta completas, zero falhas.
 - `tests/tavern_browser.cjs`: partida clássica completa por gestos reais, feitiços, ataques, recompensa, salvamento após recarga e arraste por toque; zero erros de console/página.
 - `tests/mutable_rooms.cjs`: dois clientes WebSocket reais, criação/código, sala inexistente/cheia, validação de lado, dados inválidos, snapshots iguais, desconexão e remoção de sala.
-- `tests/mutable_browser.cjs`: gestos de mouse/toque reais, desktop, celular com densidade 3, rotação, ação inválida/válida, habilidade, pausa, ida/volta à taverna, dois navegadores em PvP e recompensa por desconexão. Zero erros de console ou página na execução aprovada.
+- `tests/mutable_browser.cjs`: gestos de mouse/toque reais, desktop, celular com densidade 3, rotação, ação inválida/válida, habilidade, pausa, ida/volta ao menu, dois navegadores em PvP e recompensa por desconexão. Zero erros de console ou página na execução aprovada.
 
 Veja [jogador um](pvp-one.png) e [jogador dois](pvp-two.png). As capturas mostram a mesma partida vista de lados opostos, com o núcleo do próprio jogador sempre embaixo. O servidor roda o mesmo GDScript das regras de treino.
 
