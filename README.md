@@ -16,6 +16,8 @@ Escolha a IA na taverna antes de duelar. A Fácil age a cada 4,5 s e mantém o f
 
 **Ritmo do duelo.** Aos 1:30 chega a **Maré de Energia** (1 de energia a cada 2 s). Aos 3:00 começa a **Tempestade Final** (1 a cada 1,5 s): a cada 8 s um raio atinge os dois heróis, um ponto mais forte por vez. O herói com menos vida é atingido primeiro, e por isso quem está na frente vence. O relógio abaixo do nome do rival mostra o que vem a seguir; toque nele para ler a regra.
 
+**Cenas do duelo.** A partida abre com os dois heróis frente a frente (um toque pula). A energia gasta voa da barra até a carta, golpes rápidos deixam rastro do corpo, e criaturas e heróis feridos mostram rachaduras. Cada combo de elemento e cada queda de herói tem cena própria; `tests/tavern_match.gd` falha se duas se repetirem. "Movimento reduzido" desliga a abertura, a energia em voo e os rastros.
+
 **Despertar.** Na primeira vez que um herói chega a 15 de vida ou menos, ele desperta. Uma faixa anuncia o poder 1,6 s antes, e o rival não age nesse tempo.
 
 | Herói | Despertar | Efeito |

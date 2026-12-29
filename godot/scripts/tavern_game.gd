@@ -998,6 +998,8 @@ func escape() -> void:
 
 func pointer_down() -> void:
  if qa_load_preview:return
+ # A touch opens the table at once.
+ view.versus.clear()
  parallax_contact=true
  if not inspect_id.is_empty():inspect_id='';press={};return
  for i in range(view.buttons.size()-1,-1,-1):
@@ -1284,6 +1286,8 @@ func start_match(stage: int=-1) -> void:
  view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={};awakening={};guard_left=0.0;duel_guards=0;duel_perfect=0;duel_best=0
  rules.opponent=opponent_id
  view.vfx.warm_up()
+ view.open_duel()
+ if not view.versus.is_empty():view.vfx.later(view.VERSUS_CLASH*speed,audio_engine.play.bind('slam_heavy',-2.0))
  audio_engine.start_music();toast_time=0
  if stage>=0:notify(Rules.CAMPAIGN[stage].twist)
  tutorial_visible=not profile.intro_seen

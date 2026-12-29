@@ -37,6 +37,7 @@ func run() -> void:
  check_clock(game)
  check_awakenings(game)
  check_unique(game)
+ check_motion(game)
  print('Match mechanics: %d failures'%failures)
  game.queue_free()
  quit(1 if failures else 0)
@@ -202,4 +203,39 @@ func check_unique(game) -> void:
    check(not seen.has(print_),'%s repeats the effect of %s'%[power.key,seen.get(print_,'')])
    seen[print_]=power.key+' '+moment
   check(game.view.stage.AWAKENINGS.has(power.key),'The room must answer to '+power.key)
+  seen_scene(game,seen,power.key+' downfall',func():game.view.vfx.signs.downfall(power.key,Vector2(300,100)))
+ for element in ['fire','water','earth','wind','nature']:
+  seen_scene(game,seen,'combo '+element,func():game.view.vfx.signs.combo(element,0))
  game.view.vfx.probe=null
+
+func seen_scene(game,seen: Dictionary,label: String,scene: Callable) -> void:
+ game.view.vfx.probe=[]
+ scene.call()
+ var shapes: Array=game.view.vfx.probe.duplicate()
+ shapes.sort()
+ check(not shapes.is_empty(),'Without effect: '+label)
+ check(not seen.has(str(shapes)),'%s repeats the effect of %s'%[label,seen.get(str(shapes),'')])
+ seen[str(shapes)]=label
+
+# The opening, the energy in flight and the echoes start, end and never block the match.
+func check_motion(game) -> void:
+ game.reduced_motion=false
+ fresh(game)
+ check(not game.view.versus.is_empty(),'The duel must open with both rivals')
+ game.pointer=Vector2(5,400);game.pointer_down();game.pointer_up()
+ check(game.view.versus.is_empty(),'A touch must open the table')
+ game.rules.players[0].hand=['wolf','bolt','bolt','bolt']
+ game.view.prepare()
+ game.request_play(0)
+ check(game.view.crystals.size()==3,'Each point of energy must fly to the card')
+ for i in range(40):game._process(0.03)
+ check(game.view.crystals.is_empty() and game.rules.players[0].board.size()==1,'The crystals must arrive and the card must land')
+ var wolf=game.rules.players[0].board[0]
+ game.request_attack(wolf.uid,{'side':1,'hero':true})
+ for i in range(12):game._process(0.03)
+ check(game.view.echo_wait.has(wolf.uid),'A fast blow must leave echoes')
+ game.reduced_motion=true
+ fresh(game)
+ game.request_play(0)
+ check(game.view.versus.is_empty() and game.view.crystals.is_empty(),'Reduced motion must stay calm')
+ game.reduced_motion=false

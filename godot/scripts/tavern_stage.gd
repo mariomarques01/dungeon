@@ -526,10 +526,10 @@ func finale(side: int) -> void:
  if quiet():return
  var at: Vector2=v.vfx.hero_at(side)
  note('finale','side%d'%side)
- v.vfx.explode('fire' if side==1 else 'dark',4,at,Vector2.ZERO)
- for i in range(3):
-  var spot=at+Vector2([-70,64,0][i],[-20,26,-44][i])
-  v.vfx.blast('fire' if side==1 else 'dark',2,spot,0.22+0.19*i)
+ # Each hero falls in its own way.
+ var fallen: Dictionary=v.game.rules.awakening(side)
+ v.vfx.signs.downfall(fallen.get('key','brasa'),at)
+ v.vfx.shake(4)
  v.vfx.emit(Vfx.PLATE,at,Color('e8bd68'),24,{'speed':620,'gravity':Vector2(0,900),'scale':0.62,'life':1.2,'radius':60.0})
  mark(CRACK,at,v.layout.w*0.62,'earth')
  atmosphere(SHAFTS if side==1 else VOID,'gold' if side==1 else 'dark',2.6)

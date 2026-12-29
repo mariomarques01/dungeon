@@ -1215,12 +1215,7 @@ func react(event: Dictionary,at: Vector2,action: Dictionary,index: int,direction
   'insight':
    quad(ARCANE,at,Vector2.ONE*320,0.85,'arcane')
    emit(STAR,at,Color('d7bcff'),16,{'speed':240,'gravity':Vector2(0,-120),'scale':0.42,'life':0.9})
-  'resonance':
-   var tone: String={'fire':'fire','water':'ice','earth':'earth','wind':'lightning','nature':'nature'}[event.element]
-   quad(CIRCLE,at,Vector2.ONE*420,0.95,tone)
-   quad(RING,at,Vector2.ONE*560,0.60,tone)
-   quad(RAYS,at,Vector2.ONE*420,0.70,tone)
-   emit(STAR,at,PALETTES[tone][1],22,{'speed':380,'gravity':Vector2.ZERO,'scale':0.50,'life':0.8})
+  'resonance':signs.combo(str(event.element),int(event.side))
   'death':
    quad(DUST,at,Vector2.ONE*230,0.70,'earth',{'opacity':0.75})
    emit(STAR,at,Color('f1dcff'),7,{'speed':90,'gravity':Vector2(0,-210),'scale':0.36,'life':1.0})
