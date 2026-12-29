@@ -19,7 +19,7 @@ const LIGHT_MARKS=3
 const TONE_MARK={
  'fire':SCORCH,'amber':SCORCH,'holyfire':SCORCH,'ice':FROST,'lightning':BURN,'arcane':STAIN,'dark':STAIN,'star':STAIN,
  'nature':GROWTH,'moss':GROWTH,'blossom':GROWTH,'heal':GROWTH,'gold':HALLOW,'earth':CRACK,'steel':CRACK,'bone':CRACK,
- 'venom':PUDDLE,'bite':CRACK,'spirit':FROST,
+ 'venom':PUDDLE,'tide':PUDDLE,'bite':CRACK,'ruin':CRACK,'spirit':FROST,
 }
 # mark and tone: trace on each victim. air: the room around the table. torch: the two flames.
 # wave: strength of the ripple. swirl: the table turns into the target. fall: what the ceiling drops.
@@ -27,7 +27,7 @@ const SPELLS={
  'fireball':{'mark':SCORCH,'tone':'fire','torch':FLARE,'wave':1.0},
  'meteor':{'mark':SCORCH,'tone':'fire','torch':FLARE,'wave':1.5,'air':FLAMES,'fall':'ember'},
  'bolt':{'mark':BURN,'tone':'lightning','torch':OUT,'wave':0.7},
- 'thunderstorm':{'mark':BURN,'tone':'lightning','torch':OUT,'wave':0.8,'air':STORM},
+ 'tide':{'mark':PUDDLE,'tone':'tide','torch':OUT,'wave':1.7},
  'frost':{'mark':FROST,'tone':'ice','torch':OUT,'wave':0.5},
  'blizzard':{'mark':FROST,'tone':'ice','torch':OUT,'air':CREEP,'fall':'snow'},
  'missiles':{'mark':STAIN,'tone':'arcane','wave':0.4},
@@ -37,7 +37,7 @@ const SPELLS={
  'pack':{'from':1,'mark':FROST,'tone':'spirit','torch':OUT,'air':SHAFTS},
  'barrier':{'mark':HALLOW,'tone':'gold','torch':FLARE,'wave':0.5},
  'vortex':{'mark':STAIN,'tone':'dark','torch':OUT,'air':VOID,'swirl':1.0},
- 'rune_blade':{'mark':HALLOW,'tone':'gold','wave':0.7},
+ 'rune_blade':{'mark':CRACK,'tone':'ruin','torch':FLARE,'wave':0.9},
  'wisdom':{'from':2,'mark':STAIN,'tone':'arcane','air':SHAFTS},
  'crystal':{'mark':FROST,'tone':'ice','wave':0.4},
  'solar':{'from':5,'mark':SCORCH,'tone':'amber','torch':FLARE,'wave':1.8,'air':SHAFTS,'fall':'ember'},
@@ -450,7 +450,6 @@ func touched(event: Dictionary,at: Vector2,action: Dictionary,cause: Dictionary,
   var tone: String=ABILITIES[id].tone
   mark(TONE_MARK[tone],at,wide*2.3,tone,MARK_SECONDS,0.08+0.05*index,id)
  elif id in ['drake','ember_spark'] and event.kind=='damage':mark(SCORCH,at,wide*1.9,'fire',6.0,0.14,id)
- elif id=='frostling' and event.kind=='freeze':mark(FROST,at,wide*2.1,'ice',MARK_SECONDS,0.10,id)
  elif action.get('kind','') in ['card','power'] and SPELLS.has(action.get('id','')):
   if event.kind in ['damage','heal','freeze','buff','debuff','destroy','armor','mana','insight']:
    var scene: Dictionary=SPELLS[action.id]
