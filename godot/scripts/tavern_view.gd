@@ -542,6 +542,8 @@ func reset_effects() -> void:
  cutin.clear()
  versus.clear()
  table.reset()
+ life_level=[1.0,1.0]
+ life_trail=[1.0,1.0]
  crystals.clear()
  echo_wait.clear()
  known_hand_size=0
@@ -2134,38 +2136,79 @@ func badge(center: Vector2,value: String,color: Color,radius=21.0) -> void:
  canvas.draw_circle(center,radius+2,Color('312317'));canvas.draw_circle(center,radius,color);canvas.draw_arc(center,radius,0,TAU,36,Color('e8d7a6'),2)
  text(value,Rect2(center-Vector2(radius,radius*0.77),Vector2(radius*2,radius*1.6)),int(radius*1.3),Color.WHITE,true,true)
 
-var heart=PackedVector2Array([Vector2(0,24),Vector2(-21,4),Vector2(-24,-6),Vector2(-21,-16),Vector2(-12,-20),Vector2(-5,-18),Vector2(0,-12),Vector2(5,-18),Vector2(12,-20),Vector2(21,-16),Vector2(24,-6),Vector2(21,4)])
-var shield=PackedVector2Array([Vector2(-22,-18),Vector2(0,-23),Vector2(22,-18),Vector2(19,6),Vector2(12,17),Vector2(0,25),Vector2(-12,17),Vector2(-19,6)])
 
 # The life of a half: a number on the rail, over a bar that empties.
+const LIFE_PLATE=preload("res://tavern_assets/royal/life_plate.webp")
+const LIFE_WINDOW=[Vector2(70,44),Vector2(570,44),Vector2(608,88),Vector2(570,132),Vector2(70,132),Vector2(32,88)]
+var life_level=[1.0,1.0]
+var life_trail=[1.0,1.0]
+var life_clock=[0.0,0.0]
+
+# The life of each half: molten light held in a golden frame on the rail.
 func paint_life(side: int,player: Dictionary) -> void:
  var at: Vector2=layout.life[side]
+ var still: bool=game.reduced_motion
  var share=clampf(player.health/30.0,0,1)
- var bar=Rect2(at-Vector2(minf(layout.w*0.13,150),9),Vector2(minf(layout.w*0.26,300),18))
- canvas.draw_style_box(style(Color(0.05,0.02,0.06,0.90),GOLD,9,2),bar.grow(3))
- if share>0:
-  var full=Color('d8364a').lerp(Color('ff8a3a'),0.5+0.5*sin(clock*5)) if share<=0.34 and not game.reduced_motion else Color('c62f45')
-  canvas.draw_style_box(style(full,full.lightened(0.35),7,1),Rect2(bar.position,Vector2(maxf(14,bar.size.x*share),bar.size.y)))
- hero_stat(at,player.health,false)
- if player.armor>0:
-  var armor_at=Vector2(at.x-50,at.y)
-  fx.armor_plates(armor_at,player.armor)
-  hero_stat(armor_at,player.armor,true)
+ var step=clampf(clock-life_clock[side],0,0.1)
+ life_clock[side]=clock
+ life_level[side]=share if still else lerpf(life_level[side],share,1-exp(-step*14))
+ life_trail[side]=share if still else maxf(life_level[side],move_toward(life_trail[side],share,step*0.8))
+ var k=clampf(layout.w*0.32,172,300)/640.0
+ var danger=share<=0.34 and share>0
+ var beat=pow(maxf(0,sin(clock*5)),2) if danger and not still else 0.0
+ var window=PackedVector2Array()
+ for point in LIFE_WINDOW:window.append(at+(point-Vector2(320,88))*k)
+ canvas.draw_colored_polygon(window,Color('16070f'))
+ if life_trail[side]-life_level[side]>0.004:life_liquid(window,life_trail[side],k,Color('d98a3c'),Color('7c3a14'),0.0)
+ if life_level[side]>0.004:
+  var top=Color('ff6a70').lerp(Color('ffb04a'),0.35+0.65*beat if danger else 0.0)
+  var low=Color('8a0f35').lerp(Color('b8280f'),0.5 if danger else 0.0)
+  life_liquid(window,life_level[side],k,top,low,0.0 if still else 1.0)
+ # Glass: one soft band of light along the top.
+ canvas.draw_colored_polygon(PackedVector2Array([window[0]+Vector2(-4,8)*k,window[1]+Vector2(4,8)*k,window[1]+Vector2(16,24)*k,window[0]+Vector2(-16,24)*k]),Color(1,1,1,0.16))
+ canvas.draw_texture_rect(LIFE_PLATE,Rect2(at-Vector2(320,88)*k,Vector2(640,176)*k),false,Color(1,1,1).lerp(Color(1.35,0.85,0.75),beat*0.6))
+ var armored: bool=player.armor>0
+ if armored:
+  var armor_at=at+Vector2(-150,0)*k
+  life_number(armor_at,player.armor,true,side,k)
+ life_number(at+Vector2(110 if armored else 0,0)*k,player.health,false,side,k)
 
-func hero_stat(at: Vector2,value: int,armor: bool) -> void:
- var pulse=1.0
- if not armor and value<=10 and not game.reduced_motion:pulse+=0.12*pow(maxf(0,sin(clock*5)),2)
- var key=[armor,at.y>layout.h*0.5]
+# Fills the window up to the level; its surface sways.
+func life_liquid(window: PackedVector2Array,level: float,k: float,top: Color,low: Color,sway: float) -> void:
+ var left=window[5].x
+ var edge=left+(window[2].x-left)*level
+ var high=window[0].y
+ var depth=window[3].y-high
+ var body=PackedVector2Array([Vector2(left-4,high+depth+2),Vector2(left-4,high-2)])
+ for i in range(9):
+  var y=i/8.0
+  body.append(Vector2(edge+sin(y*5.0+clock*3.4)*5.0*k*sway,high-2+(depth+4)*y))
+ for piece in Geometry2D.intersect_polygons(window,body):
+  if piece.size()<3:continue
+  var colors=PackedColorArray()
+  for point in piece:colors.append(top.lerp(low,clampf((point.y-high)/depth,0,1)))
+  canvas.draw_polygon(piece,colors)
+ if level<0.985 and sway>0:
+  var crest=PackedVector2Array()
+  for i in range(1,8):
+   var y=i/8.0
+   crest.append(Vector2(edge+sin(y*5.0+clock*3.4)*5.0*k,high+depth*y))
+  if edge>window[0].x and edge<window[1].x:canvas.draw_polyline(crest,Color(1,0.90,0.70,0.85),3.0*k+1.0,true)
+
+func life_number(at: Vector2,value: int,armor: bool,side: int,k: float) -> void:
+ var key=[armor,side]
  var shown: Array=hero_shown.get(key,[value,-9.0])
  if shown[0]!=value:shown=[value,clock]
  hero_shown[key]=shown
- if not game.reduced_motion:pulse+=0.55*pow(1.0-clampf((clock-shown[1])/0.38,0,1),2)
+ var pulse=1.0
+ if not game.reduced_motion:pulse+=0.45*pow(1.0-clampf((clock-shown[1])/0.38,0,1),2)
+ var size=int((112 if not armor else 86)*k)
+ var width=game.title_font.get_string_size(str(value),HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+ var icon=(94 if not armor else 80)*k
+ var start=-(icon+width+6*k)/2
  canvas.draw_set_transform(at,0,Vector2.ONE*pulse)
- var shape=shield if armor else heart
- canvas.draw_colored_polygon(shape,Color('355177') if armor else Color('9c2036'))
- canvas.draw_polyline(shape,Color('f6dfb5'),2,true)
- canvas.draw_line(shape[-1],shape[0],Color('f6dfb5'),2,true)
- text(str(value),Rect2(-22,-16,44,32),23,Color.WHITE,true,true)
+ ui_icon('armor' if armor else 'heart',Vector2(start+icon/2,0),icon)
+ outlined(str(value),Rect2(start+icon+4*k,-50*k,width+4*k,100*k),size,Color('dcecff') if armor else Color('fff6e4'))
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func clock_rect() -> Rect2:

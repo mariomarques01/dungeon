@@ -187,6 +187,10 @@ func check_living_table(game) -> void:
  for step in range(60):game.view.table.advance(0.05)
  if absf(game.view.table.harm[0]-0.4)>0.01 or game.view.table.harm[1]!=0 or game.view.table.hits[0]!=0:
   push_error('The cracks must follow the lost life');failures+=1
+ game.view.life_level=[0.2,0.3]
+ game.start_match()
+ if game.view.life_level!=[1.0,1.0] or game.view.life_trail!=[1.0,1.0] or game.view.table.harm[0]!=0:
+  push_error('A new match must start with whole tables and full life plates');failures+=1
 
 func check_hit_feedback(game) -> void:
  check_living_table(game)
