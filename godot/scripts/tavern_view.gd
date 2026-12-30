@@ -428,16 +428,20 @@ var waiting_words=[]
 func urgent(record: Dictionary) -> bool:
  return record.has('kind') or ['DEFESA','PERFEITA','ATAQUE EVITADO','QUEDA'].any(func(start):return record.text.begins_with(start))
 
-func room_for_words() -> bool:
- return floats.filter(func(number):return not urgent(number) and number.age<0.55).size()<WORDS_AT_ONCE
+# The same word over a whole row is a single piece of news.
+func room_for_words(word: String) -> bool:
+ var shown={}
+ for number in floats:
+  if not urgent(number) and number.age<0.55:shown[number.text]=true
+ return shown.has(word) or shown.size()<WORDS_AT_ONCE
 
 func release_words(delta: float) -> void:
  for record in waiting_words:record.waited+=delta
  waiting_words=waiting_words.filter(func(record):return record.waited<WORD_PATIENCE)
- if not waiting_words.is_empty() and room_for_words():add_number(waiting_words.pop_front())
+ if not waiting_words.is_empty() and room_for_words(waiting_words[0].text):add_number(waiting_words.pop_front())
 
 func add_number(record: Dictionary) -> void:
- if not game.reduced_motion and not urgent(record) and not room_for_words():
+ if not game.reduced_motion and not urgent(record) and not room_for_words(record.text):
   if not record.has('waited') and waiting_words.size()<4:waiting_words.append(record.merged({'waited':0.0}))
   return
  var label: Label
