@@ -36,6 +36,8 @@ func run() -> void:
  rival.mana=1
  game.view.prepare()
  var enemy={'side':1,'hero':true}
+ # Here the engine itself is tested: actions of both sides overlapping.
+ game.in_turns=false
  game.request_attack(unit.uid,enemy)
  game.request_play(0)
  game.request_play(0)
@@ -53,6 +55,7 @@ func run() -> void:
  game.queued={}
  game.advance_battle(1)
  check(game.active_actions.is_empty(),'Finished actions retained their locks')
+ game.in_turns=true
 
  # Area damage can remove an explicitly targeted creature between cast and impact.
  game.start_match()
@@ -95,6 +98,7 @@ func run() -> void:
  check_manual_targets(game)
  check_table_call(game)
  check_great_heart(game)
+ check_one_at_a_time(game)
  check_match_controls(game)
  check_quick_controls(game)
  check_fluid_combat(game)
@@ -397,6 +401,53 @@ func check_great_heart(game) -> void:
  check(whole.call()==30,'A new duel starts with the whole heart')
  game.reduced_motion=calm
 
+func check_one_at_a_time(game) -> void:
+ game.start_match()
+ game.profile.guard_seen=true
+ var calm: bool=game.reduced_motion
+ game.reduced_motion=false
+ game.rules.players[1].hand=[];game.rules.players[1].mana=0
+ var wolf=game.rules.spawn(0,'wolf')
+ game.view.prepare()
+ for foe in game.rules.players[1].board:foe.delay=9.0
+ game.rival_wait=0.0
+ game.rival_elapsed=1.0
+ game.request_attack(wolf.uid,{'side':1,'hero':true})
+ game.advance_battle(0.1)
+ check(is_equal_approx(game.rival_elapsed,1.0),'The rival waits while the blow of the player lands')
+ game.rival_wait=game.RIVAL_PATIENCE
+ game.advance_battle(0.1)
+ check(game.rival_elapsed>1.0,'A chain of orders does not hold the rival forever')
+ game.active_actions.clear()
+ # Orders on different targets also leave one by one, and none is lost.
+ var squad=[]
+ for i in range(4):squad.append(game.rules.spawn(0,'wolf'))
+ var foes=[]
+ for i in range(4):
+  foes.append(game.rules.spawn(1,'golem'))
+  foes[i].shield=false
+ for foe in foes:foe.delay=9.0
+ game.view.prepare()
+ game.rival_elapsed=-99.0
+ for i in range(4):game.request_attack(squad[i].uid,{'side':1,'uid':foes[i].uid})
+ check(game.active_actions.size()==1 and game.queued_attacks.size()==3,'Each blow is seen on its own')
+ for i in range(125):
+  game.advance_battle(1.0/60)
+  check(game.active_actions.filter(func(a):return not a.resolved).size()<=1,'Two blows of the player at the same time')
+ check(game.queued_attacks.is_empty() and foes.all(func(foe):return foe.health<foe.max_health),'Every order in the row must land')
+ game.active_actions.clear()
+ game.view.advance_numbers(9.0)
+ game.view.waiting_words.clear()
+ for i in range(5):game.view.add_number({'position':Vector2(200,200),'text':'PALAVRA %d'%i,'color':Color.WHITE,'age':0.0})
+ check(game.view.floats.size()==game.view.WORDS_AT_ONCE and game.view.waiting_words.size()==3,'Words take turns')
+ game.view.add_number({'position':Vector2(200,200),'kind':'damage','text':'−3','amount':3,'color':Color.WHITE,'age':0.0})
+ check(game.view.floats.size()==3,'Damage is always shown at once')
+ for i in range(12):
+  game.view.advance_numbers(0.1)
+  game.view.release_words(0.1)
+ check(game.view.waiting_words.is_empty(),'No word waits after its moment')
+ game.reduced_motion=calm
+
 func check_match_controls(game) -> void:
  for level in range(3):
   game.difficulty=level
@@ -480,7 +531,7 @@ func check_fluid_combat(game) -> void:
   expected-=game.rules.effective_attack(0,unit)
   game.request_attack(unit.uid,hero)
  check(game.active_actions.size()==1 and game.queued_attacks.size()==2,'Orders on a busy target must wait')
- for i in range(13):game.advance_battle(0.1)
+ for i in range(15):game.advance_battle(0.1)
  check(game.rules.players[1].health==expected and game.queued_attacks.is_empty(),'Every queued attack must land within a moment')
  # Energy of a card in the air cannot be spent twice.
  game.start_match()

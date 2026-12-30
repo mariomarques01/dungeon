@@ -69,7 +69,8 @@ void fragment(){
  c+=vec3(0.62,0.72,1.0)*line*(0.35+run*1.1)*skin.w;
  // The blow itself: the cracks light up at once.
  c+=vec3(1.0,0.90,0.72)*(line+lip)*blow*1.2+vec3(1.0,0.55,0.35)*blow*0.10;
- COLOR=vec4(c,a)*place;
+ // The great heart already tells the wounds of the rival: its cloth stays quieter.
+ COLOR=vec4(c,a)*place*(rival?0.5:1.0);
 }
 """
  material=ShaderMaterial.new()

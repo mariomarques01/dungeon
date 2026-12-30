@@ -912,6 +912,8 @@ var probe=null
 func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,options: Dictionary={}) -> void:
  if probe!=null:probe.append('q%d.%s'%[kind,options.get('mode','')])
  if v.game.reduced_motion:return
+ # On a full screen only the drawing of the card itself is shown, not its trimmings.
+ if probe==null and kind in TRIMMINGS and crowd()>=CROWDED:return
  var node: ColorRect
  if not free_quads.is_empty():node=free_quads.pop_back()
  elif quad_count<MAX_QUADS:
@@ -951,7 +953,7 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  node.rotation=options.get('rotation',0.0)
  node.material.set_shader_parameter('kind',kind)
  node.material.set_shader_parameter('seed',options.get('seed',randf()))
- node.material.set_shader_parameter('opacity',options.get('opacity',1.0))
+ node.material.set_shader_parameter('opacity',float(options.get('opacity',1.0))*(1.0 if options.get('ground',false) else clampf(1.25-crowd()*0.06,0.50,1.0)))
  node.material.set_shader_parameter('hot',colors[0])
  node.material.set_shader_parameter('mid',colors[1])
  node.material.set_shader_parameter('dark',colors[2])
@@ -961,6 +963,15 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  record.merge({'node':node,'age':-float(options.get('delay',0.0)),'seconds':seconds},true)
  quads.append(record)
 
+# Shapes in view or about to be, without the ones on the ground.
+const CROWDED=9
+const TRIMMINGS=[RING,RAYS,FLARE,DUST,BLOOM]
+func crowd() -> int:
+ var count=0
+ for record in quads:
+  if not record.get('ground',false):count+=1
+ return count
+
 func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={}) -> void:
  if probe!=null:probe.append('p%d'%kind)
  if v.game.reduced_motion:return
@@ -969,6 +980,10 @@ func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={})
   var later=options.duplicate();later.erase('delay')
   pending.append({'left':delay,'call':emit.bind(kind,at,color,amount,later)})
   return
+ # Sparks thin out while many are flying.
+ if probe==null:
+  var flying=emitters.filter(func(other):return other.emitting).size()
+  amount=maxi(3,int(amount*clampf(1.15-flying*0.13,0.35,1.0)))
  var node: CPUParticles2D
  if emitters.size()<MAX_EMITTERS:
   node=CPUParticles2D.new()
@@ -1021,6 +1036,8 @@ func emit(kind: int,at: Vector2,color: Color,amount: int,options: Dictionary={})
 
 func shake(level: int) -> void:
  if v.game.reduced_motion:return
+ # Small blows in a row do not keep the table trembling.
+ if level<3 and shake_left>0:return
  var strength=float(SHAKE[level-1])
  if shake_left<=0 or strength>=shake_power*(shake_left/shake_total):
   shake_power=strength
