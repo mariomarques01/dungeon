@@ -419,7 +419,27 @@ func prepare_hand_faces() -> void:
 
 var free_effects={&"particle":[],&"remains":[]}
 var free_numbers: Array[Label]=[]
+# Words are read one or two at a time; the others wait for their turn or are left out.
+# Damage, healing and the answers to the player never wait.
+const WORDS_AT_ONCE=2
+const WORD_PATIENCE=1.0
+var waiting_words=[]
+
+func urgent(record: Dictionary) -> bool:
+ return record.has('kind') or ['DEFESA','PERFEITA','ATAQUE EVITADO','QUEDA'].any(func(start):return record.text.begins_with(start))
+
+func room_for_words() -> bool:
+ return floats.filter(func(number):return not urgent(number) and number.age<0.55).size()<WORDS_AT_ONCE
+
+func release_words(delta: float) -> void:
+ for record in waiting_words:record.waited+=delta
+ waiting_words=waiting_words.filter(func(record):return record.waited<WORD_PATIENCE)
+ if not waiting_words.is_empty() and room_for_words():add_number(waiting_words.pop_front())
+
 func add_number(record: Dictionary) -> void:
+ if not game.reduced_motion and not urgent(record) and not room_for_words():
+  if not record.has('waited') and waiting_words.size()<4:waiting_words.append(record.merged({'waited':0.0}))
+  return
  var label: Label
  if free_numbers.is_empty():
   label=Label.new()
@@ -537,6 +557,7 @@ func reset_effects() -> void:
  # Creature numbers restart in every match.
  last_spots.clear()
  slides.clear()
+ waiting_words.clear()
  hero_shown.clear()
  first_blood=false
  banners.clear()
@@ -710,6 +731,7 @@ func tick(delta: float) -> void:
    if pointer_trail.size()>18:pointer_trail.pop_front()
  advance_effects(particles,delta*game.speed,1.15)
  advance_numbers(delta*game.speed)
+ release_words(delta*game.speed)
  advance_effects(ghosts,delta*game.speed,1.4)
 
 func geometry() -> void:
@@ -723,7 +745,7 @@ func geometry() -> void:
  var heart_width=minf(w*0.55,heart_height*2.1)
  layout.great_heart=Rect2((w-heart_width)/2,h*0.054,heart_width,heart_height)
  # The heart of each half: between the two sockets below, between the torches above.
- layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.1065 if mobile else 0.122))]
+ layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.128 if mobile else 0.122))]
  layout.life_scale=[minf(w/941.0,h/1672.0) if mobile else h*0.00090,minf(w/941.0,h/1672.0) if mobile else h*0.00105]
  # Coordinates measured on a 384 x 512 reference of the painted arena.
  var arena_scale=Vector2(w/384.0,h/512.0)
@@ -1457,7 +1479,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   if not word.is_empty():
    var spot: Vector2=target_center(event.target)
    var stacked=floats.filter(func(number):return number.get('state_of',-1)==int(event.target.uid) and number.age<0.5).size()
-   add_number({'position':spot+Vector2(0,56+stacked*30),'text':word[0],'color':word[1],'age':0.0,'state_of':int(event.target.uid)})
+   add_number({'position':spot+Vector2(0,70+stacked*30),'text':word[0],'color':word[1],'age':0.0,'state_of':int(event.target.uid)})
   if kind in ['damage','heal','buff','debuff','blocked','shield_break','freeze','destroy','armor','draw','mana','sap']:
    var at=target_center(event.get('target',{'side':event.get('side',0),'hero':true}))
    var color=Color('ffe29b') if kind in ['armor','blocked','shield_break'] else Color('ff615d') if kind=='damage' else Color('8cffbe') if kind in ['heal','buff'] else Color('96dfff')
@@ -2280,18 +2302,22 @@ func paint_life(side: int,player: Dictionary) -> void:
  var thick=27*k
  var bar=Rect2(at-Vector2(reach,thick),Vector2(reach,thick)*2)
  # One length, from the heart to the middle of the border: the beam holds the first stretch.
- var beam=reach-100*k
+ # The great heart upright needs no beam in front: all the life runs in the border.
+ var open: bool=side==1 and game.portrait
+ var beam=0.0 if open else reach-100*k
  var whole: float=beam+life_border(side,0).total
  var top=Color('f0304f').lerp(Color('ff9a3c'),0.25+0.6*beat if danger else 0.0)
  var low=Color('b00a2c').lerp(Color('b8280f'),0.5 if danger else 0.0)
  var tint=Color.WHITE.lerp(Color(1.35,0.85,0.75),beat*0.6)
+ # Each beat of the great heart is seen running through the border.
+ if side==1:top=top.lerp(Color('ff8a7a'),snappedf(great_heart.beat,0.25)*0.45)
  var around=func(level: float):return clampf((level*whole-beam)/(whole-beam),0,1)
  paint_life_border(side,around.call(life_level[side]),around.call(life_trail[side]),top,low,tint)
- canvas.draw_colored_polygon(capsule(bar),Color('16070f'))
- if life_trail[side]-life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_trail[side]*whole/beam),Color('ffe0ae'),Color('b98a5c'))
- if life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_level[side]*whole/beam),top,low)
+ if not open:canvas.draw_colored_polygon(capsule(bar),Color('16070f'))
+ if not open and life_trail[side]-life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_trail[side]*whole/beam),Color('ffe0ae'),Color('b98a5c'))
+ if not open and life_level[side]>0.004:life_fill(bar,100*k,minf(1,life_level[side]*whole/beam),top,low)
  var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
- for i in range(5):
+ for i in range(0 if open else 5):
   canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
  # The rival's small heart beats together with the great one behind it.
  var knock: float=great_heart.beat if side==1 else 0.35 if still else pow(maxf(0,sin(clock*5.0)),2)*calling[side]

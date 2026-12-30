@@ -20,6 +20,9 @@ var pulse_time=0.0
 var chamber: MeshInstance2D
 var frame: MeshInstance2D
 var jewels: Node2D
+var vines: MeshInstance2D
+# The eye of each golden curl.
+var eyes=[]
 const RADII=96
 const SURFACE="""
 shader_type canvas_item;
@@ -50,7 +53,8 @@ class Jewels extends Node2D:
   var previous=h.v.canvas
   h.v.canvas=self
   var unit: float=h.box.size.y/280.0
-  for place in [[48,17.0],[20,11.0],[76,11.0]]:h.v.life_jewel(h.outline[place[0]],place[1]*unit,Color.WHITE)
+  for place in [[48,17.0],[18,13.0],[78,13.0]]:h.v.life_jewel(h.outline[place[0]],place[1]*unit,Color.WHITE)
+  for eye in h.eyes:h.v.life_jewel(eye,6.5*unit,Color.WHITE)
   h.v.canvas=previous
 
 func _init(view) -> void:
@@ -152,6 +156,11 @@ void fragment(){
 }
 """)
  add_child(frame)
+ vines=MeshInstance2D.new()
+ vines.material=frame.material
+ vines.show_behind_parent=true
+ add_child(vines)
+ move_child(vines,0)
  jewels=Jewels.new()
  jewels.heart=weakref(self)
  add_child(jewels)
@@ -233,7 +242,43 @@ func build_case() -> void:
   indices.append_array([first,first+1,first+2,first,first+2,first+3])
   run+=length
  frame.mesh=mesh_of(points,spots,colors,indices)
+ build_vines(unit)
  jewels.queue_redraw()
+
+# Golden curls that grow from the sides of the frame over the free cloth.
+func build_vines(unit: float) -> void:
+ var points=PackedVector2Array();var spots=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
+ eyes=[]
+ for way in [1.0,-1.0]:
+  # Root on the frame, bend, eye of the curl, its first radius, turns and thickness.
+  for curl in [[34,Vector2(46,30),Vector2(92,-14),30.0,1.55,1.0,7.0],[39,Vector2(34,26),Vector2(74,20),17.0,-1.45,1.0,5.0]]:
+   var root: Vector2=outline[curl[0]]
+   if (root.x-middle().x)*way<0:root=outline[96-curl[0]]
+   var eye: Vector2=root+Vector2(curl[2].x*way,curl[2].y)*unit
+   var turns: float=curl[4]
+   var line=PackedVector2Array()
+   # The spiral starts below the eye and closes on it.
+   var start=PI/2
+   var entry=eye+Vector2(cos(start)*way,sin(start))*curl[3]*unit
+   var bend=Vector2(root.x+curl[1].x*0.5*way*unit,entry.y+(4 if turns>0 else -2)*unit)
+   for i in range(10):line.append(root.lerp(bend,i/10.0).lerp(bend.lerp(entry,i/10.0),i/10.0))
+   for i in range(40):
+    var t=i/39.0
+    var angle=start-TAU*absf(turns)*t
+    line.append(eye+Vector2(cos(angle)*way,sin(angle))*curl[3]*unit*lerpf(1.0,0.22,t))
+   eyes.append(eye)
+   var run=0.0
+   for i in range(line.size()):
+    var normal=(line[mini(i+1,line.size()-1)]-line[maxi(i-1,0)]).normalized().orthogonal()
+    var wide: float=curl[6]*unit*lerpf(1.0,0.34,i/float(line.size()-1))
+    if i>0:run+=line[i].distance_to(line[i-1])/unit
+    points.append_array([line[i]-normal*wide,line[i]+normal*wide])
+    spots.append_array([Vector2(run,0.27),Vector2(run,0.98)])
+    for k in range(2):colors.append(Color(normal.x*0.5+0.5,normal.y*0.5+0.5,0))
+    if i>0:
+     var n=points.size()
+     indices.append_array([n-4,n-3,n-2,n-3,n-1,n-2])
+ vines.mesh=mesh_of(points,spots,colors,indices)
 
 func reset() -> void:
  gone.fill(0.0)

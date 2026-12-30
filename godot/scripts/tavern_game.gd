@@ -567,7 +567,9 @@ func advance_battle(delta: float) -> void:
  rival.mana=mini(10,rival.mana+floori(rival_energy/rules.energy_seconds()))
  rival_energy=fmod(rival_energy,rules.energy_seconds())
  # A hero that is awakening does not act.
- if awakening.get('side',-1)!=1:rival_elapsed+=delta
+ # It also waits, for a moment, until the player's action has been seen.
+ if stage_taken() and rival_wait<RIVAL_PATIENCE and rival_interval()-rival_elapsed>PERFECT_SECONDS+0.05:rival_wait+=delta
+ elif awakening.get('side',-1)!=1:rival_elapsed+=delta
  advance_actions(delta)
  if rules.done:return
  guard_left=maxf(0,guard_left-delta)
@@ -577,6 +579,22 @@ func advance_battle(delta: float) -> void:
  release_queued(delta)
  release_attacks(delta)
  advance_rival()
+
+# One thing at a time: the blow of the player lands before the rival goes on. The limit
+# keeps a long chain of orders from holding the rival back.
+const RIVAL_PATIENCE=0.8
+const AFTERMATH=0.22
+var rival_wait=0.0
+
+func stage_taken() -> bool:
+ return active_actions.any(func(a):return a.side==0 and a.age<a.impact+AFTERMATH)
+
+# The orders of the player leave in a quick row, each one after the contact of the last.
+const ORDER_GAP=0.10
+var in_turns=true
+
+func order_waits() -> bool:
+ return in_turns and active_actions.any(func(a):return a.side==0 and a.age<a.impact+ORDER_GAP)
 
 # The rival shows its attack before it happens. Removing, freezing or stunning the
 # attacker in that time avoids the blow; the cadence of the rival stays the same.
@@ -589,6 +607,8 @@ var awakening={}
 
 func advance_awakening(delta: float) -> void:
  if awakening.is_empty():
+  # A hero awakens on a quiet table.
+  if active_actions.any(func(a):return not a.resolved):return
   for side in [1,0]:
    if not rules.awakening_due(side):continue
    awakening={'side':side,'left':AWAKEN_SECONDS,'power':rules.awakening(side)}
@@ -618,6 +638,8 @@ func happen(rule: Callable,action: Dictionary) -> void:
  check_result()
 
 func advance_phase(delta: float) -> void:
+ # The storm does not strike over an awakening.
+ if not awakening.is_empty():return
  match rules.advance_clock(delta):
   'surge':
    view.phase_changed(1)
@@ -711,12 +733,14 @@ func advance_rival() -> void:
   if attack_target_check(1,plan.uid,plan.target).ok:
    rival_intent={}
    rival_elapsed=0
+   rival_wait=0.0
    request_attack(plan.uid,plan.target,1)
    for key in ['guard','perfect']:
     if plan.has(key):active_actions.back()[key]=plan[key]
    return
   drop_intent()
  rival_elapsed=0
+ rival_wait=0.0
  rival_action()
 
 # A card dropped while another one is flying, or during the short global delay, is kept
@@ -739,18 +763,21 @@ func reserved_energy(side: int) -> int:
  return total
 
 func release_attacks(delta: float) -> void:
+ # Waiting for its turn does not wear an order out.
+ if order_waits():delta=0.0
  for i in range(queued_attacks.size()-1,-1,-1):
   var order=queued_attacks[i]
   order.left-=delta
   if order.left<=0 or not rules.can_aim(0,order.uid,order.target).ok:queued_attacks.remove_at(i)
  for order in queued_attacks.duplicate():
+  if order_waits():return
   if attack_target_check(0,order.uid,order.target).ok:
    queued_attacks.erase(order)
    request_attack(order.uid,order.target)
 
 func release_queued(delta: float) -> void:
  if queued.is_empty():return
- if card_pending(0):return
+ if card_pending(0) or order_waits():return
  queued.left-=delta
  var hand: Array=rules.players[0].hand
  if queued.left<=0 or queued.index>=hand.size() or hand[queued.index]!=queued.id:
@@ -1374,7 +1401,7 @@ func request_play(index: int,target: Dictionary={},position = -1,origin=Vector2.
   if side==0:notify('Carta em ação.')
   return
  var in_hand: bool=side==0 and index>=0 and index<rules.players[0].hand.size()
- if in_hand and (rules.players[0].play_delay>0 or card_pending(0) or (valid.ok and target_locked(target))):
+ if in_hand and (rules.players[0].play_delay>0 or card_pending(0) or (valid.ok and order_waits()) or (valid.ok and target_locked(target))):
   # The point that recharges while the card waits already counts.
   var soon=1 if energy_elapsed+1.0>=rules.energy_seconds() else 0
   if rules.card_cost(0,rules.players[0].hand[index])>rules.players[0].mana-reserved_energy(0)+soon:
@@ -1440,6 +1467,10 @@ func request_attack(uid: int,target: Dictionary,side=0) -> void:
  if side==0:
   selected_attacker=-1
   toast_time=0
+  if order_waits():
+   queued_attacks=queued_attacks.filter(func(order):return order.uid!=uid)
+   queued_attacks.append({'uid':uid,'target':target,'left':QUEUE_SECONDS})
+   return
  var attacker=rules.find_unit(side,uid)
  var element=cards[attacker.id].element
  var destination=view.target_center(target)

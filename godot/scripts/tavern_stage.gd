@@ -9,11 +9,12 @@ const Vfx=preload("res://scripts/tavern_vfx.gd")
 enum {SCORCH,FROST,CRACK,GROWTH,STAIN,BURN,HALLOW,PUDDLE}
 enum {FLAMES,CREEP,VINES,STORM,VOID,SHAFTS,QUAKE}
 enum {CALM,FLARE,OUT}
-const MAX_MARKS=9
-const MARK_SECONDS=8.0
+# Few and short traces: the board has to be read at a glance.
+const MAX_MARKS=4
+const MARK_SECONDS=3.6
 # Below about 36 frames per second the room gives up its costliest layers.
 const SLOW_FRAME=1.0/36.0
-const LIGHT_MARKS=3
+const LIGHT_MARKS=2
 
 # What each tone of the choreography leaves on the table.
 const TONE_MARK={
@@ -412,7 +413,8 @@ func river(tone: String) -> void:
 func play(scene: Dictionary,at: Vector2) -> void:
  if scene.has('torch'):torches(scene.torch,2.0 if scene.has('air') else 1.3)
  if scene.has('wave'):wave(at,scene.wave)
- if scene.has('fall'):fall(scene.fall)
+ # A spell with its own air already fills the room: nothing else falls through it.
+ if scene.has('fall') and not scene.has('air'):fall(scene.fall)
 
 func note(id: String,phase: String) -> void:
  history.append({'id':id,'phase':phase})
@@ -426,8 +428,8 @@ func cast(action: Dictionary) -> void:
  if not SPELLS.has(id):return
  var scene: Dictionary=SPELLS[id]
  note(id,'cast')
- river(scene.tone)
- if scene.has('air'):atmosphere(scene.air,scene.tone,2.3,scene.get('from',0))
+ if not scene.has('air'):river(scene.tone)
+ else:atmosphere(scene.air,scene.tone,2.3,scene.get('from',0))
  if scene.get('torch',CALM)==OUT:torches(OUT,2.4 if scene.has('air') else 1.6)
  if scene.has('swirl') and not strained():
   swirl_at=action.destination/v.game.logical_size
@@ -449,7 +451,7 @@ func touched(event: Dictionary,at: Vector2,action: Dictionary,cause: Dictionary,
  if ABILITIES.has(id) and event.kind in ['damage','freeze','shield_gain','stun']:
   var tone: String=ABILITIES[id].tone
   mark(TONE_MARK[tone],at,wide*2.3,tone,MARK_SECONDS,0.08+0.05*index,id)
- elif id in ['drake','ember_spark'] and event.kind=='damage':mark(SCORCH,at,wide*1.9,'fire',6.0,0.14,id)
+ elif id in ['drake','ember_spark'] and event.kind=='damage':mark(SCORCH,at,wide*1.9,'fire',3.0,0.14,id)
  elif action.get('kind','') in ['card','power'] and SPELLS.has(action.get('id','')):
   if event.kind in ['damage','heal','freeze','buff','debuff','destroy','armor','mana','insight']:
    var scene: Dictionary=SPELLS[action.id]
@@ -459,10 +461,9 @@ func touched(event: Dictionary,at: Vector2,action: Dictionary,cause: Dictionary,
   # Only heavy blows scar the table.
   if amount>=4:
    var tone: String=v.vfx.signs.sheet(action.get('id','')).tone
-   mark(TONE_MARK[tone],at,wide*(1.9 if amount<8 else 2.6),tone,6.0,0.0,action.id)
+   mark(TONE_MARK[tone],at,wide*(1.9 if amount<8 else 2.6),tone,2.6,0.0,action.id)
    wave(at,0.35+amount*0.10)
   if amount>=8:
-   fall('stone')
    atmosphere(QUAKE,'earth',1.5)
 
 func ability(id: String,at: Vector2) -> void:
@@ -470,8 +471,8 @@ func ability(id: String,at: Vector2) -> void:
  note(id,'ability')
  if not ABILITIES.has(id):return
  var scene: Dictionary=ABILITIES[id]
- river(scene.tone)
- if scene.has('air'):atmosphere(scene.air,scene.tone,2.2,scene.get('from',0))
+ if not scene.has('air'):river(scene.tone)
+ else:atmosphere(scene.air,scene.tone,2.2,scene.get('from',0))
  play(scene,at)
 
 # A creature takes its place and the table answers to its nature and its weight.
@@ -482,7 +483,7 @@ func landed(id: String,at: Vector2) -> void:
  var tone: String=v.vfx.signs.sheet(id).tone
  var wide: float=v.vfx.signs.unit_size().x
  var great: bool=card.get('legendary',false)
- mark(TONE_MARK[tone],at,wide*(2.9 if great else 1.9),tone,MARK_SECONDS if great else 4.5,0.0,id)
+ mark(TONE_MARK[tone],at,wide*(2.9 if great else 1.9),tone,MARK_SECONDS if great else 2.2,0.0,id)
  wave(at,1.8 if great else 0.25+0.11*int(card.cost))
  if great:
   mark(CRACK,at,wide*3.2,'earth',MARK_SECONDS,0.0,id)
