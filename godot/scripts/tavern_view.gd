@@ -719,7 +719,7 @@ func geometry() -> void:
  layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
  layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
  # The great heart fills the free cloth and the space around the life of the rival.
- var heart_height=h*0.202
+ var heart_height=h*0.197
  var heart_width=minf(w*0.55,heart_height*2.1)
  layout.great_heart=Rect2((w-heart_width)/2,h*0.054,heart_width,heart_height)
  # The heart of each half: between the two sockets below, between the torches above.
@@ -2293,10 +2293,10 @@ func paint_life(side: int,player: Dictionary) -> void:
  var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
  for i in range(5):
   canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
- if calling[side]>0.01:
-  # The heart beats while its table can be struck.
-  var pulse=0.35 if still else pow(maxf(0,sin(clock*5.0)),2)
-  life_heart(at,k*(1.0+calling[side]*(0.05+0.17*pulse+0.08*call_heat)),Color.WHITE.lerp(Color(1.45,1.3,1.1),pulse*calling[side]))
+ # The rival's small heart beats together with the great one behind it.
+ var knock: float=great_heart.beat if side==1 else 0.35 if still else pow(maxf(0,sin(clock*5.0)),2)*calling[side]
+ if side==1 or calling[side]>0.01:
+  life_heart(at,k*(1.0+knock*(0.09+0.06*calling[side])+0.08*call_heat*calling[side]),Color.WHITE.lerp(Color(1.4,1.25,1.1),knock*0.8))
  life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
  if player.armor>0:
   var armor_at=at+Vector2(128,62)*k
@@ -2641,6 +2641,7 @@ func advance_call(delta: float) -> void:
  call_heat=move_toward(call_heat,1.0 if aim in sides else 0.0,1.0 if calm else delta*7.0)
  if not layout.is_empty():room.call_table(Vector2(calling[0],calling[1]),call_reach,layout.great_heart,Color('ffc23d').lerp(Color('ff4a24') if aim!=0 else Color('7dff9a'),call_heat),0.0 if calm else clock,table.material)
  great_heart.advance(delta*game.speed)
+ room.middle.material.set_shader_parameter('heart_beat',great_heart.beat)
 
 # The free cloth of the rival, its heart, and the empty slots when nobody defends them.
 func on_rival_table(point: Vector2) -> bool:
