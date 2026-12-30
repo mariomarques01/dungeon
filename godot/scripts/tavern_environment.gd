@@ -14,7 +14,7 @@ const ELEMENT_LIGHT={
 }
 
 # The table that can be struck waves like cloth, in rings that leave the heart of that half.
-# On the rival cloth the rings have the shape of the heart embroidered there.
+# On the rival cloth the rings have the shape of the great heart.
 # Shared by the painted table and by its cracks, so both move together.
 const CALL_WAVES="""
  uniform vec2 calls=vec2(0.0);
@@ -24,8 +24,8 @@ const CALL_WAVES="""
  // The great heart: middle, tip, width and height.
  uniform vec4 heart_box=vec4(0.5,0.257,0.55,0.2);
  float square(vec2 v) { return dot(v,v); }
- // Distance to the embroidered heart, in widths of the table: negative inside.
- float stitched_heart(vec2 uv) {
+ // Distance to the great heart, in widths of the table: negative inside.
+ float great_heart(vec2 uv) {
   float size=heart_box.w/1.10355*call_aspect;
   vec2 p=vec2((uv.x-heart_box.x)/heart_box.z*1.2071,(heart_box.y-uv.y)/heart_box.w*1.10355);
   p.x=abs(p.x);
@@ -44,7 +44,7 @@ const CALL_WAVES="""
   place*=power;
   vec2 q=(uv-heart)*vec2(1.0,call_aspect);
   float dist=length(q)+0.0001;
-  float phase=(rival?stitched_heart(uv):dist)*62.0*(call_aspect<1.0?1.7:1.0)-call_clock*5.0+sin(uv.x*17.0+call_clock*1.3)*0.55;
+  float phase=(rival?great_heart(uv):dist)*62.0*(call_aspect<1.0?1.7:1.0)-call_clock*5.0+sin(uv.x*17.0+call_clock*1.3)*0.55;
   vec2 shift=q/dist*cos(phase)*0.0085*place/vec2(1.0,call_aspect);
   shift.x+=sin(uv.y*70.0-call_clock*3.1)*0.0030*place;
   return vec4(shift,pow(0.5+0.5*sin(phase),5.0),place);
@@ -74,6 +74,7 @@ func _ready() -> void:
  front=layer("Frente")
  middle.texture=preload("res://tavern_assets/royal/arena.webp")
  middle.material=material(CALL_WAVES+"""
+ uniform float heart_beat=0.0;
  uniform vec3 call_tint:source_color=vec3(1.0,0.8,0.3);
  // Two shock waves (place, age, strength) and one whirlpool (place, turn) bend the painted table.
  uniform vec4 wave_a=vec4(0.0);
@@ -127,19 +128,13 @@ func _ready() -> void:
   float crest=smoothstep(0.25,0.39,p.x)*(1.0-smoothstep(0.60,0.75,p.x));
   float heroes=crest*max(1.0-smoothstep(0.13,0.17,p.y),smoothstep(0.59,0.63,p.y)*(1.0-smoothstep(0.75,0.79,p.y)));
   COLOR.a *= max(heroes,max(0.91-rim*0.55-floor_mix*0.20,rim*0.35));
-  // Golden threads repeat the great heart over the cloth during the whole match.
-  if (UV.y>0.10 && UV.y<0.33) {
-   float cloth=smoothstep(0.085,0.16,min(UV.x,1.0-UV.x))*smoothstep(0.112,0.150,UV.y)*(1.0-smoothstep(0.262,0.315,UV.y))*(1.0-abyss);
-   float d=stitched_heart(bent);
-   float fine=aspect<1.0?0.55:1.0;
-   float soft=0.0016*fine;
-   float step_=0.036;
-   float lane=floor((d-0.002)/step_+0.5);
-   float near=abs(d-0.002-lane*step_);
-   float thread=(1.0-smoothstep(0.0014*fine,0.0014*fine+soft,near))*step(0.5,lane)*exp(-lane*0.10);
-   COLOR=mix(COLOR,vec4(0.96,0.76,0.36,1.0),thread*0.72*cloth);
+  // The great heart lights the cloth around it at each beat.
+  if (UV.y<0.42) {
+   float d=max(great_heart(UV),0.0);
+   COLOR.rgb*=1.0-0.50*exp(-d*38.0)*smoothstep(0.10,0.14,UV.y);
+   COLOR.rgb+=vec3(0.75,0.07,0.06)*exp(-d*13.0)*(0.10+0.34*heart_beat)*(1.0-abyss);
   }
-  COLOR.rgb+=call_tint*call.w*(0.10+0.62*call.z)*(UV.y<0.452?mix(0.35,1.0,smoothstep(-0.02,0.01,stitched_heart(bent))):1.0);
+  COLOR.rgb+=call_tint*call.w*(0.10+0.62*call.z)*(UV.y<0.452?mix(0.35,1.0,smoothstep(-0.02,0.01,great_heart(bent))):1.0);
   COLOR.a=mix(COLOR.a,0.96,call.w*0.7);
   COLOR=mix(COLOR,vec4(0.015,0.006,0.025,0.97),abyss);
  }

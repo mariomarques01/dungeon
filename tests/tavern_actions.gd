@@ -358,6 +358,8 @@ func check_table_call(game) -> void:
  game.active_actions.clear()
 
 func check_great_heart(game) -> void:
+ var calm: bool=game.reduced_motion
+ game.reduced_motion=false
  game.start_match()
  game.view.prepare()
  var heart=game.view.great_heart
@@ -365,6 +367,19 @@ func check_great_heart(game) -> void:
  heart.advance(0.01)
  check(heart.shards.size()==30 and whole.call()==30,'The heart starts whole, with one shard for each point of life')
  check(heart.shards.all(func(shard):return not shard.pieces.is_empty()),'Every shard is seen')
+ var covered=0.0
+ for shard in heart.shards:
+  for piece in shard.pieces:covered+=heart.area_of(piece)
+ check(absf(covered/heart.area_of(heart.outline)-1.0)<0.005,'The whole heart has no gaps between shards')
+ var beats=[]
+ for i in range(40):
+  heart.advance(0.03)
+  beats.append(heart.beat)
+ check(beats.max()>0.8 and beats.min()<0.1,'The heart beats during the whole duel')
+ game.reduced_motion=true
+ heart.advance(0.03)
+ check(heart.beat==0.0 and heart.scale==Vector2.ONE,'Reduced motion keeps the heart still')
+ game.reduced_motion=false
  game.rules.players[1].health=18
  heart.advance(0.05)
  check(whole.call()==18,'Twelve of damage tears twelve shards at once')
@@ -380,6 +395,7 @@ func check_great_heart(game) -> void:
  game.view.prepare()
  heart.advance(0.01)
  check(whole.call()==30,'A new duel starts with the whole heart')
+ game.reduced_motion=calm
 
 func check_match_controls(game) -> void:
  for level in range(3):
