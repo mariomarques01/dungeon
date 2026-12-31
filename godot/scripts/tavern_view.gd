@@ -707,7 +707,8 @@ func tick(delta: float) -> void:
   if flame>1.05:torch.color=torch.color.lightened(0.25)
   torch.color.a=clampf(flame,0,1)
   torch.scale=Vector2.ONE*clampf(flame,0.4,2.3)
-  torch.visible=lit and flame>0.06
+  # Upright, the great heart stands in front of the torches.
+  torch.visible=lit and flame>0.06 and not layout.get('great_heart',Rect2()).grow(12).has_point(torch.position)
   torch.emitting=torch.visible
  vfx.tick(delta*game.speed)
  body.advance(delta*game.speed)
@@ -753,12 +754,14 @@ func geometry() -> void:
  # Nobody sits at the table: the free cloth of each half is the target and takes the blow.
  layout.enemy_hero=Rect2(w*0.17,h*0.146,w*0.66,h*0.108)
  layout.player_hero=Rect2(w*0.335,h*0.628,w*0.33,h*0.078)
- # The great heart fills the free cloth and the space around the life of the rival.
- var heart_height=h*0.197
- var heart_width=minf(w*0.55,heart_height*2.1)
- layout.great_heart=Rect2((w-heart_width)/2,h*0.054,heart_width,heart_height)
+ # The great heart keeps its shape: it takes all the height above the creatures, or all the
+ # width between the name of the rival and the corner buttons. Its wings go on to both borders.
+ var heart_shape=preload('res://scripts/tavern_heart.gd').SHAPE
+ var heart_height=minf(h*0.208,w*0.50/heart_shape)
+ layout.great_heart=Rect2(w/2-heart_height*heart_shape/2,h*0.248-heart_height,heart_height*heart_shape,heart_height)
+ layout.great_wings=Rect2(w*0.075,h*0.140,w*0.85,h*0.118)
  # The heart of each half: between the two sockets below, between the torches above.
- layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),Vector2(w*0.5,h*(0.128 if mobile else 0.122))]
+ layout.life=[Vector2(w*0.5,h*(0.664 if mobile else 0.698)),layout.great_heart.position+layout.great_heart.size*Vector2(0.5,0.43)]
  layout.life_scale=[minf(w/941.0,h/1672.0) if mobile else h*0.00090,minf(w/941.0,h/1672.0) if mobile else h*0.00105]
  # Coordinates measured on a 384 x 512 reference of the painted arena.
  var arena_scale=Vector2(w/384.0,h/512.0)
@@ -2324,8 +2327,8 @@ func paint_life(side: int,player: Dictionary) -> void:
  var thick=27*k
  var bar=Rect2(at-Vector2(reach,thick),Vector2(reach,thick)*2)
  # One length, from the heart to the middle of the border: the beam holds the first stretch.
- # The great heart upright needs no beam in front: all the life runs in the border.
- var open: bool=side==1 and game.portrait
+ # The great heart needs no beam in front: all its life runs in the border, from the wings.
+ var open: bool=side==1
  var beam=0.0 if open else reach-100*k
  var whole: float=beam+life_border(side,0).total
  var top=Color('f0304f').lerp(Color('ff9a3c'),0.25+0.6*beat if danger else 0.0)
@@ -2341,15 +2344,18 @@ func paint_life(side: int,player: Dictionary) -> void:
  var ends=[at.x-half,at.x-half+70*k,at.x-236*k,at.x+236*k,at.x+half-70*k,at.x+half]
  for i in range(0 if open else 5):
   canvas.draw_texture_rect_region(LIFE_PLATE,Rect2(ends[i],at.y-LIFE_AXIS*k,ends[i+1]-ends[i],356*k),Rect2(LIFE_CUTS[i],0,LIFE_CUTS[i+1]-LIFE_CUTS[i],356),tint)
- # The rival's small heart beats together with the great one behind it.
- var knock: float=great_heart.beat if side==1 else 0.35 if still else pow(maxf(0,sin(clock*5.0)),2)*calling[side]
- if side==1 or calling[side]>0.01:
+ # The small heart below beats when it can be reached; the great one needs no copy of itself.
+ var knock: float=0.35 if still else pow(maxf(0,sin(clock*5.0)),2)*calling[side]
+ if side==0 and calling[side]>0.01:
   life_heart(at,k*(1.0+knock*(0.09+0.06*calling[side])+0.08*call_heat*calling[side]),Color.WHITE.lerp(Color(1.4,1.25,1.1),knock*0.8))
- life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
+ life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k if side==0 else layout.great_heart.size.y*0.27)
  if player.armor>0:
-  var armor_at=at+Vector2(128,62)*k
-  ui_icon('plate',armor_at,116*k)
-  life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
+  # On the rival it is fixed to the rim of the great heart, clear of the number.
+  var jewel: Rect2=layout.great_heart
+  var armor_at=at+Vector2(128,62)*k if side==0 else jewel.position+jewel.size*Vector2(0.80,0.66)
+  var plate=116*k if side==0 else jewel.size.y*0.30
+  ui_icon('plate',armor_at,plate)
+  life_number(armor_at-Vector2(0,plate*0.035),player.armor,true,side,plate*0.47)
 
 # Only the heart of the plate, cut along its rim, so it can grow over the still beam.
 func life_heart(at: Vector2,k: float,tint: Color) -> void:
@@ -2701,7 +2707,7 @@ func advance_call(delta: float) -> void:
 # The free cloth of the rival, its heart, and the empty slots when nobody defends them.
 func on_rival_table(point: Vector2) -> bool:
  if layout.enemy_hero.grow(8).has_point(point):return true
- if layout.great_heart.has_point(point):return true
+ if layout.great_heart.has_point(point) or layout.great_wings.has_point(point):return true
  return game.rules.players[1].board.is_empty() and Rect2(layout.w*0.06,layout.h*0.146,layout.w*0.88,layout.h*0.27).has_point(point)
 
 # What the waving cloth means: the life above it is what the blow takes.

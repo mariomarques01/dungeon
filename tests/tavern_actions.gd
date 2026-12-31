@@ -381,14 +381,25 @@ func check_great_heart(game) -> void:
   heart.advance(0.03)
   beats.append(heart.beat)
  check(beats.max()>0.8 and beats.min()<0.1,'The heart beats during the whole duel')
+ var turns=[]
+ var drawn: int=heart.pictures
+ for i in range(240):
+  heart.advance(1.0/60)
+  turns.append(heart.heart.rotation.y)
+ check(turns.max()-turns.min()>0.3,'The heart sways, so its thickness is seen')
+ check(heart.pictures-drawn<=170,'The camera of the heart draws less often than the screen')
  game.reduced_motion=true
  heart.advance(0.03)
- check(heart.beat==0.0 and heart.scale==Vector2.ONE,'Reduced motion keeps the heart still')
+ var asked: int=heart.pictures
+ var held: Vector3=heart.heart.rotation
+ for i in range(30):heart.advance(0.03)
+ check(heart.beat==0.0 and heart.pictures==asked and heart.heart.rotation==held,'Reduced motion keeps the heart still, without drawing it again')
  game.reduced_motion=false
  game.rules.players[1].health=18
  heart.advance(0.05)
  check(whole.call()==18,'Twelve of damage tears twelve shards at once')
  for i in range(60):heart.advance(0.05)
+ check(heart.skins[0].get_shader_parameter('place')[29].w==0.0 and heart.skins[0].get_shader_parameter('place')[0].w==1.0,'A torn shard leaves the stone and the others stay')
  check(heart.gone.count(1.0)==12,'The torn shards disappear')
  game.rules.players[1].health=21
  for i in range(60):heart.advance(0.05)
@@ -400,7 +411,35 @@ func check_great_heart(game) -> void:
  game.view.prepare()
  heart.advance(0.01)
  check(whole.call()==30,'A new duel starts with the whole heart')
+ check_heart_place(game)
  game.reduced_motion=calm
+
+# On any screen the jewel goes from side to side and hides no card, name or button.
+func check_heart_place(game) -> void:
+ var view=game.view
+ var size: Vector2=game.logical_size
+ var upright: bool=game.portrait
+ for screen in [Vector2(760,1647),Vector2(760,1351),Vector2(1422,800),Vector2(1733,800)]:
+  game.logical_size=screen
+  game.portrait=screen.y>screen.x
+  view.prepare()
+  view.great_heart.advance(0.05)
+  var heart: Rect2=view.layout.great_heart
+  check(absf(heart.size.x/heart.size.y-view.great_heart.SHAPE)<0.01,'The heart is never stretched')
+  check(heart.position.y>0 and heart.end.y<view.layout.slots[1][0].position.y,'The whole heart is seen above the creatures')
+  check(not heart.intersects(view.layout.settings) and heart.position.x>view.clock_rect().end.x,'The heart hides neither the corner nor the name of the rival')
+  var ends=[]
+  for wing in view.great_heart.wings:
+   var bounds: AABB=wing.mesh.get_aabb()
+   ends.append_array([wing.position.x+bounds.position.x+screen.x/2,wing.position.x+bounds.end.x+screen.x/2])
+   var low: float=view.great_heart.window.get_center().y-wing.position.y-bounds.position.y
+   check(low<view.layout.slots[1][0].position.y,'The wings end above the creatures: %.1f of %.1f'%[low,view.layout.slots[1][0].position.y])
+  check(ends.min()<screen.x*0.11 and ends.max()>screen.x*0.89,'The wings reach both borders')
+  game.selected_attacker=-1
+  check(game.target_at(Vector2(screen.x*0.2,screen.y*0.19))=={'side':1,'hero':true},'The wings are part of the target')
+ game.logical_size=size
+ game.portrait=upright
+ view.prepare()
 
 # Cards have weight: they land whole, shake their neighbours, recoil and break in their own way.
 func check_weight(game) -> void:

@@ -1,309 +1,154 @@
 extends Node2D
-# The great heart of the rival: one polished ruby in a golden frame, beating over the whole
-# free cloth. It holds one shard for each point of life: every wound breaks shards away,
-# opening the glowing chamber behind them, and healing brings them back.
+# The great heart of the rival: a cut ruby in a golden frame, with wings that reach both sides
+# of the arena. It is a real 3D piece, seen by its own small camera. It holds one shard for each
+# point of life: every wound breaks shards away, opening the glowing case behind them, and
+# healing brings them back. tavern_jewel.gd builds the meshes.
+const Jewel=preload('res://scripts/tavern_jewel.gd')
 const SHARDS=30
 const FALL=1.05
 const RETURN=0.45
+# Width of the heart for each unit of height: it never stretches.
+const SHAPE=1.18
+# Pictures per second: at rest, and while something happens to it.
+const SLOW=20.0
+const FAST=40.0
+# The picture never has more points than this, on any screen.
+const MAX_WIDTH=1280.0
+# The camera stands this many heights of the picture away.
+const DISTANCE=2.6
 var v
 var box=Rect2()
+# In heights of the heart, from its middle, with y upwards.
 var outline=PackedVector2Array()
-# Each shard: its pieces, centre, way out and shade. The last of the list is the first to fall.
+# Each shard: its pieces, middle, order and chance. The last of the list is the first to fall.
 var shards=[]
 # 0 is in place, 1 is gone.
 var gone=[]
 var jolt=0.0
-var shown=''
-# Heart beat from 0 to 1, shared with the small heart that shows the number.
+# Heart beat from 0 to 1, shared with the border of life and the cloth.
 var beat=0.0
 var pulse_time=0.0
-var chamber: MeshInstance2D
-var frame: MeshInstance2D
-var jewels: Node2D
-var vines: MeshInstance2D
-# The eye of each golden curl.
-var eyes=[]
-const RADII=96
-const SURFACE="""
-shader_type canvas_item;
-render_mode unshaded;
-uniform float radii[96];
-uniform float beat=0.0;
-uniform float heat=0.0;
-uniform float call=0.0;
-uniform float clock=0.0;
-uniform float harm=0.0;
-varying vec4 info;
-void vertex(){ info=COLOR; }
-// 0 in the middle of the heart, 1 on its rim.
-float depth_at(vec2 p){
- float turn=fract(atan(p.y,p.x)/6.2831853+1.0)*96.0;
- int i=int(floor(turn))%96;
- return length(p)/mix(radii[i],radii[(i+1)%96],fract(turn));
-}
-float dome(vec2 p){ float r=min(depth_at(p),1.0);return sqrt(1.0-r*r*r*r)*0.30; }
-"""
-
-# Three small rubies hold the frame.
-class Jewels extends Node2D:
- var heart: WeakRef
- func _draw() -> void:
-  var h=heart.get_ref()
-  if h==null or h.outline.is_empty():return
-  var previous=h.v.canvas
-  h.v.canvas=self
-  var unit: float=h.box.size.y/280.0
-  for place in [[48,17.0],[18,13.0],[78,13.0]]:h.v.life_jewel(h.outline[place[0]],place[1]*unit,Color.WHITE)
-  for eye in h.eyes:h.v.life_jewel(eye,6.5*unit,Color.WHITE)
-  h.v.canvas=previous
+var swing=0.0
+var knock=Vector2.ZERO
+var shown=''
+var waiting=0.0
+# How many pictures were asked of the camera: a still heart asks for none.
+var pictures=0
+var built=''
+var window=Rect2()
+var lens: SubViewport
+var eye: Camera3D
+var heart: Node3D
+var ruby: MeshInstance3D
+var wings=[]
+var skins=[]
 
 func _init(view) -> void:
  v=view
- chamber=layer("""
+ lens=SubViewport.new()
+ lens.own_world_3d=true
+ lens.transparent_bg=true
+ lens.msaa_3d=Viewport.MSAA_4X
+ lens.gui_disable_input=true
+ lens.render_target_update_mode=SubViewport.UPDATE_DISABLED
+ add_child(lens)
+ eye=Camera3D.new()
+ eye.keep_aspect=Camera3D.KEEP_HEIGHT
+ eye.fov=rad_to_deg(2.0*atan(0.5/DISTANCE))
+ lens.add_child(eye)
+ heart=Node3D.new()
+ lens.add_child(heart)
+ var shader=Shader.new()
+ shader.code=Jewel.LIGHT
+ var stone=Jewel.skin(shader)
+ stone.set_shader_parameter('cut_stone',true)
+ var metal=Jewel.skin(shader)
+ skins=[stone,metal]
+ build()
+ ruby=piece(ruby_mesh(),stone,heart)
+ # The shards fly far from where the mesh was built.
+ ruby.custom_aabb=AABB(Vector3.ONE*-3,Vector3.ONE*6)
+ # The stone is drawn before the case that it hides.
+ ruby.sorting_offset=1000.0
+ piece(Jewel.frame(heart_line(128)),metal,heart)
+ for side in range(2):wings.append(piece(null,metal,lens))
+ material=ShaderMaterial.new()
+ material.shader=Shader.new()
+ # The picture comes with its colours already multiplied by its cover. Its shadow falls on the cloth.
+ material.shader.code="""
+shader_type canvas_item;
+render_mode unshaded,blend_premul_alpha;
+uniform vec2 drop=vec2(0.0);
+uniform float seen=1.0;
 void fragment(){
- vec2 p=UV;
- float r=depth_at(p);
- // Depth of the empty case: dark walls, a warm heart of light and slow smoke.
- float light=exp(-dot(p*vec2(0.9,1.2),p*vec2(0.9,1.2))*4.5);
- float smoke=0.5+0.5*sin(p.x*13.0+sin(p.y*11.0+clock*0.7)*1.8+clock*0.5)*sin(p.y*15.0-clock*0.9+p.x*5.0);
- vec3 c=mix(vec3(0.085,0.008,0.030),vec3(0.50,0.030,0.060),light*(0.75+0.30*smoke+0.45*beat));
- c+=vec3(1.0,0.22,0.08)*light*light*(0.10+0.28*beat);
- // The frame throws its shadow inside, stronger from above.
- c*=1.0-0.75*smoothstep(0.70,1.0,r)*(p.y<0.0?1.0:0.65);
- c+=vec3(0.65,0.10,0.08)*smoothstep(0.90,1.0,r)*smoothstep(0.0,0.4,p.y)*0.35;
- COLOR=vec4(c,1.0);
-}
-""")
- chamber.show_behind_parent=true
- add_child(chamber)
- material=surface("""
-void fragment(){
- vec2 p=UV;
- float r=depth_at(p);
- float e=0.012;
- float h=dome(p);
- vec3 n=normalize(vec3((h-dome(p+vec2(e,0.0)))/e,(h-dome(p+vec2(0.0,e)))/e,1.0));
- vec3 lamp=normalize(vec3(-0.45,-0.75,0.62));
- float lit=dot(n,lamp);
- // Light gathers in the lower half of a ruby, opposite to the lamp.
- float inside=exp(-dot(p-vec2(0.03,0.16),p-vec2(0.03,0.16))*8.0);
- vec3 c=mix(vec3(0.17,0.0,0.030),vec3(0.66,0.012,0.060),clamp(lit*0.75+0.25,0.0,1.0));
- c+=vec3(0.40,0.035,0.030)*inside*(0.60+0.50*beat);
- // The cut belt around the flat table of the gem.
- float turn=atan(p.y,p.x)/6.2831853*18.0;
- float side=(floor(turn)+0.5)/18.0*6.2831853;
- float face=dot(vec2(cos(side),sin(side)),vec2(-0.45,-0.85));
- float belt=smoothstep(0.735,0.745,r);
- c=mix(c,c*(1.0+face*0.42)+vec3(0.55,0.10,0.10)*max(face,0.0)*0.38,belt);
- float ridge=max(1.0-smoothstep(0.0,0.012,abs(r-0.74)),belt*(1.0-smoothstep(0.0,0.035,abs(fract(turn+0.5)-0.5))));
- c+=vec3(1.0,0.38,0.34)*ridge*0.30;
- // Broad facets deep in the stone.
- float star=abs(fract(turn*0.5+r*0.55)-0.5)*2.0;
- c*=0.84+0.34*star*(1.0-belt)*smoothstep(0.08,0.5,r);
- // Two polished reflections on the lobes and a rim light below.
- vec2 g=(vec2(abs(p.x),p.y)-vec2(0.36,-0.27))*mat2(vec2(0.94,-0.34),vec2(0.34,0.94));
- float gloss=exp(-g.x*g.x*42.0-g.y*g.y*330.0)*(p.x<0.0?0.95:0.60);
- c+=vec3(1.0,0.72,0.68)*gloss;
- c+=vec3(1.0,0.30,0.20)*smoothstep(0.86,1.0,r)*max(p.y,0.0)*0.8;
- // Waves of light while the table can be struck.
- float wave=pow(0.5+0.5*sin(r*9.0-clock*5.0),4.0)*call;
- c+=mix(vec3(0.60,0.32,0.08),vec3(0.75,0.22,0.06),heat)*wave*0.75;
- c*=1.0+0.16*beat;
- // Broken edges: only wounded glass shows them.
- float gap=info.r/max(fwidth(info.r),0.00001);
- float edge=1.0-smoothstep(0.6,2.6,gap);
- float facet=1.0-smoothstep(2.0,8.0,gap);
- c=mix(c,vec3(0.16,0.0,0.02),facet*info.g*0.42);
- c=mix(c,vec3(1.0,0.60,0.50),edge*info.g*0.72);
- c+=vec3(1.0,0.50,0.22)*info.b;
- COLOR=vec4(c,info.a);
-}
-""")
- frame=layer("""
-void fragment(){
- // x runs along the frame, y across it: 0 inside, 1 outside.
- float y=UV.y;
- vec2 out_=normalize(info.rg*2.0-1.0);
- float big=clamp((y-0.30)/0.62,0.0,1.0);
- float slope=0.0;
- vec3 c=vec3(0.10,0.035,0.015);
- float a=1.0;
- if(y>0.30 && y<0.92){
-  // The broad moulding, twisted like a cord.
-  float twist=sin(UV.x*0.36+big*3.2);
-  slope=(big*2.0-1.0)*0.95;
-  float lit=dot(out_*slope,vec2(-0.45,-0.89));
-  float v=0.50+0.52*lit+0.15*twist*(1.0-abs(slope));
-  c=mix(vec3(0.27,0.10,0.02),vec3(0.86,0.50,0.13),smoothstep(0.05,0.62,v));
-  c=mix(c,vec3(1.0,0.91,0.60),smoothstep(0.62,1.02,v));
-  c*=0.70+0.30*smoothstep(0.0,0.16,big)*(1.0-smoothstep(0.86,1.0,big));
-  // One glint runs around the gold.
-  float glint=exp(-pow((fract(UV.x/900.0-clock*0.16)-0.5)*22.0,2.0));
-  c+=vec3(1.0,0.86,0.55)*glint*0.38*(1.0-abs(slope));
- }else if(y<=0.26 && y>0.02){
-  // A row of beads against the ruby.
-  vec2 b=vec2((fract(UV.x/7.0)-0.5)*2.0,(y-0.14)/0.12);
-  float round_=1.0-dot(b,b);
-  if(round_>0.0){
-   vec2 along=vec2(-out_.y,out_.x);
-   float lit=dot(along*b.x+out_*b.y,vec2(-0.45,-0.89));
-   c=mix(vec3(0.45,0.20,0.04),vec3(1.0,0.86,0.48),clamp(0.5+lit*0.7,0.0,1.0));
-  }
+ vec4 c=texture(TEXTURE,UV);
+ float shade=0.0;
+ if(c.a<0.99){
+  for(int i=0;i<3;i++)shade+=texture(TEXTURE,UV-drop*(0.50+0.45*float(i))+vec2(drop.y*0.18*float(i%2*2-1),0.0)).a;
+  shade*=0.17;
  }
- c*=1.0+0.18*beat+0.25*call;
- a=smoothstep(1.0,0.95,y)*smoothstep(0.0,0.03,y);
- COLOR=vec4(c,a);
+ COLOR=vec4(c.rgb,c.a+(1.0-c.a)*shade)*seen;
 }
-""")
- add_child(frame)
- vines=MeshInstance2D.new()
- vines.material=frame.material
- vines.show_behind_parent=true
- add_child(vines)
- move_child(vines,0)
- jewels=Jewels.new()
- jewels.heart=weakref(self)
- add_child(jewels)
+"""
  gone.resize(SHARDS)
  gone.fill(0.0)
 
-func surface(code: String) -> ShaderMaterial:
- var result=ShaderMaterial.new()
- result.shader=Shader.new()
- result.shader.code=SURFACE+code
- return result
-
-func layer(code: String) -> MeshInstance2D:
- var node=MeshInstance2D.new()
- node.material=surface(code)
+func piece(mesh: Mesh,skin: Material,parent: Node) -> MeshInstance3D:
+ var node=MeshInstance3D.new()
+ node.mesh=mesh
+ node.material_override=skin
+ node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ parent.add_child(node)
  return node
-
-# Place in the stone, measured from its middle in heights of the heart.
-func spot(point: Vector2) -> Vector2:
- return (point-middle())/box.size.y
-
-func middle() -> Vector2:
- return box.position+box.size*Vector2(0.5,0.45)
-
-func mesh_of(points: PackedVector2Array,spots: PackedVector2Array,colors: PackedColorArray,indices: PackedInt32Array) -> ArrayMesh:
- var data=[]
- data.resize(Mesh.ARRAY_MAX)
- data[Mesh.ARRAY_VERTEX]=points
- data[Mesh.ARRAY_TEX_UV]=spots
- data[Mesh.ARRAY_COLOR]=colors
- data[Mesh.ARRAY_INDEX]=indices
- var mesh=ArrayMesh.new()
- mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
- return mesh
-
-# The still parts are built once: only their light changes.
-func build_case() -> void:
- var count=outline.size()
- var radii=PackedFloat32Array()
- for i in range(RADII):
-  var ray=Vector2.from_angle(TAU*i/RADII)
-  var best=0.5
-  for j in range(count):
-   var hit=Geometry2D.segment_intersects_segment(Vector2.ZERO,ray*4,spot(outline[j]),spot(outline[(j+1)%count]))
-   if hit!=null:best=hit.length()
-  radii.append(best)
- for node in [self,chamber,frame]:node.material.set_shader_parameter('radii',radii)
- var points=PackedVector2Array([middle()])
- var spots=PackedVector2Array([Vector2.ZERO])
- var colors=PackedColorArray([Color.WHITE])
- var indices=PackedInt32Array()
- for i in range(count):
-  points.append(outline[i])
-  spots.append(spot(outline[i]))
-  colors.append(Color.WHITE)
-  indices.append_array([0,1+i,1+(i+1)%count])
- chamber.mesh=mesh_of(points,spots,colors,indices)
- # The frame: a strip along the outline, with its corners mitred.
- var unit=box.size.y/280.0
- points=PackedVector2Array();spots=PackedVector2Array();colors=PackedColorArray();indices=PackedInt32Array()
- var run=0.0
- for i in range(count):
-  var a=outline[i]
-  var b=outline[(i+1)%count]
-  if a.distance_to(b)<0.01:continue
-  var ends=[]
-  for k in [i,(i+1)%count]:
-   var before=(outline[k]-outline[(k-1+count)%count]).normalized()
-   var after=(outline[(k+1)%count]-outline[k]).normalized()
-   var normal=(before.orthogonal()+after.orthogonal()).normalized()
-   ends.append(normal/maxf(0.42,normal.dot(after.orthogonal())))
-  var flat=(b-a).normalized().orthogonal()
-  var tone=Color(flat.x*0.5+0.5,flat.y*0.5+0.5,0)
-  var length=a.distance_to(b)/unit
-  var first=points.size()
-  points.append_array([a-ends[0]*7*unit,b-ends[1]*7*unit,b+ends[1]*13*unit,a+ends[0]*13*unit])
-  spots.append_array([Vector2(run,0),Vector2(run+length,0),Vector2(run+length,1),Vector2(run,1)])
-  for k in range(4):colors.append(tone)
-  indices.append_array([first,first+1,first+2,first,first+2,first+3])
-  run+=length
- frame.mesh=mesh_of(points,spots,colors,indices)
- build_vines(unit)
- jewels.queue_redraw()
-
-# Golden curls that grow from the sides of the frame over the free cloth.
-func build_vines(unit: float) -> void:
- var points=PackedVector2Array();var spots=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
- eyes=[]
- for way in [1.0,-1.0]:
-  # Root on the frame, bend, eye of the curl, its first radius, turns and thickness.
-  for curl in [[34,Vector2(46,30),Vector2(92,-14),30.0,1.55,1.0,7.0],[39,Vector2(34,26),Vector2(74,20),17.0,-1.45,1.0,5.0]]:
-   var root: Vector2=outline[curl[0]]
-   if (root.x-middle().x)*way<0:root=outline[96-curl[0]]
-   var eye: Vector2=root+Vector2(curl[2].x*way,curl[2].y)*unit
-   var turns: float=curl[4]
-   var line=PackedVector2Array()
-   # The spiral starts below the eye and closes on it.
-   var start=PI/2
-   var entry=eye+Vector2(cos(start)*way,sin(start))*curl[3]*unit
-   var bend=Vector2(root.x+curl[1].x*0.5*way*unit,entry.y+(4 if turns>0 else -2)*unit)
-   for i in range(10):line.append(root.lerp(bend,i/10.0).lerp(bend.lerp(entry,i/10.0),i/10.0))
-   for i in range(40):
-    var t=i/39.0
-    var angle=start-TAU*absf(turns)*t
-    line.append(eye+Vector2(cos(angle)*way,sin(angle))*curl[3]*unit*lerpf(1.0,0.22,t))
-   eyes.append(eye)
-   var run=0.0
-   for i in range(line.size()):
-    var normal=(line[mini(i+1,line.size()-1)]-line[maxi(i-1,0)]).normalized().orthogonal()
-    var wide: float=curl[6]*unit*lerpf(1.0,0.34,i/float(line.size()-1))
-    if i>0:run+=line[i].distance_to(line[i-1])/unit
-    points.append_array([line[i]-normal*wide,line[i]+normal*wide])
-    spots.append_array([Vector2(run,0.27),Vector2(run,0.98)])
-    for k in range(2):colors.append(Color(normal.x*0.5+0.5,normal.y*0.5+0.5,0))
-    if i>0:
-     var n=points.size()
-     indices.append_array([n-4,n-3,n-2,n-3,n-1,n-2])
- vines.mesh=mesh_of(points,spots,colors,indices)
 
 func reset() -> void:
  gone.fill(0.0)
  jolt=0.0
+ knock=Vector2.ZERO
 
 func missing() -> int:
  return SHARDS-clampi(int(v.game.rules.players[1].health),0,SHARDS)
 
-# Full lobes and curved sides down to the tip.
-static func heart_line(area: Rect2) -> PackedVector2Array:
+# Full lobes and curved sides down to the tip, with points at equal distances.
+static func heart_line(count: int) -> PackedVector2Array:
  var line=PackedVector2Array()
- var low=Vector2(INF,INF)
- var high=-low
- for i in range(96):
-  var t=TAU*i/96.0
-  var point=Vector2(16*pow(sin(t),3),-(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)))
-  line.append(point)
-  low=low.min(point)
-  high=high.max(point)
- for i in range(line.size()):line[i]=area.position+(line[i]-low)/(high-low)*area.size
- return line
+ for i in range(count*8+1):
+  var t=TAU*i/(count*8.0)
+  line.append(Vector2(16*pow(sin(t),3)/32.0*SHAPE,(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)+3.1)/28.9))
+ var result=PackedVector2Array()
+ for i in range(count):result.append(Jewel.along_line(line,i/float(count)))
+ return result
 
-func build(area: Rect2) -> void:
- box=area
- outline=heart_line(area)
+# The cut of the stone: a flat table in the middle and three rings of facets down to the rim.
+# Every facet is a triangle: its three corners and their heights.
+func facets() -> Array:
+ var count=outline.size()
+ var rings=[]
+ for level in [[1.0,0.045,0.0],[0.85,0.150,0.5],[0.66,0.222,0.0],[0.47,0.262,0.5]]:
+  var ring=[]
+  for i in range(count):
+   var at=outline[i].lerp(outline[(i+1)%count],level[2])*level[0]
+   ring.append(Vector3(at.x,at.y,level[1]))
+  rings.append({'points':ring,'half':level[2]>0})
+ var result=[]
+ for level in range(3):
+  var low: Dictionary=rings[level]
+  var high: Dictionary=rings[level+1]
+  for i in range(count):
+   var next=(i+1)%count
+   if low.half:
+    result.append([low.points[i],low.points[next],high.points[next]])
+    result.append([low.points[i],high.points[next],high.points[i]])
+   else:
+    result.append([low.points[i],low.points[next],high.points[i]])
+    result.append([low.points[next],high.points[next],high.points[i]])
+ for i in range(count):result.append([rings[3].points[i],rings[3].points[(i+1)%count],Vector3(0,0,0.262)])
+ return result
+
+# The stone is broken into cells once: it only grows and shrinks with the screen.
+func build() -> void:
+ outline=heart_line(20)
+ var area=Rect2(-SHAPE/2,-0.6,SHAPE,1.2)
  var random=RandomNumberGenerator.new()
  random.seed=1977
  var seeds=[]
@@ -311,33 +156,96 @@ func build(area: Rect2) -> void:
   var point=area.position+Vector2(random.randf(),random.randf())*area.size
   if Geometry2D.is_point_in_polygon(point,outline):seeds.append(point)
  var cells=[]
+ var whole=[]
  # A few rounds spread the seeds, so no shard is a crumb.
- for round_index in range(2):
+ for round_index in range(3):
   cells=[]
+  whole=[]
   # The seeds move together after the cut, so neighbours share the same edges.
   var moved=seeds.duplicate()
   for i in range(SHARDS):
    var cell=PackedVector2Array([area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)])
    for j in range(SHARDS):
     if i!=j:cell=cut(cell,(seeds[i]+seeds[j])/2,seeds[j]-seeds[i])
+   whole.append(cell)
    var pieces=Geometry2D.intersect_polygons(cell,outline)
    cells.append(pieces)
    var middle_sum=Vector2.ZERO
    var weight=0.0
-   for piece in pieces:
-    var share=area_of(piece)
-    middle_sum+=centre_of(piece)*share
+   for part in pieces:
+    var share=area_of(part)
+    middle_sum+=centre_of(part)*share
     weight+=share
    if weight>0:moved[i]=middle_sum/weight
-  seeds=moved
+  if round_index<2:seeds=moved
  shards=[]
- # The heart is eaten from the rim to the middle of the cloth.
- var core=area.position+area.size*Vector2(0.5,0.66)
+ # The heart is eaten from the rim to the middle, where the number is.
  for i in range(SHARDS):
-  var away: Vector2=(seeds[i]-core)/area.size
-  shards.append({'pieces':cells[i],'at':seeds[i],'away':away,'order':away.length()+random.randf()*0.34,'shade':random.randf(),'spin':random.randf_range(-1,1)})
+  shards.append({'pieces':cells[i],'cell':whole[i],'at':seeds[i],'order':seeds[i].length()+random.randf()*0.16,'shade':random.randf(),'spin':random.randf_range(-1,1)})
  shards.sort_custom(func(a,b):return a.order<b.order)
- build_case()
+
+func ruby_mesh() -> ArrayMesh:
+ var soup=Jewel.Soup.new()
+ var cuts=facets()
+ var bottom=-0.05
+ for index in range(SHARDS):
+  var shard: Dictionary=shards[index]
+  var pivot=Vector3(shard.at.x,shard.at.y,0.08)
+  var bounds=bounds_of(shard.cell)
+  for corners in cuts:
+   var more=Vector2(index,1.0 if corners[2]==Vector3(0,0,0.262) else 0.0)
+   var flat=PackedVector2Array(corners.map(func(point):return Vector2(point.x,point.y)))
+   if not bounds.intersects(bounds_of(flat)):continue
+   var part=flat
+   # The cell is convex: its own edges cut the facet.
+   var middle: Vector2=shard.at
+   for i in range(shard.cell.size()):
+    var a: Vector2=shard.cell[i]
+    var side=(shard.cell[(i+1)%shard.cell.size()]-a).orthogonal()
+    if side.dot(middle-a)>0:side=-side
+    part=cut(part,a,side)
+    if part.size()<3:break
+   if part.size()<3 or area_of(part)<0.000004:continue
+   var chance=fposmod(flat[0].x*12.99+flat[1].y*78.2+flat[2].x*41.0,1.0)
+   var plane=Plane(corners[0],corners[1],corners[2])
+   var lifted=[]
+   for point in part:lifted.append(lift(plane,point))
+   for i in range(1,part.size()-1):
+    var near=[0,i,i+1].map(func(k):return Vector3.ONE if more.y>0 else Geometry3D.get_triangle_barycentric_coords(Vector3(part[k].x,part[k].y,0),Vector3(flat[0].x,flat[0].y,0),Vector3(flat[1].x,flat[1].y,0),Vector3(flat[2].x,flat[2].y,0)))
+    soup.facet(lifted[0]-pivot,lifted[i]-pivot,lifted[i+1]-pivot,[part[0],part[i],part[i+1]],Color(Jewel.RUBY,1.0,0,chance),more,Vector3.BACK,near)
+   # Where the facet ends with the shard, a wall goes down to its back.
+   for i in range(part.size()):
+    var a=part[i]
+    var b=part[(i+1)%part.size()]
+    if a.distance_to(b)<0.0005 or not on_line(shard.cell,(a+b)/2) and not on_line(outline,(a+b)/2):continue
+    var c=lifted[i]-pivot
+    var d=lifted[(i+1)%part.size()]-pivot
+    var e=Vector3(b.x,b.y,bottom)-pivot
+    var f=Vector3(a.x,a.y,bottom)-pivot
+    var out=Vector3((a+b).x/2-middle.x,(a+b).y/2-middle.y,0)
+    soup.facet(c,d,e,[a,b,b],Color(Jewel.RUBY,0.9,1.0),more,out)
+    soup.facet(c,e,f,[a,b,a],Color(Jewel.RUBY,0.9,1.0),more,out)
+  for part in shard.pieces:
+   var more=Vector2(index,0.0)
+   var order=Geometry2D.triangulate_polygon(part)
+   for i in range(0,order.size(),3):
+    var spots=[part[order[i]],part[order[i+1]],part[order[i+2]]]
+    var back=spots.map(func(point):return Vector3(point.x,point.y,bottom)-pivot)
+    soup.facet(back[0],back[1],back[2],spots,Color(Jewel.RUBY,0.7,0.6),more,Vector3.FORWARD)
+ return soup.mesh()
+
+static func lift(plane: Plane,point: Vector2) -> Vector3:
+ return Vector3(point.x,point.y,(plane.d-plane.normal.x*point.x-plane.normal.y*point.y)/plane.normal.z)
+
+static func bounds_of(line: PackedVector2Array) -> Rect2:
+ var result=Rect2(line[0],Vector2.ZERO)
+ for point in line:result=result.expand(point)
+ return result
+
+static func on_line(line: PackedVector2Array,point: Vector2) -> bool:
+ for i in range(line.size()):
+  if Geometry2D.get_closest_point_to_segment(point,line[i],line[(i+1)%line.size()]).distance_squared_to(point)<0.0000002:return true
+ return false
 
 static func cut(cell: PackedVector2Array,at: Vector2,normal: Vector2) -> PackedVector2Array:
  var kept=PackedVector2Array()
@@ -360,81 +268,131 @@ static func centre_of(line: PackedVector2Array) -> Vector2:
  for point in line:total+=point
  return total/maxi(1,line.size())
 
+# From the place on the screen to the world of the camera, where one unit is one point.
+func world(point: Vector2) -> Vector2:
+ return Vector2(point.x-window.get_center().x,window.get_center().y-point.y)
+
+# What depends on the screen: the window of the camera, the size of the heart and the wings.
+func fit() -> void:
+ var screen=Vector2(v.layout.w,v.layout.h)
+ box=v.layout.great_heart
+ window=Rect2(0,0,screen.x,screen.y*0.345)
+ eye.position=Vector3(0,0,window.size.y*DISTANCE)
+ eye.near=window.size.y
+ eye.far=window.size.y*4
+ var middle=world(box.position+box.size*Vector2(0.5,0.45))
+ heart.position=Vector3(middle.x,middle.y,0)
+ heart.scale=Vector3.ONE*box.size.y
+ var unit=clampf(v.layout.life_scale[1],0.5,1.1)*1.15
+ for side in range(2):
+  var way=1.0 if side==0 else -1.0
+  var border: PackedVector2Array=v.life_border(1,side).points
+  var arm=PackedVector2Array([Vector2(screen.x/2+box.size.x*0.40*way,box.position.y+box.size.y*0.42)])
+  # The arm follows the border from below, so the life is seen being born from the wing.
+  var normals: PackedVector2Array=v.life_border(1,side).normals
+  for i in range(border.size()):
+   if border[i].y>screen.y*0.222:break
+   arm.append(border[i]+(normals[i] if normals[i].y>0 else -normals[i])*14*unit)
+  var last=arm[-1]
+  # Short feathers by the heart, long ones in the middle: the outline of an open wing.
+  var foot=PackedVector2Array()
+  # Upright there is no room to sweep: the wing opens like a fan from its shoulder.
+  var open=[[0.0,0.226],[0.24,0.246],[0.50,0.2525],[0.74,0.2525],[0.90,0.250],[1.0,0.236]] if v.game.portrait else [[0.0,0.188],[0.16,0.214],[0.42,0.232],[0.72,0.237],[0.90,0.236],[1.0,0.230]]
+  for place in open:
+   foot.append(Vector2(lerpf(screen.x/2+box.size.x*(0.30 if v.game.portrait else 0.40)*way,last.x+4*unit*way,place[0]),screen.y*place[1]))
+  for line in [arm,foot]:
+   for i in range(line.size()):line[i]=world(line[i])
+  # The wing turns around its shoulder.
+  var hinge: Vector2=arm[0]
+  for line in [arm,foot]:
+   for i in range(line.size()):line[i]-=hinge
+  wings[side].mesh=Jewel.wing(arm,foot,unit,0.36 if v.game.portrait else 0.68)
+  wings[side].position=Vector3(hinge.x,hinge.y,-box.size.y*0.13)
+ material.set_shader_parameter('drop',Vector2(0.0,9.0*unit/window.size.y))
+
 func advance(delta: float) -> void:
  visible=v.game.screen=='battle' and v.layout.has('great_heart')
  if not visible:return
- if box!=v.layout.great_heart:build(v.layout.great_heart)
+ var density: float=v.game.art_layer.scale.x if v.game.art_layer else 1.0
+ var key='%s %.3f'%[v.game.logical_size,density]
+ if built!=key:
+  built=key
+  shown=''
+  fit()
+  lens.size=Vector2i((window.size*minf(density,MAX_WIDTH/window.size.x)).ceil())
+  queue_redraw()
  var calm: bool=v.game.reduced_motion
  var lost=missing()
+ var flying=false
  for i in range(SHARDS):
   var wanted=1.0 if i>=SHARDS-lost else 0.0
-  if gone[i]==0.0 and wanted==1.0:jolt=1.0
+  if gone[i]==0.0 and wanted==1.0:
+   if jolt<0.5:knock=Vector2(randf_range(-1,1),-1.0)
+   jolt=1.0
   # Shards of the same blow leave one after the other.
   var pace=1.0/FALL if wanted==1.0 else -1.0/RETURN
   gone[i]=wanted if calm else clampf(gone[i]+delta*pace*(0.75+0.5*shards[i].shade),0.0,1.0)
- jolt=0.0 if calm else maxf(0.0,jolt-delta*2.8)
- modulate=Color(v.room.room_light,1.0-v.table.split[1])
+  flying=flying or gone[i]>0.0 and gone[i]<1.0
+ jolt=0.0 if calm else maxf(0.0,jolt-delta*1.9)
  var calling: float=v.calling[1]
  var harm=lost/float(SHARDS)
  # Two knocks and a rest, faster when the life is short.
  pulse_time=fposmod(pulse_time+delta/lerpf(1.25,0.68,harm),1.0)
- beat=0.0 if calm else minf(1.0,exp(-pow((pulse_time-0.12)/0.055,2))+0.62*exp(-pow((pulse_time-0.34)/0.070,2)))
- # The whole heart swells from its middle; the shards are not drawn again for it.
- var size=1.0+beat*(0.032+0.020*calling)+jolt*0.02
- scale=Vector2.ONE*size
- position=middle()*(1.0-size)
- for node in [self,chamber,frame]:
-  node.material.set_shader_parameter('beat',beat)
-  node.material.set_shader_parameter('call',calling)
-  node.material.set_shader_parameter('heat',v.call_heat)
-  node.material.set_shader_parameter('clock',0.0 if calm else v.clock)
- # A still heart is not drawn again.
- var key='%s %s'%[box,lost]
- var moving=not calm and (jolt>0 or gone.any(func(value):return value>0.0 and value<1.0))
- if moving or key!=shown:
-  shown='' if moving else key
-  queue_redraw()
+ beat=0.0 if calm or lost==SHARDS else minf(1.0,exp(-pow((pulse_time-0.12)/0.055,2))+0.62*exp(-pow((pulse_time-0.34)/0.070,2)))
+ swing=0.0 if calm else fposmod(swing+delta,TAU*20.0)
+ material.set_shader_parameter('seen',1.0-v.table.split[1])
+ # A new picture only when it is due; a still heart keeps the last one.
+ var state='%d %.2f %.2f %s'%[lost,calling,v.call_heat,v.room.room_light]
+ waiting+=delta
+ var due=1.0/(FAST if flying or jolt>0 or beat>0.08 or calling>0 else SLOW)
+ if shown!='' and (state==shown if calm else waiting<due-0.004):return
+ shown=state
+ waiting=0.0
+ pictures+=1
+ pose(harm,calling,calm)
+ lens.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+# Everything the camera sees in this picture.
+func pose(harm: float,calling: float,calm: bool) -> void:
+ # It sways slowly, so its sides and the run of the light are seen; a blow throws it back.
+ var kick=jolt*jolt*sin(jolt*16.0)
+ var yaw=-0.16 if calm else 0.30*sin(swing*0.85)+kick*0.30*knock.x
+ var pitch=-0.10 if calm else -0.06+0.09*sin(swing*0.62+1.0)+kick*0.26*knock.y
+ heart.rotation=Vector3(pitch,yaw,0.0 if calm else 0.02*sin(swing*0.5)+kick*0.05*knock.x)
+ heart.scale=Vector3.ONE*box.size.y*(1.0+beat*(0.040+0.020*calling)-jolt*jolt*0.05)
+ for side in range(2):
+  var way=1.0 if side==0 else -1.0
+  wings[side].rotation=Vector3(0.0 if calm else 0.05*sin(swing*0.62)-beat*0.05,way*(0.0 if calm else 0.03*sin(swing*0.85*1.0)+beat*0.03-kick*0.08),0)
+ var places=PackedVector4Array()
+ var turns=PackedVector4Array()
+ # Whole, the stone has no seams: the first wound opens them.
+ for i in range(SHARDS):
+  var shard: Dictionary=shards[i]
+  var left: float=gone[i]
+  var out: Vector2=shard.at.normalized()
+  var at=Vector3(shard.at.x,shard.at.y,0.08)+Vector3(out.x,out.y,0.3)*(minf(harm*3.0,1.0)*0.006+jolt*(0.010+0.018*shard.shade)*minf(harm*20.0,1.0))
+  var axis=Vector3(-out.y,out.x,shard.spin).normalized()
+  var angle: float=shard.spin*(minf(harm*4.0,1.0)*0.045+jolt*0.05)
+  var size=1.0
+  if left>0:
+   # Out of its place, towards who plays, and down.
+   at+=Vector3(out.x*0.75*left,out.y*0.22*left+0.20*left-1.70*left*left,0.95*sqrt(left)*left)
+   angle+=(3.0+3.5*shard.shade)*left*(1.0 if shard.spin>0 else -1.0)
+   size=1.0-smoothstep(0.45,1.0,left)
+  places.append(Vector4(at.x,at.y,at.z,size))
+  var spun=Quaternion(axis,angle)
+  turns.append(Vector4(spun.x,spun.y,spun.z,spun.w))
+ skins[0].set_shader_parameter('place',places)
+ skins[0].set_shader_parameter('turn',turns)
+ var light: Color=v.room.room_light
+ for skin in skins:
+  skin.set_shader_parameter('room',Vector3(light.r,light.g,light.b))
+  skin.set_shader_parameter('harm',harm)
+  skin.set_shader_parameter('beat',beat)
+  skin.set_shader_parameter('call',calling)
+  skin.set_shader_parameter('heat',v.call_heat)
+  skin.set_shader_parameter('blow',jolt*jolt)
+  skin.set_shader_parameter('clock',0.0 if calm else v.clock)
 
 func _draw() -> void:
- if shards.is_empty():return
- var unit=box.size.y/280.0
- var points=PackedVector2Array()
- var colors=PackedColorArray()
- var spots=PackedVector2Array()
- var harm=missing()/float(SHARDS)
- var core=middle()
- # Whole, the stone has no seams: the first wound cracks it.
- var cracked=clampf(harm*5.0,0.0,1.0)
- cracked=maxf(cracked,jolt)
- # The ones in flight are drawn over the ones still in place.
- for flying in [false,true]:
-  for i in range(SHARDS):
-   var left: float=gone[i]
-   if left>=1.0 or (left>0.0)!=flying:continue
-   var shard: Dictionary=shards[i]
-   var out: Vector2=(shard.at-core).normalized()
-   var shift: Vector2=out*(harm*2.2+jolt*(3+5*shard.shade))*unit
-   var turn: float=shard.spin*(harm*0.035+jolt*0.07)
-   var size=1.0-harm*0.012
-   var glow=jolt*0.10
-   var alpha=1.0
-   if flying:
-    shift+=out*left*95*unit+Vector2(shard.spin*40*left,-70*left+330*left*left)*unit
-    turn+=shard.spin*left*4.5
-    size*=1.0-0.45*left
-    glow+=(1-left)*0.35
-    alpha=1.0-smoothstep(0.55,1.0,left)
-   var place=Transform2D(turn,Vector2.ONE*size,0,shard.at+shift)
-   for piece in shard.pieces:
-    var centre=centre_of(piece)
-    var rim=Color(0,cracked,glow,alpha)
-    var heart=Color(1,cracked,glow,alpha)
-    for j in range(piece.size()):
-     var a: Vector2=piece[j]
-     var b: Vector2=piece[(j+1)%piece.size()]
-     for point in [a,b,centre]:
-      points.append(place*(point-shard.at))
-      spots.append(spot(point))
-     colors.append_array([rim,rim,heart])
- if not points.is_empty():
-  RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),PackedInt32Array(range(points.size())),points,colors,spots)
+ if window.has_area():draw_texture_rect(lens.get_texture(),window,false)

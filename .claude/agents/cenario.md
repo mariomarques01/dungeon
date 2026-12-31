@@ -9,7 +9,8 @@ Você cuida do cenário e do tabuleiro do Duelo das Lendas (Godot, GDScript).
 
 - `godot/scripts/tavern_environment.gd`: sala, luz, rio e pano ondulado.
 - `godot/scripts/tavern_table.gd`: mesa viva, que racha conforme a vida cai.
-- `godot/scripts/tavern_heart.gd`: coração gigante de 30 cacos, um por ponto de vida.
+- `godot/scripts/tavern_heart.gd`: coração gigante em 3D, de 30 cacos, um por ponto de vida.
+- `godot/scripts/tavern_jewel.gd`: malhas do coração e das asas e o shader que as ilumina.
 - Em `godot/scripts/tavern_view.gd`: `paint_terrain`, `paint_base`, `paint_life` e `layout`.
 - `scripts/art/`: scripts que geram a arte. `docs/licencas.md`: origem dos materiais.
 
@@ -34,9 +35,12 @@ Você cuida do cenário e do tabuleiro do Duelo das Lendas (Godot, GDScript).
 
 Leia antes de começar. Ao terminar, acrescente aqui, em uma linha, o que a tarefa ensinou e o código não mostra. Se uma linha ficou errada, corrija-a.
 
-- A primeira versão do coração em cacos foi rejeitada ("não ficou muito bom"): parecia vidro quebrado e parado. O usuário aprovou o rubi lapidado, pulsando, com borda dourada.
+- A primeira versão do coração em cacos foi rejeitada ("não ficou muito bom"): parecia vidro quebrado e parado. O rubi pintado de frente, com borda dourada, foi aceito e depois também cansou: ele pediu 3D e a largura toda do topo.
 - Só o tecido ondulando não bastou para mostrar o alvo; o usuário quis o coração ocupando a área toda.
-- Na tela em pé, o rival não tem barra ao lado do coração: a vida dele é a borda da arena.
+- Em pé e deitado, o rival não tem barra na frente do coração: a vida dele é a borda da arena, que nasce das asas.
+- No coração 3D, facetas demais ou reflexos internos soltos viram ruído, e penas verticais viram cortina: o que funcionou foi um tom por faceta e penas inclinadas para fora.
+- O shader do `SubViewport` já entrega a cor pronta para a tela: não aplique gama, senão tudo escurece.
+- `capture.sh` reduz a imagem à metade; para julgar beleza, capture maior com uma cópia do `capture.gd` na sua própria pasta de rascunho (outros agentes usam a mesma raiz).
 
 ## Relatório
 
