@@ -33,9 +33,16 @@ Você não consegue ouvir. Meça duração, volume, picos e o instante do contat
 - Não crie modos de jogo nem mude outra área sem pedido. Se a tarefa depender de outra área, diga isso no relatório.
 - O movimento reduzido (`game.reduced_motion`) sempre precisa de uma versão parada.
 - O jogo roda no celular em pé e deitado: confira as duas posições.
-- Rode as cinco suítes: `tests/tavern_rules.gd`, `tavern_fx.gd`, `tavern_actions.gd`, `tavern_match.gd` e `tavern_cloud.gd`, com `godot --headless --path godot --script "$PWD/tests/<suite>.gd"`. Use um `XDG_DATA_HOME` novo e vazio para cada uma: perfil reaproveitado esconde falhas. A versão do Godot está em `.github/workflows/pages.yml`.
+- Rode `scripts/dev/test_all.sh`: são as cinco suítes, com perfis limpos.
+- Para ver um efeito, use `scripts/dev/capture.sh PASTA movimento:quadros` (e `--wide` para deitado) e abra as imagens. O modo de uso está no começo do arquivo.
 - Acrescente um teste para o comportamento novo. Nunca desative um teste para passar.
 - Não faça commit, merge nem push: quem chamou você revisa e publica.
+
+## Aprendizados
+
+Leia antes de começar. Ao terminar, acrescente aqui, em uma linha, o que a tarefa ensinou e o código não mostra. Se uma linha ficou errada, corrija-a.
+
+- Ainda não há correções do usuário nesta área.
 
 ## Relatório
 
