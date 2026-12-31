@@ -857,6 +857,8 @@ var v:
  get:return view_ref.get_ref()
 var ground: Node2D
 var top: Node2D
+# The numbers are information, not movement: they stay when the effects are off.
+var words: Node2D
 var shade: ColorRect
 var flash_rect: ColorRect
 var flash_left=0.0
@@ -887,6 +889,7 @@ func _init(view) -> void:
  var host: Control=view.game.art_layer
  ground=Node2D.new();ground.z_index=5;host.add_child(ground)
  top=Node2D.new();top.z_index=110;host.add_child(top)
+ words=Node2D.new();words.z_index=110;host.add_child(words)
  shade=ColorRect.new();shade.color=Color.TRANSPARENT;shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;shade.z_index=-1;top.add_child(shade)
  flash_rect=ColorRect.new();flash_rect.color=Color.TRANSPARENT;flash_rect.mouse_filter=Control.MOUSE_FILTER_IGNORE;flash_rect.z_index=3;top.add_child(flash_rect)
  shader=Shader.new();shader.code=SHADER
@@ -1279,7 +1282,9 @@ func advance(delta: float) -> void:
  if layout.is_empty():return
  var bounds=Vector2(layout.w,layout.h)
  # Panels and the card reader stay readable above every effect.
- var visible: bool=v.game.screen=='battle' and (v.game.panel.is_empty() or v.falling()) and v.game.inspect_id.is_empty() and not v.game.reduced_motion
+ var visible: bool=v.game.screen=='battle' and (v.game.panel.is_empty() or v.falling()) and v.game.inspect_id.is_empty()
+ words.visible=visible
+ visible=visible and not v.game.reduced_motion
  top.visible=visible
  ground.visible=visible
  flash_rect.position=-bounds*0.2;flash_rect.size=bounds*1.4

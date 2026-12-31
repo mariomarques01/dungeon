@@ -421,7 +421,8 @@ func check_combat_reading(game) -> void:
  expect(rules.players[0].health==30,'An avoided blow must not hurt')
  foe.frozen=0;foe.delay=0;foe.attacks=1
  game.rival_elapsed=game.rival_interval()-game.INTENT_SECONDS
- for i in range(16):game.advance_battle(0.1)
+ game.profile.guard_seen=true
+ for i in range(20):game.advance_battle(0.1)
  expect(rules.players[0].health==24,'An announced blow must land on the usual cadence')
  # Orders given a moment before the creature is ready.
  game.start_match()

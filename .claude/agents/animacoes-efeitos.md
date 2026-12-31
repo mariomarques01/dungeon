@@ -44,6 +44,9 @@ Leia antes de começar. Ao terminar, acrescente aqui, em uma linha, o que a tare
 - Criatura crescendo do nada parece erro. A carta que cai precisa virar a criatura no mesmo quadro e no mesmo tamanho.
 - O limite de palavras na tela já escondeu "CONGELADA" de uma criatura. A mesma palavra em várias criaturas conta como uma só.
 - Ao medir vida em teste, lembre que algumas criaturas nascem com escudo.
+- O convite para tocar precisa ser o próprio alvo, grande e igual em todo lugar; etiqueta pequena com regra escrita confundiu o usuário. Escudo azul é defesa, dourado é Escudo Celestial, placa é armadura.
+- `style()` com preenchimento transparente ainda desenha sombra preta e escurece a arte: para uma película clara, use um polígono.
+- `vfx.top` some no movimento reduzido: o que é informação (números) vai em `vfx.words`.
 
 ## Relatório
 
