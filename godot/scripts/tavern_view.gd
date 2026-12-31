@@ -2350,9 +2350,12 @@ func paint_life(side: int,player: Dictionary) -> void:
   life_heart(at,k*(1.0+knock*(0.09+0.06*calling[side])+0.08*call_heat*calling[side]),Color.WHITE.lerp(Color(1.4,1.25,1.1),knock*0.8))
  life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k if side==0 else layout.great_heart.size.y*0.27)
  if player.armor>0:
-  var armor_at=at+Vector2(128,62)*k
-  ui_icon('plate',armor_at,116*k)
-  life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
+  # On the rival it is fixed to the rim of the great heart, clear of the number.
+  var jewel: Rect2=layout.great_heart
+  var armor_at=at+Vector2(128,62)*k if side==0 else jewel.position+jewel.size*Vector2(0.80,0.66)
+  var plate=116*k if side==0 else jewel.size.y*0.30
+  ui_icon('plate',armor_at,plate)
+  life_number(armor_at-Vector2(0,plate*0.035),player.armor,true,side,plate*0.47)
 
 # Only the heart of the plate, cut along its rim, so it can grow over the still beam.
 func life_heart(at: Vector2,k: float,tint: Color) -> void:
