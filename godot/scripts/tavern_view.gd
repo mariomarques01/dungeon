@@ -68,6 +68,7 @@ var vfx: Vfx
 var effect_history=[]
 var pointer_trail=[]
 var hand_lifts={}
+var hand_veil=0.0
 var hand_growth={}
 var hero_shown={}
 var ready_mask=0
@@ -227,7 +228,6 @@ func stretch(rect: Rect2,amount: float) -> Rect2:
  return Rect2(Vector2(rect.get_center().x-size.x/2,rect.end.y-size.y),size)
 
 var scenery=[]
-var fragment_cache={}
 var styles={}
 var text_layouts={}
 var room: ArenaRoom
@@ -562,6 +562,8 @@ func reset_effects() -> void:
  last_spots.clear()
  slides.clear()
  waiting_words.clear()
+ river_left=0.0
+ body.clear()
  hero_shown.clear()
  first_blood=false
  banners.clear()
@@ -604,6 +606,7 @@ func _init(owner) -> void:
  game.art_layer.add_child(base_layer)
  fx=preload("res://scripts/tavern_fx.gd").new(self)
  vfx=Vfx.new(self)
+ body=preload('res://scripts/tavern_body.gd').new(self)
  creatures=load('res://tavern_assets/creatures.png'); spells=load('res://tavern_assets/spells.png')
  var white_shader=Shader.new()
  white_shader.code="shader_type canvas_item; void fragment(){ COLOR.rgb=vec3(1.0); }"
@@ -630,7 +633,7 @@ func _init(owner) -> void:
   vec2 q=abs(card_pixel-card_size*0.5)-card_size*0.5+vec2(radius);
   float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-radius;
   COLOR.a*=1.0-smoothstep(-0.8,0.8,d);
-  if (effect==1) COLOR.rgb=vec3(1.0);
+  if (effect==1) COLOR.rgb=mix(COLOR.rgb,vec3(1.0,0.96,0.90),0.62);
   if (effect==2) {
    float gray=dot(COLOR.rgb,vec3(0.299,0.587,0.114));
    COLOR.rgb=mix(COLOR.rgb,gray*vec3(0.82,0.96,1.13),0.93);
@@ -672,7 +675,7 @@ func art(key: String,texture: Texture2D,rect: Rect2,tint: Color,z: int,flash: Sh
    fresh.show()
   nodes[key]=fresh
  var node=nodes[key]
- node.texture=texture; node.position=rect.position; node.size=rect.size; node.modulate=tint; node.z_index=z
+ node.texture=texture; node.position=rect.position; node.size=rect.size; node.rotation=0.0; node.modulate=tint; node.z_index=z
  if card_effect<0:
   node.material=flash
   return
@@ -703,6 +706,8 @@ func tick(delta: float) -> void:
   torch.visible=lit and flame>0.06
   torch.emitting=torch.visible
  vfx.tick(delta*game.speed)
+ body.advance(delta*game.speed)
+ advance_river(delta*game.speed)
  stage.tick(delta*game.speed)
  room.torch_power=stage.torch_power
  if not reveal.is_empty():
@@ -796,6 +801,11 @@ func geometry() -> void:
   deal_started.resize(hand.size())
   for index in range(known_hand_size,hand.size()):
    deal_started[index]=clock+0.045*(index-known_hand_size)
+ elif hand.size()==known_hand_size and previous_hand.size()==hand.size() and not game.reduced_motion:
+  # The card that takes the place of the one just played comes from the pile too.
+  deal_started.resize(hand.size())
+  for index in range(hand.size()):
+   if previous_hand[index].id!=hand[index]:deal_started[index]=clock
  known_hand_size=hand.size()
  var frame_ratio=CARD_RATIO
  var width=minf(w*0.95/maxi(1,hand.size()),h*0.190*frame_ratio)
@@ -818,8 +828,10 @@ func geometry() -> void:
   center.y-=((zoomed.y-size.y)*0.5+(26 if mobile else 60))*lift
   center.x=clampf(center.x,lerpf(center.x,zoomed.x/2+4,lift),lerpf(center.x,w-zoomed.x/2-4,lift))
   if not game.reduced_motion and i<deal_started.size() and deal_started[i]!=null:
-   var travel=smoothstep(0,0.24,clock-float(deal_started[i]))
-   center=Vector2(w*0.72,h*0.05).lerp(center,travel)
+   var travel=smoothstep(0,0.30,clock-float(deal_started[i]))
+   center=layout.next_card.get_center().lerp(center,travel)-Vector2(0,sin(travel*PI)*h*0.03)
+   zoomed*=lerpf(minf(0.9,layout.next_card.size.x/size.x),1.0,travel)
+   angle-=(1.0-travel)*0.22
    if travel>=1:deal_started[i]=null
   angle*=1-lift*0.8
   hand_views.append({'index':i,'id':hand[i],'rect':Rect2(center-zoomed/2,zoomed),'base_rect':base_rect,'angle':angle})
@@ -857,8 +869,11 @@ func prepare() -> void:
   for uid in unit_views:
    var info=unit_views[uid]; var rect: Rect2=info.rect
    rect.position.x+=slide_offset(uid,info.side,rect.position.x)
+   rect.position+=body.offset(uid)
    var opacity=1.0
    var attacking=false
+   var height=0.0
+   var lean=0.0
    for action in game.active_actions:
     if action.kind!='attack' or action.get('uid',-1)!=uid:continue
     attacking=true
@@ -871,6 +886,9 @@ func prepare() -> void:
     var body=stretch(rect,advance*0.20-windup*0.24)
     rect=Rect2(pose.at-body.size*pose.scale/2,body.size*pose.scale)
     opacity=pose.alpha
+    # Leans back to take the run and forward into the blow.
+    lean=(advance*0.13-windup*0.09)*(-1.0 if action.destination.x<action.origin.x else 1.0)
+    height=clampf(advance*0.75+(pose.scale-1.0)*2.0,0.0,1.0)*opacity
     leave_echo(uid,str(info.unit.id),rect,u)
    # The rival's creature trembles while it takes aim.
    if int(game.rival_intent.get('uid',-1))==uid and not game.reduced_motion:rect.position+=Vector2(sin(clock*46)*2.6,6.0*sin(clock*9))
@@ -883,11 +901,7 @@ func prepare() -> void:
     if effect.kind in ['damage','shield_break'] and effect.age<HIT_RECOIL_SECONDS:hit=effect
     if effect.kind=='freeze':ice_age=effect.age
    if not spawn.is_empty() and not game.reduced_motion:
-    var arrival=clampf(spawn.age/0.46,0,1)
-    var factor=lerpf(0.12,1.0,ease(arrival,0.35))+0.12*sin(PI*arrival)
-    rect=Rect2(rect.get_center()-rect.size*factor/2,rect.size*factor)
-    rect.position.y-=45*pow(1-arrival,2)
-    rect=stretch(rect,-sin(arrival*TAU)*0.13*(1-arrival))
+    rect=body.landing(rect,spawn.age,bool(game.cards[info.unit.id].get('token',false)))
    var showing_hit=not hit.is_empty() and not game.reduced_motion
    if showing_hit:
     var recovery=clampf(hit.age/HIT_RECOIL_SECONDS,0,1)
@@ -897,19 +911,27 @@ func prepare() -> void:
     # Thrown at once along the blow, back to the slot without haste.
     rect.position+=way*clampf(6.0+hit.amount*3.2,8,34)*sin(PI*pow(recovery,0.45))
    info.draw_rect=rect
+   info.height=height
    info.ice_growth=smoothstep(0.0,0.34,ice_age)
    var tint=Color(1,0.6,0.5,opacity) if showing_hit and hit.kind=='damage' else Color(1,1,1,opacity)
+   # A creature that has just landed still carries the light of its card.
+   if not spawn.is_empty() and not game.reduced_motion:tint=Color(1,1,1,opacity).lerp(Color(1.9,1.8,1.6,opacity),pow(1.0-clampf(spawn.age/0.24,0,1),2))
    var effect=UNIT_FROZEN if fx.frozen(info.unit) else UNIT_NORMAL
    if showing_hit and hit.age<HIT_FLASH_SECONDS:effect=UNIT_FLASH
    var breathing=-1.0 if game.reduced_motion or attacking or effect!=UNIT_NORMAL else fmod(uid*1.7,TAU)
    # Portrait and frame share a depth step, so a lunging creature covers the others whole.
    var depth=60 if attacking else 10+2*(unit_views.keys().find(uid))
    art('unit'+str(uid),slice(creatures,int(game.cards[info.unit.id].art),5,5),rect,tint,depth,null,effect,breathing)
+   var tilt: float=0.0 if game.reduced_motion else body.tilt(uid)+lean
+   nodes['unit'+str(uid)].pivot_offset=rect.size/2
+   nodes['unit'+str(uid)].rotation=tilt
    var face=unit_face(uid)
    face.z_index=depth+1
    face.modulate.a=opacity
    last_spots[uid]=rect.get_center()
    face.update(info,state.effective_attack(info.side,info.unit))
+   face.rotation=tilt
+   face.position=rect.get_center()-(rect.size/2).rotated(tilt)
   var rival_plate=Rect2(layout.w*0.012,layout.h*0.01,layout.w*0.202,layout.h*0.078)
   button('opponent_tip',rival_plate,'')
   button('settings',layout.settings,'⚙')
@@ -1001,40 +1023,71 @@ func prepare() -> void:
    stale.texture=null
    free_art.append(stale)
 
+# The picture breaks like glass from the point that was hit. Each body has its own cracks.
+func break_lines(seed_: int) -> Array:
+ var dice=RandomNumberGenerator.new()
+ dice.seed=seed_
+ var heart=Vector2(dice.randf_range(0.34,0.66),dice.randf_range(0.34,0.66))
+ var rim=[]
+ for side in range(4):
+  var from=[Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)][side]
+  var to=[Vector2(1,0),Vector2(1,1),Vector2(0,1),Vector2(0,0)][side]
+  rim.append(from)
+  rim.append(from.lerp(to,dice.randf_range(0.30,0.70)))
+ var middle=rim.map(func(point):return heart.lerp(point,dice.randf_range(0.34,0.66)))
+ var pieces=[]
+ for k in range(rim.size()):
+  var after=(k+1)%rim.size()
+  pieces.append(PackedVector2Array([heart,middle[k],middle[after]]))
+  pieces.append(PackedVector2Array([middle[k],rim[k],rim[after],middle[after]]))
+ return pieces
+
 func draw_remains(g: Dictionary) -> void:
  var t=clampf(float(g.age)/1.4,0,1)
  var base=slice(creatures,int(game.cards[g.id].art),5,5)
  var element=str(g.get('fx',g.get('element','earth')))
- for part in range(9):
-  var cache_key=str(game.cards[g.id].art)+':'+str(part)
-  if not fragment_cache.has(cache_key):
-   var piece=AtlasTexture.new();piece.atlas=base.atlas
-   piece.region=Rect2(base.region.position+Vector2(part%3,part/3)*base.region.size/3,base.region.size/3)
-   fragment_cache[cache_key]=piece
-  var cell=Vector2(part%3,part/3)
-  var rect=Rect2(g.rect.position+cell*g.rect.size/3,g.rect.size/3)
-  var direction=(cell-Vector2.ONE+Vector2(sin(part*7+g.uid)*0.3,-0.15)).normalized()
+ if not g.has('pieces'):g.pieces=break_lines(int(game.cards[g.id].art)*31+int(g.uid))
+ # For an instant the broken card holds together; then the pieces leave.
+ var loose=clampf((t-0.07)/0.93,0,1)
+ var open=smoothstep(0.0,0.07,t)
+ var sheet_size: Vector2=base.atlas.get_size()
+ var glow=element_color(element).lightened(0.55)
+ var push=Vector2(g.get('way',Vector2.ZERO))*95*(1-pow(1-loose,3))
+ var middle: Vector2=g.rect.get_center()
+ for part in range(g.pieces.size()):
+  var piece: PackedVector2Array=g.pieces[part]
+  var center=Vector2.ZERO
+  for point in piece:center+=point
+  center/=piece.size()
+  var direction=(center-Vector2(0.5,0.55)).normalized()
+  var spot: Vector2=g.rect.position+center*g.rect.size+direction*3.0*open
+  var spin=loose*(1.6 if part%2==0 else -1.6)*(0.5+0.14*(part%5))
   var tint=Color.WHITE
   if element=='fire':
-   rect.position+=Vector2(sin(part*3+t*6)*t*30,-t*(40+part*9))
-   tint=Color('ffc17d').lerp(Color('342326'),t)
+   spot+=Vector2(sin(part*3+loose*6)*loose*26,-loose*(50+part*6))
+   tint=Color('ffc17d').lerp(Color('342326'),loose)
   elif element=='ice':
-   rect.position+=direction*t*105+Vector2(0,t*t*70)
+   spot+=direction*loose*125+Vector2(0,loose*loose*110)
    tint=Color('b9efff')
   elif element in ['dark','arcane']:
-   rect.position=rect.position.lerp(g.rect.get_center()-rect.size/2,t)+Vector2.from_angle(part*2.4+t*5)*t*18
+   spot=spot.lerp(middle,loose)+Vector2.from_angle(part*2.4+loose*5)*loose*22
    tint=Color('c4a0ff')
   else:
-   rect.position+=direction*t*65+Vector2(0,t*t*90)
-   tint=element_color(element).lightened(0.55)
-  # A body killed by a blow leaves in the direction of the blow.
-  rect.position+=Vector2(g.get('way',Vector2.ZERO))*95*(1-pow(1-t,3))
-  var shrink=1-t*0.7
-  rect=Rect2(rect.get_center()-rect.size*shrink/2,rect.size*shrink)
-  tint.a=clampf(1-t*1.1,0,1)
-  canvas.draw_set_transform(rect.get_center(),t*(part-4)*0.12)
-  canvas.draw_texture_rect(fragment_cache[cache_key],Rect2(-rect.size/2,rect.size),false,tint)
-
+   spot+=direction*loose*95+Vector2(0,loose*loose*130)
+   tint=Color.WHITE.lerp(glow,0.45)
+  spot+=push
+  tint.a=1.0-loose*loose
+  var shrink=(1.0-loose*0.55)*(1.0-0.03*open)
+  var points=PackedVector2Array()
+  var uvs=PackedVector2Array()
+  var colors=PackedColorArray()
+  for point in piece:
+   points.append(spot+((point-center)*g.rect.size*shrink).rotated(spin))
+   uvs.append((base.region.position+point*base.region.size)/sheet_size)
+   colors.append(tint)
+  canvas.draw_primitive(points,colors,uvs,base.atlas)
+  points.append(points[0])
+  canvas.draw_polyline(points,Color(glow,0.95*pow(1.0-loose,2)),2.0,true)
 
 func home_art_rect() -> Rect2:
  var source_size=HOME_ART.get_size()
@@ -1414,6 +1467,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   var visual=str(action.get('fx',elemental[0].get('fx',element)))
   scenery.append({'element':element,'fx':visual,'age':0.0,'position':target_center(elemental[0].get('target',{}))})
   if scenery.size()>4:scenery.pop_front()
+ if action.get('kind','') in ['card','power'] and action.has('element'):dye_river(str(action.element))
  var defeated=events.filter(func(event):return event.kind=='death' and event.side!=action.get('side',-1))
  if defeated.size()>=2 and action.has('side'):
   var banner_at=Vector2(layout.w*0.5,(layout.enemy_row+layout.player_row)*0.5)
@@ -1466,6 +1520,10 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
    if not game.reduced_motion:
     sun_until=clock+0.28
     if event.target.get('hero',false):stage.wave(target_center(event.target),minf(1.6,0.5+0.14*int(event.amount)))
+   if event.target.has('uid'):
+    var blow=(action.destination-action.origin).normalized() if action.get('kind','')=='attack' else Vector2.ZERO
+    body.kick(int(event.target.uid),blow,int(event.amount))
+    if int(event.amount)>=HEAVY_DAMAGE:body.pound(target_center(event.target),0.45,int(event.target.uid))
    if not first_blood:
     first_blood=true
     banners.push_front('PRIMEIRO SANGUE')
@@ -1509,7 +1567,11 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
   elif kind=='element_resist':
    accumulate(event,target_center(event.target),Color('96dfff'))
   elif kind=='summon':
-   vfx.landed(event.id,spot_on_board(int(event.side),int(event.uid)))
+   var place=spot_on_board(int(event.side),int(event.uid))
+   vfx.landed(event.id,place)
+   var card: Dictionary=game.cards[event.id]
+   body.pound(place,clampf(0.30+0.10*int(card.get('cost',1)),0.3,1.2),int(event.uid))
+   body.light(Rect2(place-layout.slot_sizes[int(event.side)]/2,layout.slot_sizes[int(event.side)]),element_color(card.element))
    acquire_effect(particles,&"particle",{'kind':'summon','uid':event.uid,'side':event.side,'position':Vector2(layout.w/2,layout.player_row if int(event.side)==0 else layout.enemy_row),'color':Color('b9a0ff'),'age':0.0,'element':game.cards[event.id].element,'fx':Rules.effect_style(game.cards[event.id]),'id':event.id})
   elif kind=='death':
    for unit in before[int(event.side)].board:
@@ -1659,6 +1721,8 @@ func paint_base(c: CanvasItem) -> void:
      shifted.position.y-=4*absf(sin((crowd_until-clock)*18))
      canvas.draw_texture_rect_region(ROYAL_ARENA,shifted,Rect2(r.position/game.logical_size*ROYAL_ARENA.get_size(),r.size/game.logical_size*ROYAL_ARENA.get_size()))
  if game.screen=='battle':
+  body.paint_rims(canvas)
+  for uid in unit_views:body.paint_shadow(canvas,unit_views[uid])
   for uid in unit_views:
    var info=unit_views[uid];var rect: Rect2=info.get('draw_rect',info.rect)
    var unit=info.unit
@@ -2484,6 +2548,9 @@ func paint_battle() -> void:
   ready_mask=0
   pulse_ends.fill(0)
   energy_pulse_end=0
+ # The hand darkens and lights up again softly.
+ var veil=1.0 if state.players[0].play_delay>0 else 0.0
+ hand_veil=veil if game.reduced_motion else move_toward(hand_veil,veil,slide_delta*7.0)
  for hand in hand_views:
   if (game.drag.get('kind','')=='card' and game.drag.index==hand.index) or in_flight(hand.index):continue
   canvas.draw_set_transform_matrix(Transform2D(hand.angle,hand.rect.get_center())*Transform2D(0,-hand.rect.get_center()))
@@ -2508,9 +2575,11 @@ func paint_battle() -> void:
     var tag=Rect2(hand.rect.position+Vector2(hand.rect.size.x*0.22,hand.rect.size.y*0.44),Vector2(hand.rect.size.x*0.56,hand.rect.size.y*0.085))
     canvas.draw_style_box(style(Color(0.06,0.03,0.09,0.92),color,8,2),tag)
     outlined('COMBO',tag,int(tag.size.y*0.72),color.lightened(0.45))
-  if play_blocked:
-   canvas.draw_style_box(style(Color(0.025,0.02,0.035,0.26),Color.TRANSPARENT,int(card_radius(hand.rect)),0),hand.rect)
-  elif not ready and hand.cost<=state.players[0].mana:
+  # A card still on its way from the pile keeps its light.
+  var arriving=hand.index<deal_started.size() and deal_started[hand.index]!=null and not game.reduced_motion
+  if hand_veil>0.02 and not arriving:
+   canvas.draw_style_box(style(Color(0.025,0.02,0.035,snappedf(0.26*hand_veil,0.02)),Color.TRANSPARENT,int(card_radius(hand.rect)),0),hand.rect)
+  if not play_blocked and not ready and hand.cost<=state.players[0].mana:
    var reason='Campo cheio' if hand.full else 'Sem alvo'
    text(reason,Rect2(hand.rect.position+hand.rect.size*Vector2(0,0.38),hand.rect.size),maxi(9,int(hand.rect.size.x*0.12)),PAPER,true,true)
   if hand.cost>state.players[0].mana:
@@ -2635,6 +2704,7 @@ func paint_drop_preview() -> void:
 
 # How strongly each half calls for the blow, how far down the rival cloth it goes, and the aim on it.
 var great_heart
+var body
 var calling=[0.0,0.0]
 var call_reach=0.27
 var call_heat=0.0
@@ -2701,6 +2771,22 @@ func paint_table_call() -> void:
    var seen=power*sin(run*PI)
    canvas.draw_polyline(line,Color(0.10,0.02,0.02,seen*0.7),9,true)
    canvas.draw_polyline(line,Color(tone,seen),5,true)
+
+# The river takes the colour of the last card played and slowly returns to water.
+const RIVER_SECONDS=5.0
+var river_tint=Color('3fc4ff')
+var river_left=0.0
+
+func dye_river(element: String) -> void:
+ river_tint=element_color(element)
+ river_left=RIVER_SECONDS
+
+func advance_river(delta: float) -> void:
+ river_left=maxf(0.0,river_left-delta)
+ var surface: ShaderMaterial=room.middle.material
+ surface.set_shader_parameter('river_tint',river_tint)
+ surface.set_shader_parameter('river_power',smoothstep(0.0,RIVER_SECONDS*0.6,river_left))
+ surface.set_shader_parameter('river_clock',0.0 if game.reduced_motion else clock)
 
 func manual_attack_targets() -> Array:
  if game.screen!='battle' or not game.panel.is_empty() or not game.inspect_id.is_empty():return []

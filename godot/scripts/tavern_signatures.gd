@@ -59,7 +59,7 @@ func unit_size() -> Vector2:
 # The creature's own portrait as a translucent apparition.
 func spirit(id: String,at: Vector2,size: float,seconds: float,tone: String,options: Dictionary={}) -> void:
  var record=options.duplicate()
- record.merge({'card':id})
+ record.merge({'card':id,'under':not options.has('follow')})
  x.quad(SPIRIT,at,Vector2.ONE*size,seconds,tone,record)
 
 func beam(kind: int,from: Vector2,to: Vector2,thickness: float,seconds: float,tone: String,options: Dictionary={}) -> void:

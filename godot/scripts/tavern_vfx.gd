@@ -241,6 +241,10 @@ void fragment(){
  rgb=max(rgb,vec3(0.0));
  float peak=max(rgb.r,max(rgb.g,rgb.b));
  rgb*=(1.0-exp(-peak*1.25))/max(peak,0.001);
+ // Strong light keeps its colour instead of burning to white over the creature.
+ rgb*=0.92/max(0.92,max(rgb.r,max(rgb.g,rgb.b)));
+ // Layers of light settle on their own colour instead of adding up to white.
+ alpha=max(alpha,0.45*max(rgb.r,max(rgb.g,rgb.b)));
  COLOR=vec4(rgb*square*opacity,clamp(alpha*square*opacity,0.0,1.0));
 }
 """
@@ -802,6 +806,10 @@ void fragment(){
  rgb=max(rgb,vec3(0.0));
  float peak=max(rgb.r,max(rgb.g,rgb.b));
  rgb*=(1.0-exp(-peak*1.35))/max(peak,0.001);
+ // Strong light keeps its colour instead of burning to white over the creature.
+ rgb*=0.92/max(0.92,max(rgb.r,max(rgb.g,rgb.b)));
+ // Layers of light settle on their own colour instead of adding up to white.
+ alpha=max(alpha,0.45*max(rgb.r,max(rgb.g,rgb.b)));
  COLOR=vec4(rgb*square*opacity,clamp(alpha*square*opacity,0.0,1.0));
 }
 """
@@ -931,7 +939,9 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  elif not quads.is_empty():
   node=quads.pop_front().node
  else:return
- var parent=ground if options.get('ground',false) else top
+ # Columns of light and spirits rise behind the creatures: the cards stay readable.
+ var under=kind==23 or options.get('under',false)
+ var parent=ground if options.get('ground',false) or under else top
  if node.get_parent()!=parent:node.reparent(parent,false)
  var colors: Array=PALETTES[style]
  node.material=node.get_meta('materials')[1 if kind>=20 else 0]
@@ -953,7 +963,7 @@ func quad(kind: int,at: Vector2,size: Vector2,seconds: float,style: String,optio
  node.rotation=options.get('rotation',0.0)
  node.material.set_shader_parameter('kind',kind)
  node.material.set_shader_parameter('seed',options.get('seed',randf()))
- node.material.set_shader_parameter('opacity',float(options.get('opacity',1.0))*(1.0 if options.get('ground',false) else clampf(1.25-crowd()*0.06,0.50,1.0)))
+ node.material.set_shader_parameter('opacity',float(options.get('opacity',1.0))*(1.0 if options.get('ground',false) else clampf(1.12-crowd()*0.075,0.42,1.0)))
  node.material.set_shader_parameter('hot',colors[0])
  node.material.set_shader_parameter('mid',colors[1])
  node.material.set_shader_parameter('dark',colors[2])
@@ -1057,9 +1067,10 @@ func zoom() -> float:
  return 1.0+zoom_power*pow(zoom_left/0.26,2)
 
 func flash(color: Color,strength: float) -> void:
- if v.game.reduced_motion or strength<flash_strength*flash_left/0.16:return
+ if v.game.reduced_motion or strength*0.5<flash_strength*flash_left/0.16:return
  flash_rect.color=color
- flash_strength=strength
+ # A veil of colour, never a white screen.
+ flash_strength=strength*0.5
  flash_left=0.16
 
 func later(seconds: float,call: Callable) -> void:

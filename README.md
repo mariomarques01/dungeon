@@ -50,6 +50,8 @@ Com 10/10 de energia, toque em **Lançar Erupção Solar** na barra abaixo da m�
 
 Cada uma das 41 cartas tem uma habilidade com nome próprio, escrita na própria carta. Exemplos: **Bote das Sombras** (Pantera ataca sem contra-ataque), **Punho Sísmico** (Colosso atordoa o alvo), **Rasante Trovejante** (Grifo fere as outras criaturas), **Renascer** (Fênix volta uma vez com 2 de vida). As regras ficam em `on_attack`, `on_kill`, `on_break`, `on_spell`, `battlecry` e `deathrattle` no `cards.json`.
 
+**Peso das cartas.** A carta jogada cai no espaço e vira a criatura na hora: achata, assenta, acende o contorno do espaço na cor do elemento e faz as vizinhas pularem. Quem ataca se inclina e projeta sombra; quem apanha é empurrado e gira. Na morte, a ilustração se parte em cacos próprios de cada criatura. O rio toma por uns segundos a cor da última carta jogada, e a carta nova vem do monte **Próxima**. A luz dos golpes fica atrás das criaturas ou mantém a cor, para a arte continuar legível. Com movimento reduzido, tudo fica parado (`godot/scripts/tavern_body.gd`).
+
 **Efeitos únicos.** Chegada, ataque, impacto, defesa, revide, golpe final, escudo e habilidade são próprios de cada carta (`godot/scripts/tavern_recipes.gd` e `tavern_signatures.gd`). `tests/tavern_fx.gd` compara as formas, sem olhar a cor, e falha se duas cartas repetirem o mesmo efeito.
 
 **Combo elemental:** duas cartas seguidas do mesmo elemento liberam um bônus. Fogo causa 2 à mesa rival, Água congela uma criatura, Terra dá 3 de armadura, Vento dá 1 de energia e Natureza cura 3. Vale para os dois lados. O medalhão ao lado da energia mostra o elemento preparado.

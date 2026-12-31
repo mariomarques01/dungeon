@@ -99,6 +99,7 @@ func run() -> void:
  check_table_call(game)
  check_great_heart(game)
  check_one_at_a_time(game)
+ check_weight(game)
  check_match_controls(game)
  check_quick_controls(game)
  check_fluid_combat(game)
@@ -399,6 +400,38 @@ func check_great_heart(game) -> void:
  game.view.prepare()
  heart.advance(0.01)
  check(whole.call()==30,'A new duel starts with the whole heart')
+ game.reduced_motion=calm
+
+# Cards have weight: they land whole, shake their neighbours, recoil and break in their own way.
+func check_weight(game) -> void:
+ game.start_match()
+ var calm: bool=game.reduced_motion
+ game.reduced_motion=false
+ var view=game.view
+ var near=game.rules.spawn(0,'wolf')
+ var foe=game.rules.spawn(1,'treant')
+ view.prepare()
+ var slot: Rect2=view.unit_views[near.uid].rect
+ var landing: Rect2=view.body.landing(slot,0.0,false)
+ check(landing.size.x>=slot.size.x and is_equal_approx(landing.end.y,slot.end.y),'The card becomes the creature at full size, standing on its slot')
+ check(view.body.landing(slot,9.0,false).is_equal_approx(slot),'A landed creature rests exactly on its slot')
+ view.body.pound(slot.get_center()+Vector2(slot.size.x,0),1.0)
+ view.body.kick(foe.uid,Vector2.UP,6)
+ view.body.advance(0.05)
+ check(view.body.offset(near.uid).y<0 and absf(view.body.tilt(foe.uid))>0.0,'Neighbours hop and the victim turns')
+ for i in range(120):view.body.advance(1.0/30)
+ check(view.body.springs.is_empty(),'Everything comes back to rest')
+ var broken=view.break_lines(7)
+ var area=0.0
+ for piece in broken:
+  for k in range(1,piece.size()-1):area+=absf((piece[k]-piece[0]).cross(piece[k+1]-piece[0]))/2
+ check(absf(area-1.0)<0.01,'The pieces add up to the whole card')
+ check(broken!=view.break_lines(38),'Each creature breaks along its own lines')
+ game.reduced_motion=true
+ view.body.pound(slot.get_center(),1.0)
+ view.body.kick(foe.uid,Vector2.UP,6)
+ view.body.advance(0.05)
+ check(view.body.springs.is_empty() and view.body.rims.is_empty(),'Reduced motion keeps the cards still')
  game.reduced_motion=calm
 
 func check_one_at_a_time(game) -> void:
