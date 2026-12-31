@@ -4,7 +4,7 @@ Duelo de cartas em Godot (GDScript), publicado em https://mariomarques01.github.
 
 ## Quem faz o quê
 
-Cada área tem um agente fixo em `.claude/agents/`. Direcione o pedido sem perguntar.
+Cada área tem um agente fixo em `.claude/agents/`. Para economizar, o usuário quer agentes só nos trabalhos grandes. Decida sem perguntar e avise quando chamar um.
 
 | Pedido sobre | Agente |
 | --- | --- |
@@ -13,8 +13,8 @@ Cada área tem um agente fixo em `.claude/agents/`. Direcione o pedido sem pergu
 | Movimento das cartas, golpes, feitiços, partículas | `animacoes-efeitos` |
 | Sons, volume, música | `sons` |
 
-- **Ajuste pequeno** (um valor, uma cor, um texto): leia o arquivo do agente da área e faça direto, seguindo as regras dele.
-- **Trabalho maior:** chame o agente. Passe o pedido nas palavras do usuário, a imagem ou o exemplo que ele deu e o que já foi tentado. O resto ele já sabe.
+- **Ajuste pequeno ou médio:** leia o arquivo do agente da área e faça direto, seguindo as regras dele.
+- **Trabalho grande** (refazer um sistema, várias rodadas de imagem): chame o agente. Passe o pedido nas palavras do usuário, a imagem ou o exemplo que ele deu e o que já foi tentado. O resto ele já sabe.
 - **Retoque no que um agente acabou de fazer:** continue com o mesmo agente, que ainda lembra do trabalho, em vez de abrir outro.
 - **Pedido que cruza áreas:** um agente de cada vez quando mexerem nos mesmos arquivos. Quase todos usam `tavern_view.gd`.
 - **Nenhum agente serve:** faça direto ou avise.
