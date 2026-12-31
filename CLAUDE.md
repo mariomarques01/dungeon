@@ -26,6 +26,7 @@ Quem recebeu o pedido revisa o resultado, olha as imagens e publica.
 - Cada carta, habilidade e efeito é único em forma, não só em cor.
 - Não polua a tela: uma coisa de cada vez, com a arte das criaturas sempre legível.
 - A mesa rival precisa ser um alvo óbvio. O coração gigante pulsa e se quebra a cada dano.
+- Todas as cartas têm o mesmo layout, limpo: só o custo no topo, imagem grande, nome, regra e um medalhão. Nada além disso em repouso.
 - Não crie modos de jogo sem pedido.
 
 ## Ferramentas

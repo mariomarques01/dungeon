@@ -100,6 +100,7 @@ func run() -> void:
  check_great_heart(game)
  check_one_at_a_time(game)
  check_weight(game)
+ check_card_layout(game)
  check_match_controls(game)
  check_quick_controls(game)
  check_fluid_combat(game)
@@ -436,6 +437,25 @@ func check_heart_place(game) -> void:
  game.logical_size=size
  game.portrait=upright
  view.prepare()
+
+# At rest a card shows only its cost; its numbers come with the card that is raised.
+func check_card_layout(game) -> void:
+ game.start_match()
+ var calm: bool=game.reduced_motion
+ game.reduced_motion=false
+ var view=game.view
+ game.rules.players[0].hand=['wolf','drake']
+ view.prepare()
+ check(not view.hand_faces[0].raised and not view.hand_faces[1].raised,'Cards at rest hide attack and health')
+ game.selected_card=0
+ for i in range(20):
+  view.tick(0.05)
+  view.prepare()
+ check(view.hand_faces[0].raised and not view.hand_faces[1].raised,'The raised card shows attack and health')
+ game.selected_card=-1
+ for id in game.cards:
+  if game.cards[id].kind!='trap':check(view.card_medal(game.cards[id])=='plate' or view.card_medal(game.cards[id]) in view.UI_CELLS,'Every card has a medal: '+id)
+ game.reduced_motion=calm
 
 # Cards have weight: they land whole, shake their neighbours, recoil and break in their own way.
 func check_weight(game) -> void:
