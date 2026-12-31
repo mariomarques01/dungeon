@@ -1611,6 +1611,10 @@ func spot_on_board(side: int,uid: int) -> Vector2:
  return Vector2(layout.w/2,layout.player_row if side==0 else layout.enemy_row)
 
 func accumulate(event: Dictionary,at: Vector2,color: Color) -> void:
+ # Beside the life, never over it; the armour plate already lives on the other side.
+ if event.target.get('hero',false) and not layout.is_empty():
+  var side=int(event.target.side)
+  at=layout.life[side]-Vector2(layout.great_heart.size.y*0.44 if side==1 else layout.life_scale[0]*110.0,0)
  var modifier=int(event.get('modifier',0))
  var marker: String=game.rules.elemental_marker(modifier)
  var prefix='+' if event.kind=='heal' else '−'
