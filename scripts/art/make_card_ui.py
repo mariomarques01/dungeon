@@ -134,93 +134,61 @@ W, H = 400, 597
 
 
 def make_frame(element, spell):
+    """One layout for every card: picture, name plate, rule and a socket for the medal.
+
+    Creatures and spells share it; the element only colours the lacquer.
+    """
     img = np.zeros((H * S, W * S, 4), np.float32)
-    stops = SILVER if spell else GOLD
+    base = np.array(ENAMEL[element], np.float32)
+    bright = np.array(BRIGHT[element], np.float32)
+    yy, xx = np.mgrid[0:H * S, 0:W * S].astype(np.float32) / S
 
     def outline(c, inset):
-        if spell:
-            chamfer(c, 5 + inset, 5 + inset, W - 10 - 2 * inset, H - 10 - 2 * inset, 40 - inset * 0.5)
-        else:
-            rounded(c, 5 + inset, 5 + inset, W - 10 - 2 * inset, H - 10 - 2 * inset, 38 - inset * 0.7)
+        rounded(c, 4 + inset, 4 + inset, W - 8 - 2 * inset, H - 8 - 2 * inset, 36 - inset * 0.75)
 
     def window(c, grow=0):
-        x, y, w, h = 27 - grow, 27 - grow, W - 54 + 2 * grow, 300 + 2 * grow
-        if spell:
-            chamfer(c, x, y, w, h, 26)
-        else:
-            rounded(c, x, y, w, h, 24)
+        rounded(c, 18 - grow, 18 - grow, W - 36 + 2 * grow, 320 + 2 * grow, 25)
+
+    def plate(c, g=0):
+        x, y, w, h, k = 11 - g, 312 - g, W - 22 + 2 * g, 68 + 2 * g, 20
+        c.move_to(x + k, y)
+        c.line_to(x + w - k, y)
+        c.curve_to(x + w - k + 4, y + 9, x + w - 6, y + 14, x + w, y + 20)
+        c.line_to(x + w, y + h - 20)
+        c.curve_to(x + w - 6, y + h - 14, x + w - k + 4, y + h - 9, x + w - k, y + h)
+        c.line_to(x + k, y + h)
+        c.curve_to(x + k - 4, y + h - 9, x + 6, y + h - 14, x, y + h - 20)
+        c.line_to(x, y + 20)
+        c.curve_to(x + 6, y + 14, x + k - 4, y + 9, x + k, y)
+        c.close_path()
 
     body = mask(W, H, lambda c: (outline(c, 0), c.fill()))
     hole = mask(W, H, lambda c: (window(c), c.fill()))
-    # Dark enamel body with a diagonal weave.
-    base = np.array(ENAMEL[element], np.float32)
-    yy, xx = np.mgrid[0:H * S, 0:W * S].astype(np.float32) / S
-    weave = 0.5 + 0.5 * np.sin((xx + yy) * 0.30) * np.sin((xx - yy) * 0.30)
-    depth = 0.55 + 0.35 * (1 - yy / H) + 0.16 * weave + 0.22 * (noise(H * S, W * S, 40 * S) - 0.5)
-    over(img, base * depth[..., None], body)
-    # Rules panel: smoked glass.
-    panel = mask(W, H, lambda c: (rounded(c, 26, 352, W - 52, 158, 16), c.fill()))
-    glow = np.clip(1 - np.abs(yy - 360) / 170, 0, 1)
-    over(img, np.array([0.045, 0.040, 0.065], np.float32) + base * 0.24 * glow[..., None], panel * 0.96)
-    edge = mask(W, H, lambda c: (rounded(c, 26, 352, W - 52, 158, 16), c.set_line_width(2), c.stroke()))
-    over(img, np.array(BRIGHT[element], np.float32), edge * 0.45)
-    # Metal rails around the card and around the picture.
-    rail = mask(W, H, lambda c: (outline(c, 0), outline(c, 13), c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD), c.fill()))
-    ring = mask(W, H, lambda c: (window(c, 8), window(c, -1), c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD), c.fill()))
-
-    def ornaments(c):
-        for sx in (0, 1):
-            c.save()
-            if sx:
-                c.translate(W, 0)
-                c.scale(-1, 1)
-            # Side clasps and lower scrolls.
-            poly(c, [(3, 292), (20, 300), (24, 336), (20, 372), (3, 380), (12, 336)])
-            c.fill()
-            c.set_line_width(5)
-            c.move_to(20, 498)
-            c.curve_to(34, 520, 70, 512, 92, 540)
-            c.stroke()
-            c.move_to(108, 578)
-            c.curve_to(120, 552, 150, 556, 160, 572)
-            c.stroke()
-            c.restore()
-        poly(c, [(200, 562), (222, 578), (200, 595), (178, 578)])
-        c.fill()
-
-    orn = mask(W, H, ornaments)
-    for m, width in ((rail, 6.5), (ring, 4.5), (orn, 4)):
-        shadow(img, m, 3.5, 0.55, 2)
-        over(img, bevel(m, width, stops), m)
+    # Dark lacquer, lit softly from the middle of the rule.
+    lamp = np.exp(-(((xx - W / 2) / 190) ** 2 + ((yy - 430) / 110) ** 2))[..., None]
+    grain = (noise(H * S, W * S, 30 * S) - 0.5)[..., None] * 0.05
+    over(img, np.array([0.030, 0.028, 0.060], np.float32) + base * (0.20 + 0.20 * lamp + grain), body)
+    # Thin inner line with cut corners.
+    line = mask(W, H, lambda c: (chamfer(c, 25, 388, W - 50, 180, 20), c.set_line_width(1.8), c.stroke()))
+    over(img, bright, line * 0.30)
+    rail = mask(W, H, lambda c: (outline(c, 0), outline(c, 12), c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD), c.fill()))
+    shadow(img, rail, 4, 0.60, 2)
     # Punch the picture and shade its border.
-    vign = cv2.GaussianBlur(1 - hole, (0, 0), 9 * S)
+    vign = cv2.GaussianBlur(1 - hole, (0, 0), 8 * S)
     img[..., 3] *= 1 - hole
-    over_hole = np.zeros_like(img)
-    over(over_hole, np.zeros(3, np.float32), hole * np.clip(vign * 1.25, 0, 0.8))
-    img = np.where((hole > 0.999)[..., None], over_hole, img)
+    shade = np.zeros_like(img)
+    over(shade, np.zeros(3, np.float32), hole * np.clip(vign * 1.1, 0, 0.7))
+    img = np.where((hole > 0.999)[..., None], shade, img)
     part = (hole > 0) & (hole <= 0.999)
-    img[part, 3] = np.maximum(img[part, 3], over_hole[part, 3])
-
-    # Name plate across the bottom of the picture.
-    def plate(c, g=0):
-        c.move_to(14 - g, 322)
-        c.curve_to(60, 306 - g, 130, 303 - g, 200, 303 - g)
-        c.curve_to(270, 303 - g, 340, 306 - g, W - 14 + g, 322)
-        c.line_to(W - 24 + g, 344)
-        c.line_to(W - 14 + g, 366)
-        c.curve_to(340, 354 + g, 270, 351 + g, 200, 351 + g)
-        c.curve_to(130, 351 + g, 60, 354 + g, 14 - g, 366)
-        c.line_to(24 - g, 344)
-        c.close_path()
-
-    outer = mask(W, H, lambda c: (plate(c, 5), c.fill()))
-    inner = mask(W, H, lambda c: (plate(c, -1), c.fill()))
-    shadow(img, outer, 5, 0.75, 3)
-    over(img, bevel(outer, 5, stops), outer)
-    tone = np.clip((yy - 303) / 48, 0, 1)[..., None]
-    enamel = base * (1.35 - tone) + 0.03
-    over(img, enamel * (0.92 + 0.16 * noise(H * S, W * S, 7 * S))[..., None], inner)
-    over(img, np.ones(3, np.float32), inner * np.clip(1 - np.abs(yy - 311) / 5, 0, 1) * 0.20)
+    img[part, 3] = np.maximum(img[part, 3], shade[part, 3])
+    over(img, bevel(rail, 6), rail)
+    outer = mask(W, H, lambda c: (plate(c, 0), c.fill()))
+    inner = mask(W, H, lambda c: (plate(c, -5), c.fill()))
+    shadow(img, outer, 6, 0.80, 3)
+    over(img, bevel(outer, 3.2), outer)
+    tone = np.clip((yy - 317) / 58, 0, 1)[..., None]
+    over(img, np.array([0.025, 0.025, 0.055], np.float32) + base * (0.42 - 0.26 * tone), inner)
+    over(img, np.ones(3, np.float32), inner * np.clip(1 - np.abs(yy - 320) / 3, 0, 1) * 0.16)
     return finish(img)
 
 

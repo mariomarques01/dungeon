@@ -849,7 +849,7 @@ class CardSprite extends Node2D:
   if view==null or card_id.is_empty():return
   var previous=view.canvas
   view.canvas=self
-  view.paint_card(card_id,Rect2(-SIZE/2,SIZE),0,Color.WHITE,true)
+  view.paint_card(card_id,Rect2(-SIZE/2,SIZE))
   view.canvas=previous
 
 var view_ref: WeakRef
