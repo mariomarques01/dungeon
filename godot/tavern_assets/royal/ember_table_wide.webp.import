@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://byk5ov745aou3"
-path="res://.godot/imported/tavern_portrait.webp-9f0e831e0a1f7c975aee4212686e8eaa.ctex"
+uid="uid://dhj4lovu4rmu0"
+path="res://.godot/imported/ember_table_wide.webp-79f3423e33b2bc966616d42a974b11a3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tavern_assets/environments/tavern_portrait.webp"
-dest_files=["res://.godot/imported/tavern_portrait.webp-9f0e831e0a1f7c975aee4212686e8eaa.ctex"]
+source_file="res://tavern_assets/royal/ember_table_wide.webp"
+dest_files=["res://.godot/imported/ember_table_wide.webp-79f3423e33b2bc966616d42a974b11a3.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
-compress/lossy_quality=0.88
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

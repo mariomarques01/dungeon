@@ -1002,7 +1002,7 @@ func _draw() -> void:
  if screen=='home':view.paint_home_background(self)
  elif screen=='collection':view.paint_collection_background(self)
  elif view.room.back.texture and (safe_origin!=Vector2.ZERO or safe_margin!=Vector2.ZERO):
-  draw_texture_rect(view.room.back.texture,Rect2(Vector2.ZERO,size),false)
+  draw_texture_rect(view.room.back.texture,Rect2(Vector2.ZERO,size),false,view.room.THEMES[arena_theme].hall)
 
 func notify(message: String) -> void:
  toast_text=message;toast_time=2.1

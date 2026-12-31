@@ -17,7 +17,8 @@ Feita em 28/12/2026 sobre os arquivos do repositório. É um levantamento técni
 | Molduras, texturas de efeito, ícones de `premium/` | Scripts em `scripts/art` | Do projeto | Sim | Usam as pinturas abaixo quando há pintura |
 | `creatures.png`, `spells.png`, `frames.png`, `board*.png`, `assets/v2/*.png` | Geradas com ferramenta da OpenAI (a marca C2PA está dentro dos arquivos) | Termos da OpenAI | Sim, se foram geradas na sua conta | **Confirmar** |
 | `creatures_extra.png`, `menu/home.jpg` | Editadas por script a partir das pinturas do projeto | As mesmas | As mesmas | — |
-| `royal/`, `environments/`, `menu/`, `collection/`, `result/` | Sem informação de origem nos arquivos | Desconhecida | **Só depois de confirmar** | **Confirmar** |
+| `royal/crystal_*`, `royal/frame_*`, `royal/ember_table_*`, `environments/ember_*` | Recortadas e refeitas por `scripts/art/ember_arena.py` a partir de uma imagem enviada pelo usuário; o desenho do pano (`scripts/art/quilt.png`) vem da arena antiga, sem origem registrada | Desconhecida | **Só depois de confirmar** | **Confirmar** como a imagem foi feita |
+| Demais de `royal/`, `environments/`, `menu/`, `collection/`, `result/` | Sem informação de origem nos arquivos | Desconhecida | **Só depois de confirmar** | **Confirmar** |
 | `Meshy_AI_Fantasy_Card_Game_UI…zip` | Meshy AI | Plano grátis: CC BY 4.0. Plano pago: sua | Não entra no jogo | **Confirmar ou retirar** |
 
 As licenças das quatro obras de som foram conferidas nas páginas originais do OpenGameArt nesta data.

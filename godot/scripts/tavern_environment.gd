@@ -1,10 +1,12 @@
 extends Node2D
 
 const THEMES=[
- {'name':'Castelo','id':'tavern','wide':"res://tavern_assets/environments/tavern_wide.webp",'portrait':"res://tavern_assets/environments/tavern_portrait.webp",'tray':Color('ffe3bb'),'torch':Color('ffb76b'),'motes':Color('ffd692')},
- {'name':'Masmorra','id':'dungeon','wide':"res://tavern_assets/environments/dungeon_wide.webp",'portrait':"res://tavern_assets/environments/dungeon_portrait.webp",'tray':Color('a5a8dd'),'torch':Color('ff8d51'),'motes':Color('c9b4ed')},
- {'name':'Floresta','id':'forest','wide':"res://tavern_assets/environments/forest_wide.webp",'portrait':"res://tavern_assets/environments/forest_portrait.webp",'tray':Color('94c5a7'),'torch':Color('e5dc8a'),'motes':Color('c6ee9e')},
+ {'name':'Castelo','id':'tavern','wide':"res://tavern_assets/environments/ember_wide.webp",'portrait':"res://tavern_assets/environments/ember_portrait.webp",'tray':Color.WHITE,'hall':Color.WHITE,'torch':Color('ffb76b'),'motes':Color('ffd692')},
+ {'name':'Masmorra','id':'dungeon','wide':"res://tavern_assets/environments/dungeon_wide.webp",'portrait':"res://tavern_assets/environments/dungeon_portrait.webp",'tray':Color('d2c4ec'),'hall':Color('5a5668'),'torch':Color('ff8d51'),'motes':Color('c9b4ed')},
+ {'name':'Floresta','id':'forest','wide':"res://tavern_assets/environments/forest_wide.webp",'portrait':"res://tavern_assets/environments/forest_portrait.webp",'tray':Color('c2d8bc'),'hall':Color('566458'),'torch':Color('e5dc8a'),'motes':Color('c6ee9e')},
 ]
+# The table in embers, with its river, torches and floor. It covers half to one: see fragment.
+const TABLES=[preload('res://tavern_assets/royal/ember_table_wide.webp'),preload('res://tavern_assets/royal/ember_table_portrait.webp')]
 const ELEMENT_LIGHT={
  'fire':Color(1.42,1.15,0.83),
  'water':Color(0.63,0.84,1.12),
@@ -53,7 +55,6 @@ const CALL_WAVES="""
 
 var back: Sprite2D
 var middle: Sprite2D
-var front: Sprite2D
 var lights: Array[PointLight2D]=[]
 var smoke: Array[CPUParticles2D]=[]
 var motes: CPUParticles2D
@@ -71,10 +72,9 @@ func _ready() -> void:
  back=layer("Fundo")
  middle=layer("Meio")
  middle.light_mask=2
- front=layer("Frente")
- middle.texture=preload("res://tavern_assets/royal/arena.webp")
  middle.material=material(CALL_WAVES+"""
  uniform float heart_beat=0.0;
+ uniform vec2 flames=vec2(1.0);
  uniform vec3 river_tint:source_color=vec3(0.25,0.77,1.0);
  uniform float river_power=0.0;
  uniform float river_clock=0.0;
@@ -125,12 +125,19 @@ func _ready() -> void:
    COLOR=texture(TEXTURE,clamp(bent,vec2(0.002),vec2(0.998)));
    COLOR.rgb*=(1.0+glow*0.55)*(1.0-hole*0.88);
   }
-  float sides=1.0-smoothstep(0.035,0.11,min(p.x,1.0-p.x));
-  float rim=max(sides,1.0-smoothstep(0.04,0.11,min(p.y,1.0-p.y)));
-  float floor_mix=smoothstep(0.11,0.20,p.y)*(1.0-smoothstep(0.69,0.81,p.y));
-  float crest=smoothstep(0.25,0.39,p.x)*(1.0-smoothstep(0.60,0.75,p.x));
-  float heroes=crest*max(1.0-smoothstep(0.13,0.17,p.y),smoothstep(0.59,0.63,p.y)*(1.0-smoothstep(0.75,0.79,p.y)));
-  COLOR.a *= max(heroes,max(0.91-rim*0.55-floor_mix*0.20,rim*0.35));
+  // The hall behind is seen where the table is not. Its colour stays there in the file.
+  float cover=clamp(COLOR.a*2.0-1.0,0.0,1.0);
+  COLOR.a=1.0;
+  // The painted flames live: they flicker, and go out with the torch.
+  if (UV.y>0.60 && UV.y<0.74 && min(UV.x,1.0-UV.x)<0.19) {
+   float power=UV.x<0.5?flames.x:flames.y;
+   vec2 f=vec2(min(UV.x,1.0-UV.x)-0.094,(UV.y-0.672)*call_aspect);
+   float near=exp(-dot(f,f)*mix(330.0,1500.0,step(call_aspect,1.0)));
+   float fire=smoothstep(0.25,0.75,COLOR.g)*step(COLOR.b,COLOR.g*0.92)*step(UV.y,0.690);
+   float flicker=0.10*sin(call_clock*9.0+UV.x*40.0)*sin(call_clock*5.3+UV.y*90.0);
+   COLOR.rgb*=1.0+near*fire*flicker;
+   COLOR.rgb=mix(COLOR.rgb,mix(COLOR.rgb*0.30,vec3(0.055,0.022,0.018),fire),near*clamp(1.0-power,0.0,1.0));
+  }
   // The river runs from the medallion to both walls. Only water is touched: it is the blue part.
   if (abs(UV.y-0.452)<0.020) {
    float far=abs(UV.x-0.5);
@@ -147,22 +154,12 @@ func _ready() -> void:
   // The great heart lights the cloth around it at each beat.
   if (UV.y<0.42) {
    float d=max(great_heart(UV),0.0);
-   COLOR.rgb*=1.0-0.50*exp(-d*38.0)*smoothstep(0.10,0.14,UV.y);
-   COLOR.rgb+=vec3(0.75,0.07,0.06)*exp(-d*13.0)*(0.10+0.34*heart_beat)*(1.0-abyss);
+   COLOR.rgb*=1.0-0.45*exp(-d*30.0);
+   COLOR.rgb+=vec3(0.60,0.05,0.04)*exp(-d*11.0)*(0.06+0.26*heart_beat)*(1.0-abyss);
   }
   COLOR.rgb+=call_tint*call.w*(0.10+0.62*call.z)*(UV.y<0.452?mix(0.35,1.0,smoothstep(-0.02,0.01,great_heart(bent))):1.0);
-  COLOR.a=mix(COLOR.a,0.96,call.w*0.7);
-  COLOR=mix(COLOR,vec4(0.015,0.006,0.025,0.97),abyss);
- }
- """)
- front.material=material("""
- void fragment() {
-  vec2 p=UV;
-  float border=min(p.x,1.0-p.x);
-  if (border >= 0.16) discard;
-  float edge=1.0-smoothstep(0.025,0.16,border);
-  float corners=smoothstep(0.46,0.83,p.y);
-  COLOR.a *= edge*(0.32+corners*0.60);
+  COLOR=mix(COLOR,vec4(0.015,0.006,0.025,1.0),abyss);
+  COLOR.a*=cover;
  }
  """)
  var haze=radial(Color.WHITE,Color.TRANSPARENT)
@@ -244,11 +241,10 @@ func configure(area: Vector2,theme: int,is_portrait: bool,in_battle: bool) -> vo
  var path: String=config.portrait if is_portrait else config.wide
  if not back.texture or back.texture.resource_path!=path:
   back.texture=load(path)
-  front.texture=back.texture
  var texture: Texture2D=back.texture
  var fill=Vector2.ONE*maxf(area.x/texture.get_width(),area.y/texture.get_height())
  back.scale=fill*1.075
- front.scale=fill*1.12
+ middle.texture=TABLES[int(is_portrait)]
  middle.scale=area/middle.texture.get_size()
  middle.visible=battle
  motes.position=area/2
@@ -277,7 +273,7 @@ func call_table(strength: Vector2,reach: float,heart: Rect2,tint: Color,time: fl
  middle.material.set_shader_parameter('call_tint',tint)
 
 func torch_position(index: int) -> Vector2:
- return board_size*Vector2(0.285 if index==0 else 0.715,0.069)
+ return board_size*Vector2(0.094 if index==0 else 0.906,0.672)
 
 func illuminate(element: String) -> void:
  spell_light=ELEMENT_LIGHT.get(element,Color(1.10,0.93,1.23))
@@ -322,7 +318,5 @@ func apply_layers() -> void:
  var center=board_size/2
  back.position=center-offset*0.54
  middle.position=center
- front.position=center+offset
- back.modulate=room_light
+ back.modulate=room_light*THEMES[theme_index].hall
  middle.modulate=room_light*THEMES[theme_index].tray
- front.modulate=room_light

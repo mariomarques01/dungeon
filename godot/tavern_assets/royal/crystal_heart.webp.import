@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cnm7xvrif6yvs"
-path="res://.godot/imported/life_plate.webp-a864eb209746c8e4e7ca80a6527a0b32.ctex"
+uid="uid://cp8gwdumfs3hj"
+path="res://.godot/imported/crystal_heart.webp-7dd1a1567534b95df2ece622d9fef153.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://tavern_assets/royal/life_plate.webp"
-dest_files=["res://.godot/imported/life_plate.webp-a864eb209746c8e4e7ca80a6527a0b32.ctex"]
+source_file="res://tavern_assets/royal/crystal_heart.webp"
+dest_files=["res://.godot/imported/crystal_heart.webp-7dd1a1567534b95df2ece622d9fef153.ctex"]
 
 [params]
 

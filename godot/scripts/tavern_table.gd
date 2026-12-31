@@ -33,6 +33,9 @@ void fragment(){
  float h=rival?harm.y:harm.x;
  float blow=rival?hit.y:hit.x;
  float place=smoothstep(0.135,0.155,P.y)*(1.0-smoothstep(0.700,0.718,P.y))*smoothstep(0.065,0.095,min(P.x,1.0-P.x))*smoothstep(0.016,0.030,abs(P.y-0.452));
+ // Below, the cloth narrows towards the heart of the player: the walls and torches never crack.
+ float corner=0.20*pow(clamp((P.y-0.575)/0.115,0.0,1.0),1.6);
+ place*=smoothstep(corner,corner+0.03,min(P.x,1.0-P.x));
  if((h<=0.001 && blow<=0.001) || place<=0.0) discard;
  vec4 skin=rival?skin_rival:skin_player;
  vec2 S=P+call_wave(P).xy;

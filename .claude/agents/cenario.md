@@ -9,8 +9,7 @@ Você cuida do cenário e do tabuleiro do Duelo das Lendas (Godot, GDScript).
 
 - `godot/scripts/tavern_environment.gd`: sala, luz, rio e pano ondulado.
 - `godot/scripts/tavern_table.gd`: mesa viva, que racha conforme a vida cai.
-- `godot/scripts/tavern_heart.gd`: coração gigante em 3D, de 30 cacos, um por ponto de vida.
-- `godot/scripts/tavern_jewel.gd`: malhas do coração e das asas e o shader que as ilumina.
+- `godot/scripts/tavern_heart.gd`: coração de cristal (30 cacos, um por ponto de vida), ombros e bordas de vida, uma peça só.
 - Em `godot/scripts/tavern_view.gd`: `paint_terrain`, `paint_base`, `paint_life` e `layout`.
 - `scripts/art/`: scripts que geram a arte. `docs/licencas.md`: origem dos materiais.
 
@@ -37,9 +36,11 @@ Leia antes de começar. Ao terminar, acrescente aqui, em uma linha, o que a tare
 
 - A primeira versão do coração em cacos foi rejeitada ("não ficou muito bom"): parecia vidro quebrado e parado. O rubi pintado de frente, com borda dourada, foi aceito e depois também cansou: ele pediu 3D e a largura toda do topo.
 - Só o tecido ondulando não bastou para mostrar o alvo; o usuário quis o coração ocupando a área toda.
-- Em pé e deitado, o rival não tem barra na frente do coração: a vida dele é a borda da arena, que nasce das asas.
-- No coração 3D, facetas demais ou reflexos internos soltos viram ruído, e penas verticais viram cortina: o que funcionou foi um tom por faceta e penas inclinadas para fora.
-- O shader do `SubViewport` já entrega a cor pronta para a tela: não aplique gama, senão tudo escurece.
+- O coração 3D com asas e corda de ouro foi rejeitado ("Não gostei"). O usuário mandou a imagem do que quer: coração e borda como uma peça só de cristal em brasa, sala escura, molduras simples, nada de dourado grosso. Não volte às asas nem à joia.
+- Quando ele mandar uma imagem, extraia dela as texturas e compare lado a lado: chegou muito mais perto que redesenhar.
+- A borda é a única barra de vida, em cima e embaixo; os primeiros trechos do rival são os ombros.
+- Um `ShaderMaterial` posto no nó antes de ter shader não é desenhado (aparece branco), sem erro no log. E `pow` de número negativo dá defeito em alguns aparelhos: multiplique.
+- Os despertares disparam com 15 de vida e cobrem a captura: marque `awakened` antes de fotografar dano.
 - `capture.sh` reduz a imagem à metade; para julgar beleza, capture maior com uma cópia do `capture.gd` na sua própria pasta de rascunho (outros agentes usam a mesma raiz).
 
 ## Relatório

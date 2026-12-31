@@ -488,7 +488,6 @@ func landed(id: String,at: Vector2) -> void:
  if great:
   mark(CRACK,at,wide*3.2,'earth',MARK_SECONDS,0.0,id)
   fall('stone')
-  v.crowd_until=v.clock+1.4
 
 func awaken(key: String,at: Vector2,now: bool) -> void:
  if quiet() or not AWAKENINGS.has(key):return
@@ -501,7 +500,6 @@ func awaken(key: String,at: Vector2,now: bool) -> void:
  river(scene.tone)
  play(scene,at)
  mark(TONE_MARK[scene.tone],at,v.layout.w*0.34,scene.tone,MARK_SECONDS)
- v.crowd_until=v.clock+1.2
 
 # The clock of the match: first the river overflows, then the storm arrives.
 func quicken(phase: int) -> void:
@@ -510,7 +508,6 @@ func quicken(phase: int) -> void:
  river('ice' if phase==1 else 'lightning')
  wave(middle,1.2 if phase==1 else 2.0)
  torches(FLARE if phase==1 else OUT,2.0)
- v.crowd_until=v.clock+1.2
  if phase==1:
   # The overflow reaches the crystals of the energy bar.
   v.vfx.quad(Vfx.RING,middle,Vector2.ONE*760,0.70,'ice',{'ground':true})
@@ -536,7 +533,6 @@ func finale(side: int) -> void:
  torches(FLARE if side==1 else OUT,2.6)
  wave(at,2.4)
  fall('stone')
- v.crowd_until=v.clock+2.2
 
 # The room answers to a curious finger. Returns whether something was touched.
 func poke(point: Vector2) -> bool:
@@ -556,7 +552,6 @@ func poke(point: Vector2) -> bool:
   wave(medallion,0.7)
   return answer('shimmer')
  if point.y<h*0.15 and (point.x<w*0.13 or point.x>w*0.87):
-  v.crowd_until=v.clock+1.1
   v.vfx.emit(Vfx.STAR,point,Color('ffd98a'),12,{'speed':230,'gravity':Vector2(0,260),'scale':0.4,'life':0.9})
   return answer('ready')
  if v.layout.board_zone.has_point(point):

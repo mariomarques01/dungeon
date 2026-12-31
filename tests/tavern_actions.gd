@@ -381,32 +381,29 @@ func check_great_heart(game) -> void:
   heart.advance(0.03)
   beats.append(heart.beat)
  check(beats.max()>0.8 and beats.min()<0.1,'The heart beats during the whole duel')
- var turns=[]
- var drawn: int=heart.pictures
- for i in range(240):
-  heart.advance(1.0/60)
-  turns.append(heart.heart.rotation.y)
- check(turns.max()-turns.min()>0.3,'The heart sways, so its thickness is seen')
- check(heart.pictures-drawn<=170,'The camera of the heart draws less often than the screen')
+ var level=func():return heart.borders[1][0].material.get_shader_parameter('level')
+ heart.queue_redraw()
  game.reduced_motion=true
  heart.advance(0.03)
- var asked: int=heart.pictures
- var held: Vector3=heart.heart.rotation
- for i in range(30):heart.advance(0.03)
- check(heart.beat==0.0 and heart.pictures==asked and heart.heart.rotation==held,'Reduced motion keeps the heart still, without drawing it again')
+ heart.advance(0.03)
+ var still=[heart.material,heart.halo.material,heart.shoulders.material,heart.borders[0][0].material]
+ check(heart.beat==0.0 and still.all(func(skin):return skin.get_shader_parameter('clock')==0.0 and skin.get_shader_parameter('beat')==0.0),'Reduced motion keeps the crystal and its borders still')
  game.reduced_motion=false
  game.rules.players[1].health=18
  heart.advance(0.05)
  check(whole.call()==18,'Twelve of damage tears twelve shards at once')
  for i in range(60):heart.advance(0.05)
- check(heart.skins[0].get_shader_parameter('place')[29].w==0.0 and heart.skins[0].get_shader_parameter('place')[0].w==1.0,'A torn shard leaves the stone and the others stay')
  check(heart.gone.count(1.0)==12,'The torn shards disappear')
+ game.view.life_level[1]=18/30.0
+ heart.advance(0.05)
+ check(absf(level.call()-0.6)<0.01 and absf(heart.shoulders.material.get_shader_parameter('level')-0.6)<0.01,'The border is the life: it empties with the wound')
+ check(heart.case.visible,'The dark case is seen where the shards were')
  game.rules.players[1].health=21
  for i in range(60):heart.advance(0.05)
  check(whole.call()==21,'Healing brings shards back')
  game.rules.players[1].health=-4
  for i in range(60):heart.advance(0.05)
- check(heart.gone.count(1.0)==30,'Nothing is left at the defeat')
+ check(heart.gone.count(1.0)==30 and heart.beat==0.0,'Nothing is left at the defeat, and the heart stops')
  game.start_match()
  game.view.prepare()
  heart.advance(0.01)
@@ -414,7 +411,7 @@ func check_great_heart(game) -> void:
  check_heart_place(game)
  game.reduced_motion=calm
 
-# On any screen the jewel goes from side to side and hides no card, name or button.
+# On any screen the crystal goes from side to side and hides no card, name or button.
 func check_heart_place(game) -> void:
  var view=game.view
  var size: Vector2=game.logical_size
@@ -425,18 +422,17 @@ func check_heart_place(game) -> void:
   view.prepare()
   view.great_heart.advance(0.05)
   var heart: Rect2=view.layout.great_heart
-  check(absf(heart.size.x/heart.size.y-view.great_heart.SHAPE)<0.01,'The heart is never stretched')
+  check(absf(heart.size.x/heart.size.y-528.0/290.0)<0.01,'The heart is never stretched')
   check(heart.position.y>0 and heart.end.y<view.layout.slots[1][0].position.y,'The whole heart is seen above the creatures')
-  check(not heart.intersects(view.layout.settings) and heart.position.x>view.clock_rect().end.x,'The heart hides neither the corner nor the name of the rival')
-  var ends=[]
-  for wing in view.great_heart.wings:
-   var bounds: AABB=wing.mesh.get_aabb()
-   ends.append_array([wing.position.x+bounds.position.x+screen.x/2,wing.position.x+bounds.end.x+screen.x/2])
-   var low: float=view.great_heart.window.get_center().y-wing.position.y-bounds.position.y
-   check(low<view.layout.slots[1][0].position.y,'The wings end above the creatures: %.1f of %.1f'%[low,view.layout.slots[1][0].position.y])
-  check(ends.min()<screen.x*0.11 and ends.max()>screen.x*0.89,'The wings reach both borders')
+  var stone=Array(view.great_heart.outline).map(func(point):return view.great_heart.place(point))
+  check(not stone.any(func(point):return view.layout.settings.has_point(point) or view.clock_rect().has_point(point)),'The heart hides neither the corner nor the name of the rival')
+  var bounds: AABB=view.great_heart.shoulders.mesh.get_aabb()
+  check(bounds.position.x<screen.x*0.05 and bounds.end.x>screen.x*0.95 and bounds.end.y<view.layout.slots[1][0].position.y,'The shoulders reach both borders, above the creatures')
+  var line: Dictionary=view.life_border(1,0)
+  check(bounds.grow(2).has_point(Vector3(line.points[0].x,line.points[0].y,0)),'The border is born inside the shoulder')
+  check(line.points[-1].distance_to(view.life_border(0,0).points[-1])<screen.y*0.05,'Both borders meet at the river')
   game.selected_attacker=-1
-  check(game.target_at(Vector2(screen.x*0.2,screen.y*0.19))=={'side':1,'hero':true},'The wings are part of the target')
+  check(game.target_at(Vector2(screen.x*0.2,screen.y*0.19))=={'side':1,'hero':true},'The shoulders are part of the target')
  game.logical_size=size
  game.portrait=upright
  view.prepare()

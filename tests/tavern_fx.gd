@@ -201,6 +201,10 @@ func check_life_border(game) -> void:
   var right=game.view.life_border(side,0)
   var left=game.view.life_border(side,1)
   var gate: Vector2=right.points[-1]
+  # It leaves from the heart of its owner, with no gap.
+  var root: Rect2=layout.great_heart.grow_individual(layout.w,8,layout.w,8) if side==1 else Rect2(layout.life[0],Vector2.ZERO).grow(70*layout.life_scale[0])
+  if not root.has_point(right.points[0]):
+   push_error('Each life border must be born from its heart');failures+=1
   if absf(gate.y/layout.h-0.4475)>0.05 or absf(gate.x+left.points[-1].x-layout.w)>1 or absf(right.total-left.total)>1:
    push_error('Each life bar must run both sides up to the middle of the arena');failures+=1
 
@@ -569,7 +573,7 @@ func check_environment(game) -> void:
  game.parallax_contact=true
  game.pointer=game.logical_size*Vector2(0.8,0.5)
  game.view.tick(0.2)
- if room.offset.x<=0 or room.back.position.x>=room.middle.position.x or room.front.position.x<=room.middle.position.x:
+ if room.offset.x<=0 or room.back.position.x>=room.middle.position.x:
   push_error('Touch must shift scenery layers without moving the board');failures+=1
  game.parallax_contact=false
  game.view.begin({'kind':'card','card_kind':'spell','element':'fire'})
