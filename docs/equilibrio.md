@@ -117,7 +117,7 @@ Medido com `balance_sim.gd` no modo `starter` (baralho inicial contra os seis ri
 | Defesa de 3 sem recarga, 60% dos golpes | 97,9% | 84 s |
 | Versão atual (defesa de 2, recarga de 8 s), tentando 60% | 80,8% | |
 
-A recarga existe por causa da quarta linha: sem ela, a defesa decidia o duelo sozinha. O custo de energia da defesa antecipada não entra na simulação, que trata todas como perfeitas. A IA ataca com mais frequência na simulação do que no jogo; os números comparam versões, não preveem a taxa de vitória de uma pessoa.
+A recarga existe por causa da quarta linha: sem ela, a defesa decidia o duelo sozinha. No jogo, como na simulação, toda defesa é grátis e tira 2; o instante exato não dá vantagem. A simulação não mede o aviso de 1,4 s, que facilita acertar a defesa e evitar golpes. A IA ataca com mais frequência na simulação do que no jogo; os números comparam versões, não preveem a taxa de vitória de uma pessoa.
 
 ```sh
 godot --headless --path godot --script "$PWD/scripts/balance_sim.gd" -- 1200 5 /tmp/a.csv starter 60

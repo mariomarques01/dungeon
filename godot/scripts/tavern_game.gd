@@ -598,8 +598,26 @@ func order_waits() -> bool:
 
 # The rival shows its attack before it happens. Removing, freezing or stunning the
 # attacker in that time avoids the blow; the cadence of the rival stays the same.
-const INTENT_SECONDS=0.9
+# With the flight of the blow there are 1.74 s to see it, decide and touch.
+const INTENT_SECONDS=1.4
+# A creature that recovers late still gives this much notice.
+const MIN_INTENT_SECONDS=0.9
+# Until the first defence, the rival waits longer while the player reads the hint.
+const LESSON_SECONDS=1.4
+const LESSONS=3
+var lessons=0
 var rival_intent={}
+
+func announce(plan: Dictionary) -> void:
+ rival_intent=plan
+ rival_elapsed=minf(rival_elapsed,rival_interval()-MIN_INTENT_SECONDS)
+ if not profile.guard_seen and guard_left<=0 and not tutorial_visible and lessons<LESSONS:
+  lessons+=1
+  rival_elapsed-=LESSON_SECONDS
+  notify('Ataque! Toque no escudo para tirar 2 do golpe.')
+  toast_time=INTENT_SECONDS+LESSON_SECONDS
+ plan.total=rival_interval()-rival_elapsed+ATTACK_IMPACT
+ audio_engine.play('grab',-9.0,0.72,{'event':'rival_intent'})
 
 # Who awakens, and how long until it happens. The room announces it first.
 const AWAKEN_SECONDS=1.6
@@ -651,41 +669,46 @@ func advance_phase(delta: float) -> void:
    happen(rules.storm_strike,{'kind':'storm','id':'storm','side':-1,'element':'wind','fx':'storm','origin':view.layout.board_zone.get_center(),'destination':view.layout.board_zone.get_center()})
 
 # ------------------------------------------------------------------ defence
-# Tapping the target of a rival's blow defends it. It costs energy while the blow is only
-# announced; at the instant of the blow it is free. Then the shield recharges.
+# One rule: a touch on the shield takes 2 from the blow of the rival, always for free. Then
+# the defence recharges. The exact instant is only celebrated, it gives nothing more.
 const PERFECT_SECONDS=0.10
 var guard_left=0.0
 var duel_guards=0
 var duel_perfect=0
 var duel_best=0
 
+# Every blow of the rival on its way, the nearest first.
+func incoming_blows() -> Array:
+ var blows: Array=active_actions.filter(func(a):return a.kind=='attack' and a.side==1 and not a.resolved)
+ blows.sort_custom(func(a,b):return blow_left(a)<blow_left(b))
+ if not rival_intent.is_empty():blows.append(rival_intent)
+ return blows
+
 # The blow of the rival that is coming to this target: the announced plan or the action.
 func incoming_blow(target: Dictionary) -> Dictionary:
  if target.is_empty() or int(target.side)!=0:return {}
- for action in active_actions:
-  if action.kind=='attack' and action.side==1 and not action.resolved and same_target(action.target,target):return action
- if not rival_intent.is_empty() and same_target(rival_intent.target,target):return rival_intent
+ for blow in incoming_blows():
+  if same_target(blow.target,target):return blow
  return {}
 
 func same_target(a: Dictionary,b: Dictionary) -> bool:
  return a.get('side')==b.get('side') and a.get('hero',false)==b.get('hero',false) and int(a.get('uid',-1))==int(b.get('uid',-1))
 
+# Seconds until the contact.
+func blow_left(blow: Dictionary) -> float:
+ return maxf(0.0,blow.impact-blow.age if blow.has('age') else rival_interval()-rival_elapsed+ATTACK_IMPACT)
+
 func perfect_moment(blow: Dictionary) -> bool:
  return blow.has('age') or rival_interval()-rival_elapsed<=PERFECT_SECONDS
 
-# Returns whether the tap was a defence, valid or not.
+func can_guard(blow: Dictionary) -> bool:
+ return guard_left<=0 and not blow.is_empty() and not blow.has('guard') and not rules.done
+
+# Returns whether the touch raised the defence.
 func try_guard(target: Dictionary) -> bool:
  var blow=incoming_blow(target)
- if blow.is_empty() or blow.has('guard') or rules.done:return false
- if guard_left>0:
-  notify('Defesa recarregando: %d s.'%ceili(guard_left))
-  return true
+ if not can_guard(blow):return false
  var perfect=perfect_moment(blow)
- if not perfect:
-  if rules.players[0].mana-reserved_energy(0)<Rules.GUARD_COST:
-   notify('Defender antes do golpe custa 1 de energia.')
-   return true
-  rules.players[0].mana-=Rules.GUARD_COST
  blow.guard=Rules.GUARD_AMOUNT
  blow.perfect=perfect
  guard_left=Rules.GUARD_SECONDS
@@ -696,14 +719,52 @@ func try_guard(target: Dictionary) -> bool:
  vibrate(18)
  if not profile.guard_seen:
   profile.guard_seen=true
+  toast_time=0
   save_profile()
  return true
 
+# The fixed button and the space bar: the nearest blow.
+func guard_nearest() -> bool:
+ for blow in incoming_blows():
+  if try_guard(blow.target):return true
+ return false
+
+func press_guard_button() -> void:
+ if guard_nearest():return
+ var blows=incoming_blows()
+ # A second tap on a blow that is already defended says nothing.
+ if blows.any(func(blow):return blow.has('guard')):return
+ if guard_left>0:
+  view.guard.deny()
+  notify('Defesa recarregando: %d s.'%ceili(guard_left))
+ elif blows.is_empty():notify('Defesa pronta. Quando o rival atacar, toque aqui ou no escudo.')
+
+# The threatened target under this point. Around it there is a margin for the finger, but
+# never over another creature or over the hand.
+func threatened_at(point: Vector2) -> Dictionary:
+ # In landscape the shield of the heart hangs over the top of the hand.
+ for blow in incoming_blows():
+  if blow.target.get('hero',false) and can_guard(blow) and view.guard.shield_rect(blow.target).has_point(point):return blow.target
+ if hand_at(point)>=0:return {}
+ var exact=target_at(point)
+ if exact.has('uid'):return exact if can_guard(incoming_blow(exact)) else {}
+ for blow in incoming_blows():
+  if can_guard(blow) and view.guard.touch_area(blow.target).has_point(point):return blow.target
+ return {}
+
+# The defence goes back when the blow will not come or when the touch was an attack order.
+func return_guard(blow: Dictionary) -> void:
+ if not blow.has('guard'):return
+ guard_left=0.0
+ duel_guards-=1
+ if blow.perfect:duel_perfect-=1
+ blow.erase('guard')
+ blow.erase('perfect')
+ view.guard.lower(blow.target)
+
 # A plan that will not happen gives back its defence.
 func drop_intent() -> void:
- if rival_intent.has('guard'):
-  guard_left=0.0
-  if not rival_intent.perfect:rules.players[0].mana=mini(10,int(rules.players[0].mana)+Rules.GUARD_COST)
+ return_guard(rival_intent)
  rival_intent={}
 
 func advance_rival() -> void:
@@ -722,9 +783,7 @@ func advance_rival() -> void:
  elif rival_elapsed>=rival_interval()-INTENT_SECONDS and rival_elapsed<rival_interval():
   var plan=rules.ai_attack(target_locked)
   if not plan.is_empty():
-   rival_intent=plan
-   if not profile.guard_seen and guard_left<=0 and not tutorial_visible:notify('Toque no alvo para defender. No instante do golpe é grátis!')
-   audio_engine.play('grab',-9.0,0.72,{'event':'rival_intent'})
+   announce(plan)
  if rival_elapsed<rival_interval():return
  if not rival_intent.is_empty():
   # A target in the middle of its own blow is awaited for a moment.
@@ -850,7 +909,7 @@ func _process(delta: float) -> void:
   selected_attacker=-1
  if drag.get('kind','')=='unit' and not player_attack_readiness(drag.uid).ok:
   drag={};press={}
- if not press.is_empty() and drag.is_empty() and clock-float(press.time)>0.6 and press.kind in ['card','unit','collection']:
+ if not press.is_empty() and drag.is_empty() and clock-float(press.time)>0.6 and not press.get('guarded',false) and press.kind in ['card','unit','collection']:
   inspect_id=press.id;press={};selected_card=-1;selected_attacker=-1
  view.prepare();overlay.queue_redraw()
  if backdrop_screen!=screen:
@@ -979,7 +1038,14 @@ func _input(event: InputEvent) -> void:
   if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:dialog.close()
   return
  if event is InputEventScreenTouch:
-  if event.index!=0:return
+  if event.index!=0:
+   # A second finger can defend while the first one drags.
+   if event.pressed and screen=='battle' and panel.is_empty() and inspect_id.is_empty() and not rules.done:
+    var point: Vector2=board_transform.affine_inverse()*event.position
+    if view.guard.button_rect().grow(10).has_point(point):press_guard_button()
+    else:try_guard(threatened_at(point))
+    get_viewport().set_input_as_handled()
+   return
   pointer=board_transform.affine_inverse()*event.position
   if event.canceled:
    drag={};press={};selected_attacker=-1;parallax_contact=false
@@ -1009,8 +1075,7 @@ func _input(event: InputEvent) -> void:
   pointer=board_transform.affine_inverse()*event.position;pointer_move()
  elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE and screen=='battle' and panel.is_empty() and inspect_id.is_empty():
   # The keyboard defends whatever is about to be hit, the nearest blow first.
-  for action in active_actions+[rival_intent]:
-   if action.has('target') and action.get('side',1)==1 and action.get('kind','attack')=='attack' and not action.get('resolved',false) and try_guard(action.target):break
+  guard_nearest()
   get_viewport().set_input_as_handled()
  elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
   escape()
@@ -1033,6 +1098,12 @@ func pointer_down() -> void:
  for i in range(view.buttons.size()-1,-1,-1):
   var item=view.buttons[i]
   if not panel.is_empty() and item.id not in PANEL_BUTTONS[panel]:continue
+  if item.id=='guard':
+   # The defence answers to the touch, not to the release.
+   if item.rect.grow(10).has_point(pointer):
+    press_guard_button()
+    return
+   continue
   if item.rect.has_point(pointer):
    if item.enabled:
     if item.id=='power' and screen=='battle':press={'kind':'power','origin':item.rect.get_center(),'time':clock}
@@ -1054,6 +1125,13 @@ func pointer_down() -> void:
    if item.rect.has_point(pointer):press={'kind':'collection','id':item.id,'time':clock};return
   return
  if screen!='battle' or rules.done:return
+ # A threatened target defends at once, unless the selected card can be cast on it.
+ var threatened=threatened_at(pointer)
+ var casting: bool=selected_card>=0 and cards[rules.players[0].hand[selected_card]].get('target','none')!='none' and rules.can_play(0,selected_card,threatened).ok
+ if not threatened.is_empty() and not casting and try_guard(threatened):
+  # A creature keeps its drag: leaving the card turns the touch into an attack order.
+  if threatened.has('uid'):press={'kind':'unit','uid':int(threatened.uid),'id':rules.find_unit(0,int(threatened.uid)).id,'origin':view.target_center(threatened),'time':clock,'guarded':true}
+  return
  var index=hand_at(pointer)
  if index>=0:
   if card_locked(0,index):notify('Carta em ação.');return
@@ -1061,8 +1139,9 @@ func pointer_down() -> void:
   audio_engine.play('lift',-3.0,randf_range(0.95,1.06))
   press={'kind':'card','index':index,'id':rules.players[0].hand[index],'origin':pointer,'time':clock};return
  var target=target_at(pointer)
- # A creature that can still act keeps its drag: its defence waits for the release.
- if selected_card<0 and selected_attacker<0 and (target.get('hero',false) or not player_attack_readiness(int(target.get('uid',-1))).ok) and try_guard(target):return
+ if selected_card<0 and selected_attacker<0 and target.get('hero',false) and not incoming_blow(target).is_empty():
+  press_guard_button()
+  return
  if selected_card>=0:
   var selected=selected_card;selected_card=-1
   if cards[rules.players[0].hand[selected]].kind=='minion' and view.layout.player_drop.has_point(pointer):request_play(selected,{},drop_position(pointer))
@@ -1084,7 +1163,17 @@ func pointer_down() -> void:
   elif unit:inspect_id=unit.id
  elif target.is_empty() or (int(target.side)==1 and not view.layout.enemy_hero.has_point(pointer)):view.stage.poke(pointer)
 
+# Whether the finger is still on the creature it has just defended.
+func on_guarded(held: Dictionary) -> bool:
+ return held.get('guarded',false) and view.bounds_of({'side':0,'uid':int(held.uid)}).grow(14).has_point(pointer)
+
 func pointer_move() -> void:
+ if press.get('guarded',false):
+  # A shaky tap is still a defence. Only leaving the card with a creature that can attack
+  # is an order: it returns the shield, if the blow has not come yet.
+  if on_guarded(press) or not player_attack_readiness(int(press.uid)).ok:return
+  return_guard(incoming_blow({'side':0,'uid':int(press.uid)}))
+  press.guarded=false
  hover_card=hand_at(pointer) if screen=='battle' and press.is_empty() else -1
  if press.is_empty() or not drag.is_empty():return
  if press.kind in ['card','unit','power'] and pointer.distance_to(press.origin)>10:
@@ -1115,7 +1204,7 @@ func pointer_up() -> void:
   elif released.kind=='unit':request_attack(int(released.uid),assisted_target(pointer,func(t):return rules.can_aim(0,int(released.uid),t).ok))
   elif released.kind=='power':request_power(assisted_target(pointer,func(t):return rules.can_power(0,t).ok))
   return
- if held.is_empty():return
+ if held.is_empty() or held.get('guarded',false):return
  match held.kind:
   'button':activate_button(held.id)
   'collection','collection_add':cycle_card(held.id)
@@ -1130,7 +1219,6 @@ func pointer_up() -> void:
   'unit':
    var ready=player_attack_readiness(held.uid)
    tutorial_visible=false
-   if try_guard({'side':0,'uid':int(held.uid)}):return
    if ready.ok:
     selected_attacker=int(held.uid)
     audio_engine.play('grab',-3.0,randf_range(0.95,1.05))
@@ -1311,7 +1399,7 @@ func start_match(stage: int=-1) -> void:
   rules.start(profile.deck,rules.campaign_deck(stage),qa_seed,true)
   rules.prepare_stage(stage)
  else:rules.start(profile.deck,rules.rival_deck(opponent_id),qa_seed,true)
- view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={};awakening={};guard_left=0.0;duel_guards=0;duel_perfect=0;duel_best=0
+ view.reset_effects();view.scenery=[];queued={};queued_attacks.clear();rival_intent={};awakening={};guard_left=0.0;lessons=0;duel_guards=0;duel_perfect=0;duel_best=0
  rules.opponent=opponent_id
  view.vfx.warm_up()
  view.open_duel()
@@ -1382,6 +1470,7 @@ func resolve_action(action: Dictionary) -> void:
    else:result=rules.power(action.side,action.target)
  if not result.ok:
   if action.side==0:notify('Ação cancelada: '+str(result.reason))
+  return_guard(action)
   action.duration=action.age
   return
  action.impact_points=[]
@@ -1582,7 +1671,9 @@ func play_events(events: Array,element: String,before: Array=[],action: Dictiona
 func rival_action() -> void:
  var plan=rules.ai_attack(target_locked)
  if not plan.is_empty():
-  request_attack(plan.uid,plan.target,1)
+  # No blow comes without a warning.
+  rival_elapsed=rival_interval()
+  announce(plan)
   return
  if rules.ai_saving():return
  plan=rules.ai_play(target_locked,card_locked)

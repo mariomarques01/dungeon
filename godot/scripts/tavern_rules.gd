@@ -53,7 +53,6 @@ var opponent=-1
 # Defending a blow of the rival takes this much from it. The recharge makes the player choose
 # which blow to stop; see docs/equilibrio.md for the measures behind the numbers.
 const GUARD_AMOUNT=2
-const GUARD_COST=1
 const GUARD_SECONDS=8.0
 var cards: Dictionary
 var players: Array=[]

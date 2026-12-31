@@ -106,6 +106,7 @@ const VERSUS_SECONDS=1.55
 const VERSUS_CLASH=0.34
 var versus={}
 var table
+var guard
 # Crystals of energy on their way: from the bar to the card, or from a gift to the bar.
 var crystals=[]
 var echo_wait={}
@@ -242,7 +243,7 @@ const Vfx=preload("res://scripts/tavern_vfx.gd")
 const FRAME_SIZE=Vector2(400,597)
 const ELEMENT_ORDER=['fire','water','earth','wind','nature']
 const UI_CELLS=['cost','heart','attack','armor','fire','water','earth','wind','nature','entry','skull','claws','rune','poison','life','swift','frost','burst','shield','eye','crystal','plus','sword']
-const EFFECT_ICONS={'damage':'burst','aoe':'burst','splash':'burst','frost':'frost','blizzard':'frost','heal':'plus','armor':'shield','missiles':'rune','draw':'eye','weaken':'claws','buff':'sword','buff_attack':'sword','destroy':'skull','summon_wolves':'claws','mana':'crystal'}
+const EFFECT_ICONS={'damage':'burst','aoe':'burst','splash':'burst','frost':'frost','blizzard':'frost','heal':'plus','armor':'plate','missiles':'rune','draw':'eye','weaken':'claws','buff':'sword','buff_attack':'sword','destroy':'skull','summon_wolves':'claws','mana':'crystal'}
 const ROYAL_ARENA = preload("res://tavern_assets/royal/arena.webp")
 const CARD_RATIO=0.67
 const UNIT_NORMAL=0
@@ -426,7 +427,7 @@ const WORD_PATIENCE=1.0
 var waiting_words=[]
 
 func urgent(record: Dictionary) -> bool:
- return record.has('kind') or ['DEFESA','PERFEITA','ATAQUE EVITADO','QUEDA'].any(func(start):return record.text.begins_with(start))
+ return record.has('kind') or ['BARROU','PERFEITA','ATAQUE EVITADO','QUEDA'].any(func(start):return record.text.begins_with(start))
 
 # The same word over a whole row is a single piece of news.
 func room_for_words(word: String) -> bool:
@@ -453,7 +454,7 @@ func add_number(record: Dictionary) -> void:
   label.add_theme_constant_override('shadow_offset_x',1)
   label.add_theme_constant_override('shadow_offset_y',1)
   label.z_index=8
-  vfx.top.add_child(label)
+  vfx.words.add_child(label)
  else:label=free_numbers.pop_back()
  record.sprite=label
  floats.append(record)
@@ -500,7 +501,7 @@ func animate_number(record: Dictionary) -> void:
  if not game.reduced_motion:
   tween.tween_property(label,'position:y',label.position.y-47*1.25,1.25)
   label.pivot_offset=Vector2(140,font_size*0.7)
-  label.scale=Vector2.ONE*(1.3 if crowded else 1.75)
+  label.scale=Vector2.ONE*(1.3 if crowded or record.has('calm') else 1.75)
   tween.tween_property(label,'scale',Vector2.ONE,0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
  record.tween=tween
  if record.age>0:tween.custom_step(record.age)
@@ -570,6 +571,7 @@ func reset_effects() -> void:
  cutin.clear()
  versus.clear()
  table.reset()
+ guard.clear()
  great_heart.reset()
  life_level=[1.0,1.0]
  life_trail=[1.0,1.0]
@@ -592,6 +594,7 @@ func _init(owner) -> void:
  room=ArenaRoom.new()
  game.art_layer.add_child(room)
  table=preload('res://scripts/tavern_table.gd').new(self)
+ guard=preload('res://scripts/tavern_guard.gd').new(self)
  game.art_layer.add_child(table)
  great_heart=preload('res://scripts/tavern_heart.gd').new(self)
  game.art_layer.add_child(great_heart)
@@ -691,6 +694,7 @@ func tick(delta: float) -> void:
  room.configure(game.logical_size,game.arena_theme,game.portrait,game.screen=='battle')
  room.advance(delta,game.environment_lean(),game.reduced_motion,clock)
  table.advance(delta*game.speed)
+ guard.advance(delta*game.speed)
  advance_call(delta)
  var lit=game.screen=='battle' and not game.reduced_motion
  if lit and torches.is_empty():
@@ -951,6 +955,7 @@ func prepare() -> void:
    button('exchange',exchange_rect,'Trocar · 1 energia',state.players[0].mana>=1 and not state.players[0].deck.is_empty())
   button('combo',combo_rect(),'Combo')
   button('clock',clock_rect(),'')
+  button('guard',guard.button_rect(),'Defesa')
   button('power',layout.power,'1 DANO\n2 ENERGIA',not game.power_locked(0,'power') and not state.players[0].power_used and state.players[0].mana>=2)
  elif game.screen=='home': prepare_home()
  elif game.screen=='collection': prepare_collection()
@@ -1441,16 +1446,12 @@ func phase_changed(phase: int) -> void:
  stage.quicken(phase)
 
 # The defence appears on the tap; its result is read on the contact.
-func raise_guard(blow: Dictionary,perfect: bool) -> void:
- var at=target_center(blow.target)
- if game.reduced_motion:return
- var from=target_center({'side':1,'uid':int(blow.uid)})
- var way=(at-from).normalized()
- if blow.target.get('hero',false):vfx.signs.guard_hero(at,way,0.0)
- elif unit_views.has(int(blow.target.uid)):
-  var info=unit_views[int(blow.target.uid)]
-  vfx.signs.brace(info.unit.id,info.rect,way,0.0)
- vfx.quad(Vfx.RING,at,Vector2.ONE*(300 if perfect else 220),0.30,'gold')
+func raise_guard(blow: Dictionary,_perfect: bool) -> void:
+ guard.raise()
+ if game.reduced_motion or blow.target.get('hero',false) or not unit_views.has(int(blow.target.uid)):return
+ var way=(target_center(blow.target)-target_center({'side':1,'uid':int(blow.uid)})).normalized()
+ var info=unit_views[int(blow.target.uid)]
+ vfx.signs.brace(info.unit.id,info.rect,way,0.0)
 
 func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
  if not game.reduced_motion and action.get('kind','')=='card':
@@ -1505,7 +1506,9 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
    add_number({'position':Vector2(layout.w/2,layout.h*0.452+50),'text':'COMBO DE %s · %s'%[ELEMENT_NAMES[event.element].to_upper(),Rules.RESONANCE_NAMES[event.element]],'color':element_color(event.element).lightened(0.35),'age':0.0})
   elif kind=='guard':
    if event.perfect and not game.reduced_motion:freeze_left=maxf(freeze_left,0.11)
-   if event.target.get('hero',false):add_number({'position':target_center(event.target)-Vector2(0,62),'text':'DEFESA PERFEITA −%d'%event.amount if event.perfect else 'DEFESA −%d'%event.amount,'color':Color('fff0a8') if event.perfect else Color('cfe4ff'),'age':0.0})
+   var barred: Rect2=guard.shield_rect(event.target)
+   guard.hit(event.target,(action.destination-action.origin).normalized(),event.perfect)
+   add_number({'position':Vector2(barred.get_center().x,barred.end.y+12),'text':('PERFEITA! BARROU %d' if event.perfect else 'BARROU %d')%event.amount,'color':Color('ffe27a') if event.perfect else Color('bfe6ff'),'age':0.0,'calm':true})
   elif kind=='mana' and int(event.get('side',1))==0:gain_crystals(target_center({'side':0,'hero':true}),int(event.amount))
   elif kind=='insight':
    add_number({'position':target_center({'side':event.side,'hero':true})-Vector2(0,60),'text':'PRÓXIMAS 2 CARTAS −2','color':Color('d9c2ff'),'age':0.0})
@@ -1548,7 +1551,7 @@ func ingest(events: Array,before: Array,action: Dictionary={}) -> void:
    if kind in ['damage','heal']:
     accumulate(event,at,color)
    elif not event.get('target',{}).has('uid'):
-    var label='+'+str(event.get('amount',0))+' ARMADURA' if kind=='armor' else 'DESTRUÍDO' if kind=='destroy' else '+%d ENERGIA'%event.get('amount',1) if kind=='mana' else '−1 ENERGIA' if kind=='sap' else 'COMPRA' if kind=='draw' else '+'+str(event.get('amount',0)) if kind=='buff' else 'ESCUDO ROMPIDO' if kind=='shield_break' else 'GELO' if kind=='freeze' else '−'+str(event.get('amount',0)) if kind=='debuff' else 'BLOQUEOU '+str(event.get('amount',0))
+    var label='+'+str(event.get('amount',0))+' ARMADURA' if kind=='armor' else 'DESTRUÍDO' if kind=='destroy' else '+%d ENERGIA'%event.get('amount',1) if kind=='mana' else '−1 ENERGIA' if kind=='sap' else 'COMPRA' if kind=='draw' else '+'+str(event.get('amount',0)) if kind=='buff' else 'ESCUDO ROMPIDO' if kind=='shield_break' else 'GELO' if kind=='freeze' else '−'+str(event.get('amount',0)) if kind=='debuff' else 'ARMADURA −'+str(event.get('amount',0))
     add_number({'position':at,'text':label,'color':color,'age':0.0,'element':element,'id':action.get('id','')})
    var particle={'kind':kind,'amount':event.get('amount',0),'position':at,'target':event.get('target',{}).duplicate(),'color':color,'age':0.0,'element':element,'id':action.get('id','')}
    particle.fx=visual
@@ -1589,7 +1592,6 @@ func status_word(event: Dictionary) -> Array:
  match event.kind:
   'buff':return ['+%d/+%d'%[amount,amount] if event.get('vital',false) else '+%d ATAQUE'%amount,Color('9dffa6')]
   'debuff':return ['−%d ATAQUE'%amount,Color('ffb27a')]
-  'guard':return ['PERFEITA −%d'%amount if event.perfect else 'DEFESA −%d'%amount,Color('fff0a8') if event.perfect else Color('cfe4ff')]
   'haste':return ['PRONTA',Color('c9d4ff')]
   'freeze':return ['CONGELADA',Color('a6e8ff')]
   'stun':return ['ATORDOADA',Color('ffe37a')]
@@ -1877,6 +1879,9 @@ func frame_region(card: Dictionary) -> Rect2:
  return Rect2(Vector2(column*404,0 if card.kind=='minion' else 600),FRAME_SIZE)
 
 func ui_icon(icon: String,at: Vector2,size: float,tint=Color.WHITE) -> void:
+ if icon=='plate':
+  guard.plate(at,size,tint)
+  return
  var cell=UI_CELLS.find(icon)
  canvas.draw_texture_rect_region(CARD_UI,Rect2(at-Vector2.ONE*size/2,Vector2.ONE*size),Rect2(Vector2(cell%15,cell/15)*132+Vector2(0,1520),Vector2(128,128)),tint)
 
@@ -1885,7 +1890,7 @@ func ability_icon(card: Dictionary) -> String:
  var keys: Array=card.get('keywords',[])
  if card.has('on_attack') or card.has('on_kill') or card.get('ambush',false):return 'claws'
  if card.has('spellpower'):return 'rune'
- if card.has('table_guard'):return 'shield'
+ if card.has('table_guard'):return 'plate'
  if card.has('battlecry'):return 'entry'
  if 'poison' in keys:return 'poison'
  if 'windfury' in keys:return 'swift'
@@ -1962,9 +1967,8 @@ func paint_card(id: String,rect: Rect2,angle=0.0,tint=Color.WHITE,_show_cost=tru
   outlined(str(int(card.health)),Rect2(corner+Vector2(4,24)*k,Vector2(100,60)*k),int(58*k),tint)
   ui_icon('attack',corner+Vector2(58,543)*k,124*k,tint)
   outlined(str(int(card.attack)),Rect2(corner+Vector2(8,512)*k,Vector2(100,62)*k),int(58*k),tint)
-  var guarded=1 if 'shield' in card.get('keywords',[]) else 0
-  ui_icon('armor',corner+Vector2(343,543)*k,104*k,tint if guarded else tint*Color(0.62,0.62,0.68,1))
-  outlined(str(guarded),Rect2(corner+Vector2(293,508)*k,Vector2(100,62)*k),int(50*k),tint)
+  # The Celestial Shield is a yes or a no: an emblem without a number, only on who has it.
+  if 'shield' in card.get('keywords',[]) and icon!='shield':ui_icon('shield',corner+Vector2(345,545)*k,92*k,tint)
  ui_icon(Rules.canonical_element(card.element),corner+Vector2(350,52)*k,88*k,tint)
  var cost=int(card.cost) if face_cost<0 else face_cost
  ui_icon('cost',corner+Vector2(200,44)*k,104*k,tint)
@@ -1998,13 +2002,9 @@ func paint_unit_face(unit: Dictionary,size: Vector2,attack: int) -> void:
  var attack_at=Vector2(big*0.38,size.y-big*0.36)
  ui_icon('attack',attack_at,big*1.10)
  outlined(str(attack),Rect2(attack_at-Vector2(big*0.45,big*0.32),Vector2(big*0.9,big*0.62)),int(big*0.56),Color('9dffa6') if attack>int(card.attack) else Color('ff9c8c') if attack<int(card.attack) else Color.WHITE)
- if unit.shield:
-  var shield_at=Vector2(size.x-big*0.34,size.y-big*0.36)
-  ui_icon('armor',shield_at,big*0.92)
-  outlined('1',Rect2(shield_at-Vector2(big*0.45,big*0.34),Vector2(big*0.9,big*0.62)),int(big*0.48))
- else:
-  var icon=ability_icon(card)
-  if not icon.is_empty():ui_icon(icon,Vector2(size.x-unit_size*0.17,size.y-unit_size*0.17),unit_size*0.31)
+ # The Celestial Shield is the golden frame around the card; it needs no number here.
+ var icon=ability_icon(card)
+ if icon!='shield' and not icon.is_empty():ui_icon(icon,Vector2(size.x-unit_size*0.17,size.y-unit_size*0.17),unit_size*0.31)
 
 func paint_inspect() -> void:
  var card_rect=inspect_rect()
@@ -2130,51 +2130,6 @@ func bounds_of(target: Dictionary) -> Rect2:
  if unit_views.has(int(target.get('uid',-1))):return unit_views[int(target.uid)].rect
  return Rect2(target_center(target)-Vector2.ONE*50,Vector2.ONE*100)
 
-# The invitation to defend, or the shield that is already up.
-func paint_guard(blow: Dictionary,now: bool) -> void:
- var bounds=bounds_of(blow.target)
- var guarded: bool=blow.has('guard')
- if not guarded and game.guard_left>0:
-  # Recharging: a quiet mark, so nobody expects a defence that will not come.
-  var small=Rect2(Vector2(bounds.get_center().x-31,bounds.position.y-(4 if game.portrait else 22) if blow.target.get('hero',false) else bounds.end.y-12),Vector2(62,26))
-  canvas.draw_style_box(style(Color(0.07,0.07,0.11,0.86),Color('6b7488'),8,1),small)
-  ui_icon('shield',small.position+Vector2(15,13),21,Color(0.55,0.58,0.68))
-  outlined('%d s'%ceili(game.guard_left),Rect2(small.position+Vector2(25,2),small.size-Vector2(29,4)),17,Color('b9c2d6'))
-  return
- var gold=Color('ffd84a')
- var rim=gold if now or guarded else Color('9fc4ff')
- if now or guarded:
-  for band in range(3):canvas.draw_style_box(style(Color.TRANSPARENT,Color(rim,0.95-band*0.28),int(card_radius(bounds))+4+band*4,4),bounds.grow(5+band*4))
- var width=clampf(bounds.size.x*0.98,104,150)
- var top=bounds.position.y-(4 if game.portrait else 22) if blow.target.get('hero',false) else bounds.end.y-14
- var tag=Rect2(Vector2(bounds.get_center().x-width/2,top),Vector2(width,31))
- canvas.draw_style_box(style(Color('7a4a08') if now and not guarded else Color('1c2748'),rim,9,2),tag)
- ui_icon('shield',tag.position+Vector2(17,15),27)
- var label='−%d'%int(blow.guard) if guarded else 'AGORA!' if now else 'DEFENDER 1'
- outlined(label,Rect2(tag.position+Vector2(31,3),tag.size-Vector2(36,6)),21)
-
-func paint_blows() -> void:
- for action in game.active_actions:
-  if action.kind=='attack' and action.side==1 and not action.resolved:paint_guard(action,true)
-
-func paint_intent() -> void:
- paint_blows()
- var plan: Dictionary=game.rival_intent
- if plan.is_empty() or not unit_views.has(int(plan.uid)):return
- var from: Vector2=unit_views[int(plan.uid)].rect.get_center()
- var to=target_center(plan.target)
- var left=clampf((game.rival_interval()-game.rival_elapsed)/game.INTENT_SECONDS,0,1)
- var red=Color('ff3524')
- var bounds: Rect2=layout.player_hero if plan.target.get('hero',false) else unit_views[int(plan.target.uid)].rect if unit_views.has(int(plan.target.uid)) else Rect2(to-Vector2.ONE*50,Vector2.ONE*100)
- arrow(from,from.lerp(to,1.0 if game.reduced_motion else 0.25+0.75*smoothstep(0.0,0.45,1.0-left)),red)
- # The frame closes on the target as the blow comes nearer.
- var gap=0.0 if game.reduced_motion else 22.0*left
- for band in range(3):canvas.draw_style_box(style(Color.TRANSPARENT,Color(red,0.95-band*0.28),int(card_radius(bounds))+4+band*4,4),bounds.grow(5+gap+band*4))
- var loss=loss_on(1,{'kind':'unit','uid':plan.uid,'guard':plan.get('guard',0)},plan.target)
- if loss.get('text','')=='−0':loss.text='SEM DANO'
- if not loss.is_empty():paint_drag_result(loss,150.0 if loss.text=='SEM DANO' else 124.0)
- paint_guard(plan,game.perfect_moment(plan))
-
 # Orders already given, waiting for the creature or for the target.
 func paint_prepared() -> void:
  for order in game.queued_attacks:
@@ -2194,10 +2149,9 @@ func avoided(plan: Dictionary) -> void:
  var at=target_center(plan.target)
  add_number({'position':at-Vector2(0,46),'text':'ATAQUE EVITADO','color':Color('a7f4bf'),'age':0.0})
  if game.reduced_motion:return
- # The target relaxes its own guard; the hero lowers the hexagons.
+ # The creature relaxes its own guard; the shield of the defence comes down by itself.
  var saved=null if plan.target.get('hero',false) else game.rules.find_unit(0,int(plan.target.get('uid',-1)))
- if saved==null or saved.is_empty():vfx.signs.dome(at,300,0.70,'hero',1,Vector2.DOWN)
- else:vfx.signs.cook(vfx.signs.Recipes.GUARD.get(saved.id,[]),saved.id,at,Vector2.DOWN)
+ if saved:vfx.signs.cook(vfx.signs.Recipes.GUARD.get(saved.id,[]),saved.id,at,Vector2.DOWN)
 
 func paint_next_card(player: Dictionary) -> void:
  var next_id: String=game.rules.next_card(0)
@@ -2394,7 +2348,7 @@ func paint_life(side: int,player: Dictionary) -> void:
  life_number(at+Vector2(0,-4)*k,player.health,false,side,84*k)
  if player.armor>0:
   var armor_at=at+Vector2(128,62)*k
-  ui_icon('armor',armor_at,116*k)
+  ui_icon('plate',armor_at,116*k)
   life_number(armor_at+Vector2(0,-4)*k,player.armor,true,side,54*k)
 
 # Only the heart of the plate, cut along its rim, so it can grow over the still beam.
@@ -2599,7 +2553,8 @@ func paint_battle() -> void:
  paint_table_call()
  paint_attack_targets()
  paint_prepared()
- paint_intent()
+ guard.paint()
+ guard.paint_threat()
  if not game.reduced_motion:fx.trail()
  if not game.drag.is_empty():
   if game.drag.kind!='unit':paint_targets(game.drag)
@@ -2912,7 +2867,7 @@ func paint_button(info: Dictionary) -> void:
  var rect: Rect2=info.rect
  var enabled=info.enabled
  var primary=info.primary
- if info.id in ['opponent_tip','combo','clock']:return
+ if info.id in ['opponent_tip','combo','clock','guard']:return
  if info.id=='solar':
   var bar=energy_bar()
   canvas.draw_style_box(style(Color('703515'),Color('ffce60').lerp(Color.WHITE,0.25 if game.reduced_motion else 0.25+0.2*sin(clock*4)),8,2),bar)

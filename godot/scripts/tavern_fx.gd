@@ -96,6 +96,14 @@ func divine_frame(at: Vector2,radii: Vector2,alpha: float) -> void:
  for ring in [[0.0,Color(color,0.92*alpha),3.5],[-5.0,Color('fff4cf',0.45*alpha),1.5]]:
   var line=rounded(rect.grow(ring[0]),corner+ring[0])
   c.draw_polyline(line,ring[1],ring[2],true)
+ # A film of light over the card and a gem on each corner: no other frame has them.
+ c.draw_colored_polygon(rounded(rect,corner).slice(0,-1),Color(1,0.80,0.35,0.13*alpha))
+ var gem=clampf(radii.x*0.13,7,11)
+ for way in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+  var spot: Vector2=at+way*(radii-Vector2.ONE*corner*0.30)
+  for layer in [[gem*1.45,Color(0.30,0.16,0.02,0.9*alpha)],[gem,Color(color,alpha)],[gem*0.5,Color(1,1,0.94,alpha)]]:
+   var r: float=layer[0]
+   c.draw_colored_polygon(PackedVector2Array([spot+Vector2(0,-r),spot+Vector2(r,0),spot+Vector2(0,r),spot+Vector2(-r,0)]),layer[1])
  # A glint walks around the frame.
  var turn=-2.3 if v.game.reduced_motion else v.clock*1.1+at.x*0.01
  var shine=PackedVector2Array()
