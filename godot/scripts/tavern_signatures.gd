@@ -943,8 +943,7 @@ func parry(id: String,at: Vector2,way: Vector2) -> void:
  var out=way if way!=Vector2.ZERO else Vector2.DOWN
  var edge=at-out*unit_size().y*0.42
  if id.is_empty():
-  dome(at,360,0.62,'hero',1,out)
-  x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.45,'gold')
+  x.quad(Vfx.RAYS,at,Vector2.ONE*420,0.45,'gold',{'under':true})
  else:
   x.quad(CLASH,edge,Vector2.ONE*380,0.50,'gold',{'mode':index_of(id)})
   cook(Recipes.COUNTER.get(id,[]),id,edge,-out)
