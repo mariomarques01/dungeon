@@ -302,17 +302,19 @@ class HandFace extends Node2D:
  var card_size=Vector2.ZERO
  var affordable=true
  var cost=0
+ var raised=false
 
- func update(hand: Dictionary,can_pay: bool,shown_cost: int) -> void:
+ func update(hand: Dictionary,can_pay: bool,shown_cost: int,lifted: bool) -> void:
   rotation=hand.angle
   position=hand.rect.get_center()-(hand.rect.size/2).rotated(rotation)
-  if card_id==hand.id and card_size==hand.rect.size and affordable==can_pay and cost==shown_cost:return
+  if card_id==hand.id and card_size==hand.rect.size and affordable==can_pay and cost==shown_cost and raised==lifted:return
   var view=owner_view.get_ref()
   if view and (card_id!=hand.id or not material):material=view.vfx.card_material(hand.rect.size,hand.id)
   card_id=hand.id
   card_size=hand.rect.size
   affordable=can_pay
   cost=shown_cost
+  raised=lifted
   queue_redraw()
 
  func _draw() -> void:
@@ -321,7 +323,7 @@ class HandFace extends Node2D:
   var previous=view.canvas
   view.canvas=self
   view.face_cost=cost
-  view.paint_card(card_id,Rect2(Vector2.ZERO,card_size),0,Color.WHITE if affordable else Color('8f8a9c'),true)
+  view.paint_card(card_id,Rect2(Vector2.ZERO,card_size),0,Color.WHITE if affordable else Color('8f8a9c'),raised)
   view.face_cost=-1
   view.canvas=previous
 
@@ -413,8 +415,8 @@ func prepare_hand_faces() -> void:
   var missing=(target=='enemy_minion' and game.rules.players[1].board.is_empty()) or (target=='friendly_minion' and player.board.is_empty())
   hand.ready=not missing and not hand.full and player.play_delay<=0 and game.rules.card_cost(0,hand.id)<=player.mana
   hand.cost=game.rules.card_cost(0,hand.id)
-  hand_faces[hand.index].update(hand,hand.cost<=player.mana,hand.cost)
-  hand_faces[hand.index].z_index=105 if float(hand_lifts.get(hand.index,0))>0.15 else 70
+  hand_faces[hand.index].update(hand,hand.cost<=player.mana,hand.cost,float(hand_lifts.get(hand.index,0))>0.15)
+  hand_faces[hand.index].z_index=105 if float(hand_lifts.get(hand.index,0))>0.15 and game.inspect_id.is_empty() else 70
  for i in range(hand_faces.size()):
   hand_faces[i].visible=i<hand_views.size() and not (game.drag.get('kind','')=='card' and game.drag.index==i) and not in_flight(i)
 
@@ -1777,11 +1779,13 @@ func paint_overlay(c: CanvasItem) -> void:
 func card_radius(rect: Rect2) -> float:
  return maxf(2.0,minf(rect.size.x,rect.size.y)*0.084)
 
-func rounded_card_picture(picture: AtlasTexture,rect: Rect2,radius: float,tint: Color) -> void:
+func rounded_card_picture(picture: AtlasTexture,rect: Rect2,radius: float,tint: Color,from_top=false) -> void:
  var region=picture.region
  var scale_factor=maxf(rect.size.x/region.size.x,rect.size.y/region.size.y)
  var crop=rect.size/scale_factor
  var origin=region.get_center()-crop/2
+ # Faces are near the top of the paintings, right under the cost.
+ if from_top:origin.y=region.position.y
  var centers=[rect.position+Vector2.ONE*radius,Vector2(rect.end.x-radius,rect.position.y+radius),rect.end-Vector2.ONE*radius,Vector2(rect.position.x+radius,rect.end.y-radius)]
  var points=PackedVector2Array()
  var uv=PackedVector2Array()
@@ -1938,45 +1942,45 @@ func fit_lines(value: String,area: Vector2,largest: int) -> Array:
    break
  return fitted[key]
 
-func paint_card(id: String,rect: Rect2,angle=0.0,tint=Color.WHITE,_show_cost=true) -> void:
+# One layout for every card: the cost on top, a wide picture, the name, the rule and one medal.
+# The attack and the health only appear on the card that is being read, raised or held.
+func paint_card(id: String,rect: Rect2,angle=0.0,tint=Color.WHITE,stats=false) -> void:
  if rect.size.x<=0 or rect.size.y<=0:return
  var card: Dictionary=game.cards[id]
  var minion=card.kind=='minion'
  var k=rect.size.x/FRAME_SIZE.x
  var corner=-rect.size/2
- var bright=element_color(card.element)
  canvas.draw_set_transform_matrix(Transform2D(angle,rect.get_center()))
  var grid=5 if minion else 4
- rounded_card_picture(slice(creatures if minion else spells,int(card.art),grid,grid),Rect2(corner+Vector2(23,23)*k,Vector2(354,306)*k),24*k,tint)
+ rounded_card_picture(slice(creatures if minion else spells,int(card.art),grid,grid),Rect2(corner+Vector2(14,14)*k,Vector2(372,318)*k),28*k,tint,true)
  canvas.draw_texture_rect_region(CARD_UI,Rect2(corner,rect.size),frame_region(card),tint)
  if card.get('legendary',false):
-  canvas.draw_texture_rect_region(CARD_UI,Rect2(corner+Vector2(52,-36)*k,Vector2(296,111)*k),Rect2(1024,1200,400,150),tint)
- outlined(card.name,Rect2(corner+Vector2(34,305)*k,Vector2(332,44)*k),int(33*k),Color('fff3d6')*tint)
- var title: String=card.get('ability','')
- if not title.is_empty():outlined(title,Rect2(corner+Vector2(36,360)*k,Vector2(328,36)*k),int(30*k),Color('ffd36e')*tint)
+  canvas.draw_texture_rect_region(CARD_UI,Rect2(corner+Vector2(52,-38)*k,Vector2(296,111)*k),Rect2(1024,1200,400,150),tint)
+ outlined(card.name,Rect2(corner+Vector2(30,316)*k,Vector2(340,60)*k),int(42*k),Color('fff3d6')*tint)
  var rule: String=card.get('short','')
  if not rule.is_empty():
-  var area=Vector2(330,108)*k
-  var text_lines=fit_lines(rule,area,int(33*k))
+  var area=Vector2(338,126)*k
+  var text_lines=fit_lines(rule,area,int(41*k))
   var line_height=text_lines[0]*1.18
-  var y=corner.y+400*k+(area.y-line_height*text_lines[1].size())/2+text_lines[0]*0.94
+  var y=corner.y+388*k+(area.y-line_height*text_lines[1].size())/2+text_lines[0]*0.94
   for line in text_lines[1]:
-   canvas.draw_string(game.body_font,Vector2(corner.x+35*k,y),line,HORIZONTAL_ALIGNMENT_CENTER,area.x,text_lines[0],Color('f3ead9')*tint)
+   canvas.draw_string(game.body_font,Vector2(corner.x+31*k,y),line,HORIZONTAL_ALIGNMENT_CENTER,area.x,text_lines[0],Color('f6efe2')*tint)
    y+=line_height
- var icon=ability_icon(card)
- if not icon.is_empty():ui_icon(icon,corner+Vector2(200,549)*k,84*k,tint)
- if minion:
-  ui_icon('heart',corner+Vector2(54,56)*k,112*k,tint)
-  outlined(str(int(card.health)),Rect2(corner+Vector2(4,24)*k,Vector2(100,60)*k),int(58*k),tint)
-  ui_icon('attack',corner+Vector2(58,543)*k,124*k,tint)
-  outlined(str(int(card.attack)),Rect2(corner+Vector2(8,512)*k,Vector2(100,62)*k),int(58*k),tint)
-  # The Celestial Shield is a yes or a no: an emblem without a number, only on who has it.
-  if 'shield' in card.get('keywords',[]) and icon!='shield':ui_icon('shield',corner+Vector2(345,545)*k,92*k,tint)
- ui_icon(Rules.canonical_element(card.element),corner+Vector2(350,52)*k,88*k,tint)
+ ui_icon(card_medal(card),corner+Vector2(200,558)*k,92*k,tint)
+ if minion and stats:
+  ui_icon('attack',corner+Vector2(52,552)*k,112*k,tint)
+  outlined(str(int(card.attack)),Rect2(corner+Vector2(4,524)*k,Vector2(96,56)*k),int(52*k),tint)
+  ui_icon('heart',corner+Vector2(348,552)*k,104*k,tint)
+  outlined(str(int(card.health)),Rect2(corner+Vector2(300,522)*k,Vector2(96,56)*k),int(52*k),tint)
  var cost=int(card.cost) if face_cost<0 else face_cost
- ui_icon('cost',corner+Vector2(200,44)*k,104*k,tint)
- outlined(str(cost),Rect2(corner+Vector2(150,14)*k,Vector2(100,60)*k),int(58*k),(Color('8dff9d') if cost<int(card.cost) else Color.WHITE)*tint)
+ ui_icon('cost',corner+Vector2(200,26)*k,110*k,tint)
+ outlined(str(cost),Rect2(corner+Vector2(145,-6)*k,Vector2(110,64)*k),int(60*k),(Color('8dff9d') if cost<int(card.cost) else Color.WHITE)*tint)
  canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# The medal tells the ability; a plain arrival has no drawing of its own and shows the element.
+func card_medal(card: Dictionary) -> String:
+ var icon=ability_icon(card)
+ return Rules.canonical_element(card.element) if icon in ['','entry'] else icon
 
 # Nine-slice frame, so wide landscape slots keep the same metal thickness.
 func paint_unit_face(unit: Dictionary,size: Vector2,attack: int) -> void:
@@ -2014,10 +2018,11 @@ func paint_inspect() -> void:
  var card: Dictionary=game.cards[game.inspect_id]
  var details=Rect2(Vector2(card_rect.position.x,card_rect.end.y+8),Vector2(card_rect.size.x,111))
  canvas.draw_rect(Rect2(Vector2.ZERO,game.logical_size),Color(0.02,0.025,0.04,0.71))
- paint_card(game.inspect_id,card_rect)
+ paint_card(game.inspect_id,card_rect,0.0,Color.WHITE,true)
  canvas.draw_style_box(style(Color('251c2b'),GOLD,11,2),details)
  var words=Rect2(details.position+Vector2(13,8),details.size-Vector2(26,38))
- var body=fit_lines(card.text,words.size,20)
+ var title: String='' if card.get('token',false) else card.get('ability','')
+ var body=fit_lines(card.text if title.is_empty() else title+': '+card.text,words.size,20)
  for i in range(body[1].size()):text(body[1][i],Rect2(words.position+Vector2(0,i*body[0]*1.18),words.size),body[0],PAPER,true)
  var hint=Rect2(details.position+Vector2(8,82),Vector2(details.size.x-16,23))
  card_text(element_hint(card.element),hint,15,element_color(card.element))
@@ -2532,7 +2537,7 @@ func paint_battle() -> void:
    for band in range(3):
     canvas.draw_style_box(style(Color.TRANSPARENT,Color(glow_color,snappedf(minf(1,beat*(0.62-band*0.18)),0.05)),int(card_radius(hand.rect)*1.1)+band*3,3),hand.rect.grow(1+band*3))
    if echo:
-    var tag=Rect2(hand.rect.position+Vector2(hand.rect.size.x*0.22,hand.rect.size.y*0.44),Vector2(hand.rect.size.x*0.56,hand.rect.size.y*0.085))
+    var tag=Rect2(hand.rect.position+Vector2(hand.rect.size.x*0.22,hand.rect.size.y*0.40),Vector2(hand.rect.size.x*0.56,hand.rect.size.y*0.085))
     canvas.draw_style_box(style(Color(0.06,0.03,0.09,0.92),color,8,2),tag)
     outlined('COMBO',tag,int(tag.size.y*0.72),color.lightened(0.45))
   # A card still on its way from the pile keeps its light.
@@ -2543,11 +2548,11 @@ func paint_battle() -> void:
    var reason='Campo cheio' if hand.full else 'Sem alvo'
    text(reason,Rect2(hand.rect.position+hand.rect.size*Vector2(0,0.38),hand.rect.size),maxi(9,int(hand.rect.size.x*0.12)),PAPER,true,true)
   if hand.cost>state.players[0].mana:
-   var tag=Rect2(hand.rect.position+hand.rect.size*Vector2(0.12,0.39),hand.rect.size*Vector2(0.76,0.14))
+   var tag=Rect2(hand.rect.position+hand.rect.size*Vector2(0.12,0.31),hand.rect.size*Vector2(0.76,0.14))
    canvas.draw_style_box(style(Color(0.05,0.04,0.09,0.90),Color('5c86c9'),8,1),tag)
    text('Falta %d'%int(hand.cost-state.players[0].mana),tag,int(tag.size.y*0.76),PAPER,true,true)
   if game.queued.get('index',-1)==hand.index:
-   var tag=Rect2(hand.rect.position+hand.rect.size*Vector2(0.12,0.39),hand.rect.size*Vector2(0.76,0.14))
+   var tag=Rect2(hand.rect.position+hand.rect.size*Vector2(0.12,0.31),hand.rect.size*Vector2(0.76,0.14))
    canvas.draw_style_box(style(Color(0.05,0.04,0.09,0.94),Color('54dcff'),8,2),tag)
    text('A seguir',tag,int(tag.size.y*0.72),PAPER,true,true)
   if game.selected_card==hand.index:paint_card_selection(hand.rect)
@@ -2823,7 +2828,7 @@ func collection_card(info: Dictionary) -> void:
  var size=rect.size
  paint_card(info.id,rect)
  if info.count>0:
-  var copies=Rect2(rect.position+size*Vector2(0.40,0.845),size*Vector2(0.20,0.105))
+  var copies=Rect2(rect.position+size*Vector2(0.75,0.045),size*Vector2(0.20,0.105))
   canvas.draw_style_box(style(Color('153354'),Color('bd9b50'),5,1),copies)
   outlined('×'+str(info.count),copies,maxi(9,int(size.x*0.12)))
 
