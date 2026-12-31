@@ -75,6 +75,9 @@ func _ready() -> void:
  middle.texture=preload("res://tavern_assets/royal/arena.webp")
  middle.material=material(CALL_WAVES+"""
  uniform float heart_beat=0.0;
+ uniform vec3 river_tint:source_color=vec3(0.25,0.77,1.0);
+ uniform float river_power=0.0;
+ uniform float river_clock=0.0;
  uniform vec3 call_tint:source_color=vec3(1.0,0.8,0.3);
  // Two shock waves (place, age, strength) and one whirlpool (place, turn) bend the painted table.
  uniform vec4 wave_a=vec4(0.0);
@@ -128,6 +131,19 @@ func _ready() -> void:
   float crest=smoothstep(0.25,0.39,p.x)*(1.0-smoothstep(0.60,0.75,p.x));
   float heroes=crest*max(1.0-smoothstep(0.13,0.17,p.y),smoothstep(0.59,0.63,p.y)*(1.0-smoothstep(0.75,0.79,p.y)));
   COLOR.a *= max(heroes,max(0.91-rim*0.55-floor_mix*0.20,rim*0.35));
+  // The river runs from the medallion to both walls. Only water is touched: it is the blue part.
+  if (abs(UV.y-0.452)<0.020) {
+   float far=abs(UV.x-0.5);
+   vec2 drift=vec2(sin(UV.y*620.0+river_clock*2.6)*0.0016,sin(far*85.0-river_clock*4.2)*0.0010);
+   vec4 water=texture(TEXTURE,UV+drift);
+   float wet=smoothstep(0.02,0.20,min(COLOR.b-COLOR.r,water.b-water.r))*smoothstep(0.045,0.07,far);
+   vec3 flow=water.rgb;
+   float light=dot(flow,vec3(0.25,0.45,0.30));
+   flow=mix(flow,river_tint*(0.20+light*1.55),river_power*0.80);
+   float glint=pow(0.5+0.5*sin(far*70.0-river_clock*3.4+sin(UV.y*480.0+far*31.0)*1.5),7.0);
+   flow+=mix(vec3(0.55,0.85,1.0),river_tint+vec3(0.25),river_power)*glint*(0.28+0.30*river_power);
+   COLOR.rgb=mix(COLOR.rgb,flow,wet);
+  }
   // The great heart lights the cloth around it at each beat.
   if (UV.y<0.42) {
    float d=max(great_heart(UV),0.0);
